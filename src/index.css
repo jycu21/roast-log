@@ -1,0 +1,228 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   Design tokens, ported from Roast Log.dc.html (Claude Design).
+   Swiss-minimalist: Müller-Brockmann grid, 1/2/3px rules, brass accent,
+   IBM Plex Mono for anything numeric.
+
+   The type scale and colour palette are CLOSED SETS — the defaults are cleared
+   so a stray `text-base` or `text-gray-500` fails loudly instead of quietly
+   drifting off the grid.
+   --------------------------------------------------------------------------- */
+
+@theme {
+  /* -- Palette ------------------------------------------------------------ */
+  --color-*: initial;
+
+  --color-ink: #111110; /* primary text, heavy rules, filled buttons */
+  --color-paper: #f2f1ee; /* page ground */
+  --color-brass: #9c7c33; /* accent: eyebrows, keep-threshold scores */
+  --color-signal: #ffe01b; /* score panels, active cupping affordances */
+  --color-signal-rule: #d6bc18; /* separators inside a signal panel */
+  --color-signal-ink: #6b5c10; /* muted text on signal */
+
+  --color-muted: #6e6c64; /* secondary text, column headers */
+  --color-slate: #4a4842; /* filter menu idle text */
+  --color-dim: #9a968a; /* empty states, inactive tabs */
+  --color-faint: #b4b0a6; /* placeholder units, unscored */
+  --color-bar: #b9b4a6; /* idle score bar fill */
+  --color-ring: #b8b4a9; /* radio ring, unselected */
+
+  --color-hair: #dddad1; /* 1px row separators */
+  --color-soft: #cfccc2; /* 1px input underlines, nav dividers */
+  --color-surface: #e9e7e0; /* hover ground, inset panels */
+  --color-chip: #edeae1; /* active filter token ground */
+  --color-track: #e2dfd6; /* score bar track */
+
+  --color-white: #ffffff;
+  --color-transparent: transparent;
+
+  /* Roast status — draft/resting are their own hues; ready is brass,
+     cupped is ink. Kept as tokens so the four surfaces cannot disagree. */
+  --color-status-draft: #8a8a80;
+  --color-status-resting: #8a6d1f;
+  --color-status-ready: #9c7c33;
+  --color-status-cupped: #111110;
+
+  /* -- Type --------------------------------------------------------------- */
+  --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Steps are px-named because they map 1:1 to the design source, which makes
+     porting verifiable by grep. */
+  --text-*: initial;
+  --text-8: 8px;
+  --text-9: 9px;
+  --text-10: 10px;
+  --text-11: 11px;
+  --text-12: 12px;
+  --text-13: 13px;
+  --text-14: 14px;
+  --text-15: 15px;
+  --text-16: 16px;
+  --text-17: 17px;
+  --text-18: 18px;
+  --text-19: 19px;
+  --text-20: 20px;
+  --text-22: 22px;
+  --text-26: 26px;
+  --text-30: 30px;
+  --text-34: 34px;
+  --text-36: 36px;
+  --text-38: 38px;
+  --text-40: 40px;
+  --text-56: 56px;
+
+  --tracking-*: initial;
+  --tracking-display: -0.035em; /* 56px page titles */
+  --tracking-title: -0.03em; /* 34–38px */
+  --tracking-heading: -0.025em; /* 26–32px */
+  --tracking-snug: -0.02em; /* 22px */
+  --tracking-tight: -0.015em; /* 18px */
+  --tracking-slight: -0.01em; /* 15px row names */
+  --tracking-normal: 0;
+  --tracking-label: 0.1em;
+  --tracking-label-md: 0.12em;
+  --tracking-label-lg: 0.14em;
+  --tracking-caps: 0.16em;
+  --tracking-caps-md: 0.18em;
+  --tracking-caps-lg: 0.2em;
+  --tracking-caps-xl: 0.22em;
+
+  /* -- Rules -------------------------------------------------------------- */
+  /* Pinned as tokens rather than ad-hoc border-2: the grid falls apart fast
+     when rule weights drift. Consumed by the @utility block below. */
+  --rule-hair: 1px;
+  --rule-heavy: 2px;
+  --rule-tab: 3px;
+}
+
+/* Rule utilities. Width and colour travel together — that pairing IS the token,
+   so `border-b-2 border-ink` is not an acceptable substitute for `rule-b-heavy`.
+   hair  1px  #DDDAD1   row separators
+   soft  1px  #CFCCC2   input underlines, nav dividers
+   ink   1px  #111110   section dividers, component borders
+   heavy 2px  #111110   major dividers, modal borders
+   tab   3px  #111110   mobile active-tab underline */
+
+@utility rule-hair {
+  border: var(--rule-hair) solid var(--color-hair);
+}
+@utility rule-t-hair {
+  border-top: var(--rule-hair) solid var(--color-hair);
+}
+@utility rule-b-hair {
+  border-bottom: var(--rule-hair) solid var(--color-hair);
+}
+@utility rule-r-hair {
+  border-right: var(--rule-hair) solid var(--color-hair);
+}
+
+@utility rule-soft {
+  border: var(--rule-hair) solid var(--color-soft);
+}
+@utility rule-b-soft {
+  border-bottom: var(--rule-hair) solid var(--color-soft);
+}
+@utility rule-t-soft {
+  border-top: var(--rule-hair) solid var(--color-soft);
+}
+@utility rule-r-soft {
+  border-right: var(--rule-hair) solid var(--color-soft);
+}
+
+@utility rule-ink {
+  border: var(--rule-hair) solid var(--color-ink);
+}
+@utility rule-t-ink {
+  border-top: var(--rule-hair) solid var(--color-ink);
+}
+@utility rule-b-ink {
+  border-bottom: var(--rule-hair) solid var(--color-ink);
+}
+@utility rule-r-ink {
+  border-right: var(--rule-hair) solid var(--color-ink);
+}
+@utility rule-l-ink {
+  border-left: var(--rule-hair) solid var(--color-ink);
+}
+
+@utility rule-heavy {
+  border: var(--rule-heavy) solid var(--color-ink);
+}
+@utility rule-t-heavy {
+  border-top: var(--rule-heavy) solid var(--color-ink);
+}
+@utility rule-b-heavy {
+  border-bottom: var(--rule-heavy) solid var(--color-ink);
+}
+
+@utility rule-b-signal {
+  border-bottom: var(--rule-hair) solid var(--color-signal-rule);
+}
+@utility rule-t-signal {
+  border-top: var(--rule-hair) solid var(--color-signal-rule);
+}
+
+/* Mobile detail tabs: 3px underline, transparent when inactive. */
+@utility rule-b-tab {
+  border-bottom: var(--rule-tab) solid var(--color-ink);
+}
+@utility rule-b-tab-off {
+  border-bottom: var(--rule-tab) solid transparent;
+}
+
+/* Dashed drop target for curve photos. */
+@utility rule-dashed-ink {
+  border: var(--rule-hair) dashed var(--color-ink);
+}
+@utility rule-dashed-muted {
+  border: var(--rule-hair) dashed var(--color-muted);
+}
+
+/* ---------------------------------------------------------------------------
+   Base
+   --------------------------------------------------------------------------- */
+
+@layer base {
+  html {
+    background: var(--color-paper);
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  input,
+  button,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  ::selection {
+    background: var(--color-signal);
+    color: var(--color-ink);
+  }
+
+  /* The design draws its own focus affordances via rules; keep a visible
+     fallback for keyboard users rather than removing the outline outright. */
+  :focus-visible {
+    outline: var(--rule-heavy) solid var(--color-ink);
+    outline-offset: 1px;
+  }
+}
+
+/* Roast-curve placeholder hatch, used by the detail pane and mobile detail. */
+@utility curve-hatch {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--color-paper) 0 7px,
+    var(--color-surface) 7px 14px
+  );
+}

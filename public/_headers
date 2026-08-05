@@ -1,0 +1,18 @@
+# Baseline response headers for the Cloudflare Pages deploy.
+#
+# These are hardening, not authorization. Authorization lives in the GraphQL API
+# (§11) — nothing here, and nothing anywhere else in this bundle, decides who is
+# allowed to see a roast.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# Hashed assets are immutable; the HTML entry point must never be.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/index.html
+  Cache-Control: no-cache

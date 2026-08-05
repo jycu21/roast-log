@@ -1,0 +1,6 @@
+allowBuilds:
+  # msw's postinstall only copies mockServiceWorker.js into public/. That file
+  # is committed, so there is nothing for the install to do — and a package that
+  # never runs a script is a package that cannot surprise you during install.
+  # Re-run `npx msw init public/` after upgrading msw.
+  msw: false

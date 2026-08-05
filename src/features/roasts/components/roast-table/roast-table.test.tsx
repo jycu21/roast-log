@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderApp } from "../../../../test/render";
+
+/**
+ * §9: "Roast log filters and the three-state sort cycle round-trip through the
+ * URL" and "Malformed URL filters degrade instead of throwing".
+ *
+ * The unit tests cover the serialisation contract. These cover the thing that
+ * actually breaks in practice: whether the URL, the query variables and the
+ * rendered rows all still agree once a real router and a real cache are in the
+ * middle.
+ */
+
+const rows = () => screen.getAllByRole("link", { name: /Kenya|Colombia|Ethiopia|Guatemala|Brazil/ });
+
+describe("roast log", () => {
+  it("renders the seeded log newest first, with no sort in the URL", async () => {
+    const { router } = renderApp("/roasts");
+
+    await screen.findByText("14 / 14 roasts shown");
+    // The tab default is applied in the query layer, never written to the URL.
+    expect(router.state.location.search).toEqual({});
+    expect(rows()[0]).toHaveTextContent("Kenya Kiambu AA");
+  });
+
+  it("opens a filtered log straight from the URL", async () => {
+    renderApp("/roasts?bean=kenya-kiambu-aa");
+
+    await screen.findByText("3 / 14 roasts shown");
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("AND-s different fields and OR-s values within one", async () => {
+    renderApp("/roasts?bean=kenya-kiambu-aa,ethiopia-guji-uraga");
+    await screen.findByText("7 / 14 roasts shown");
+  });
+
+  it("writes a status chip into the URL and back out again", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/roasts");
+    await screen.findByText("14 / 14 roasts shown");
+
+    await user.click(screen.getByRole("button", { name: /^Cupped/ }));
+
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ status: "cupped" }),
+    );
+    await screen.findByText("11 / 14 roasts shown");
+
+    await user.click(screen.getByRole("button", { name: /^Cupped/ }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ status: undefined }),
+    );
+    await screen.findByText("14 / 14 roasts shown");
+  });
+
+  it("cycles a column through asc, desc and back to no sort at all", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/roasts");
+    await screen.findByText("14 / 14 roasts shown");
+
+    const cup = screen.getByRole("button", { name: "Sort by Cup" });
+
+    await user.click(cup);
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        sort: "score",
+        dir: "asc",
+      }),
+    );
+
+    await user.click(cup);
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        sort: "score",
+        dir: "desc",
+      }),
+    );
+
+    await user.click(cup);
+    // Third click removes both params. If either had a default value, this
+    // click would have nowhere to land and would silently do nothing.
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        sort: undefined,
+        dir: undefined,
+      }),
+    );
+  });
+
+  it("actually reorders the rows when sorted, not just the URL", async () => {
+    renderApp("/roasts?sort=score&dir=desc");
+    await screen.findByText("14 / 14 roasts shown");
+
+    // Batch 08 scored 88.00 — the highest in the seed.
+    await waitFor(() =>
+      expect(rows()[0]).toHaveTextContent("Colombia El Paraiso"),
+    );
+  });
+
+  it("removes one token without disturbing the others", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp(
+      "/roasts?bean=kenya-kiambu-aa,ethiopia-guji-uraga&status=cupped",
+    );
+    await screen.findByText(/roasts shown/);
+
+    await user.click(
+      screen.getByRole("button", { name: "Remove Bean / lot Kenya Kiambu AA" }),
+    );
+
+    await waitFor(() =>
+      expect(router.state.location.search).toMatchObject({
+        bean: "ethiopia-guji-uraga",
+        status: "cupped",
+      }),
+    );
+  });
+
+  it("clears every filter at once", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/roasts?bean=kenya-kiambu-aa&q=kenya");
+    await screen.findByText(/roasts shown/);
+
+    await user.click(screen.getByRole("button", { name: "Clear all" }));
+
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await screen.findByText("14 / 14 roasts shown");
+  });
+
+  it("degrades a malformed URL instead of throwing", async () => {
+    renderApp("/roasts?sort=vibes&dir=sideways&from=last-tuesday&bean=,,,");
+
+    // Every bad param is dropped by `.catch(undefined)`; the log still opens.
+    await screen.findByText("14 / 14 roasts shown");
+    expect(screen.queryByText("This page could not load.")).toBeNull();
+  });
+
+  it("keeps the filters alive while a roast is selected", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/roasts?bean=kenya-kiambu-aa");
+    await screen.findByText("3 / 14 roasts shown");
+
+    await user.click(rows()[0]!);
+
+    // The pane replaced the overlay (the design's two-column layout), so this
+    // asserts the pane's own eyebrow rather than a dialog role.
+    expect(await screen.findByText("Batch 14 · 01 AUG")).toBeInTheDocument();
+
+    // The schema lives on the parent route, so the child inherits it — the
+    // filter is still in the URL and the table beside it is still filtered.
+    expect(router.state.location.search).toMatchObject({
+      bean: "kenya-kiambu-aa",
+    });
+    expect(screen.getByText("3 / 14 roasts shown")).toBeInTheDocument();
+  });
+
+  it("shows the newest roast in the pane before anything is clicked", async () => {
+    renderApp("/roasts");
+    // The design's `sel` falls back to rows[0]; the pane is never blank while
+    // the log has rows.
+    expect(await screen.findByText("Batch 14 · 01 AUG")).toBeInTheDocument();
+  });
+
+  it("404s on a roast id that is not in the log", async () => {
+    renderApp("/roasts/roast-nope");
+    expect(await screen.findByText("No such roast.")).toBeInTheDocument();
+  });
+
+  it("shows the empty state, not a blank table, when nothing matches", async () => {
+    renderApp("/roasts?q=zzzznothing");
+    expect(await screen.findByText("No roasts match.")).toBeInTheDocument();
+    expect(screen.getByText("0 / 14 roasts shown")).toBeInTheDocument();
+  });
+});

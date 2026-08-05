@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { graphql, HttpResponse } from "msw";
+import { renderApp } from "../../../test/render";
+import { server } from "../../../test/server";
+import { queryRoasts } from "../../../test/db";
+
+/**
+ * §7 — the cache-consistency work, and the part of it that is easy to get wrong:
+ * what happens when the mutation fails.
+ *
+ * Logging a roast writes an optimistic layer, then either replaces it with the
+ * server's payload or rolls it back. A frontend that only tests the happy path
+ * ships a table that keeps a phantom row after a failed save.
+ */
+describe("logging a roast", () => {
+  it("adds the roast to the log and consumes green from its lot", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasts/new");
+
+    await user.type(
+      await screen.findByPlaceholderText("Kenya Kiambu AA"),
+      "Kenya Kiambu AA",
+    );
+    await user.type(screen.getByPlaceholderText("600"), "600");
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    // The list field is keyed by filter + sort, so the unfiltered entry gets
+    // the new row prepended and every filtered entry is dropped to re-read.
+    await screen.findByText("15 / 15 roasts shown");
+
+    const lot = queryRoasts({ first: 1 }).edges[0]?.node.greenLot;
+    expect(lot?.name).toBe("Kenya Kiambu AA");
+    // Opening stock 15000, minus 3 seeded roasts at 600 g, minus this one.
+    expect(lot?.remainingGrams).toBe(15000 - 600 * 4);
+  });
+
+  it("creates the lot when the bean is one you have never roasted", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasts/new");
+
+    await user.type(
+      await screen.findByPlaceholderText("Kenya Kiambu AA"),
+      "Rwanda Nyamasheke",
+    );
+    expect(
+      screen.getByText(/will be created with this roast/),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    // Appears in both the table row and the selected-roast pane now.
+    expect((await screen.findAllByText("Rwanda Nyamasheke")).length).toBeGreaterThan(0);
+  });
+
+  it("rolls the optimistic row back when the mutation fails", async () => {
+    server.use(
+      graphql.mutation("LogRoast", () =>
+        HttpResponse.json({
+          errors: [{ message: "Green stock is short for that lot." }],
+        }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderApp("/roasts/new");
+
+    await user.type(
+      await screen.findByPlaceholderText("Kenya Kiambu AA"),
+      "Kenya Kiambu AA",
+    );
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+
+    // The failure is shown, not swallowed — the error link deliberately does
+    // not absorb it.
+    expect(
+      await screen.findByText("Green stock is short for that lot."),
+    ).toBeInTheDocument();
+
+    // The modal stays open so the entry is not lost, and the optimistic layer
+    // is gone: no phantom row, no inflated count.
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(
+      screen.getByDisplayValue("Kenya Kiambu AA"),
+    ).toBeInTheDocument();
+    expect(queryRoasts({ first: 1 }).unfilteredCount).toBe(14);
+  });
+});

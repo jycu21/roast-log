@@ -1,0 +1,415 @@
+"""
+Roast Log API contract.
+
+Checked in so codegen runs with no server on localhost. Once a real API exists,
+point GRAPHQL_SCHEMA_URL at it and this file becomes the thing you diff against.
+
+Two rules this schema encodes, from scaffold §6 and §7:
+
+  1. The API owns canonical derivation. Raw measurements are stored; weightLoss,
+     developmentTime and dtr are resolver fields. Clients never recompute a
+     SAVED roast — see Roast.dtrPct and friends below.
+  2. Mutation payloads return every entity the mutation touched, so the client
+     is never guessing at backend business logic — see LogRoastPayload.
+"""
+
+scalar Date
+scalar DateTime
+
+# ---------------------------------------------------------------------------
+# Entities
+# ---------------------------------------------------------------------------
+
+enum RoastStatus {
+  DRAFT
+  RESTING
+  READY
+  CUPPED
+}
+
+type Roaster {
+  id: ID!
+  name: String!
+  "Free text — 'Drum', 'Fluid-bed / drum hybrid', 'Sample roaster'."
+  type: String!
+  "Retired machines stay attached to old roasts but leave the picker."
+  active: Boolean!
+  roastCount: Int!
+  lastUsedAt: DateTime
+}
+
+type GreenLot {
+  id: ID!
+  "Display name, e.g. 'Kenya Kiambu AA'. Unique per account."
+  name: String!
+  "URL-safe identifier used in filter search params — never the display name."
+  slug: String!
+  origin: String
+  producer: String
+  variety: String
+  altitude: String
+  arrivalDate: Date
+  "Free text, user-extensible. 'Washed', 'Natural', 'Anaerobic', …"
+  process: String
+  processSlug: String
+  "Authoritative remaining green weight. Decremented server-side by logRoast."
+  remainingGrams: Int!
+  stats: GreenLotStats!
+}
+
+"""
+Aggregates over a lot's roasts. Server-derived: the client must not recompute
+these from a partial roast list, which is exactly what a filtered table holds.
+"""
+type GreenLotStats {
+  roastCount: Int!
+  scoredCount: Int!
+  "Mean cupping total across scored batches. Null until one is scored."
+  averageScore: Float
+  bestScore: Float
+  bestBatch: String
+  "Half the range of scored totals — the ± figure in the lots table."
+  spread: Float
+  lastRoastedAt: Date
+}
+
+"""
+SCA 100-point cupping score.
+
+Seven judged attributes plus a fixed 30 for uniformity / clean cup / sweetness.
+Attributes move in 0.25 steps. Embedded in its parent Roast (cache keyFields:
+false) — it has no identity of its own and is never updated in isolation.
+"""
+type CuppingScore {
+  fragranceAroma: Float!
+  flavour: Float!
+  aftertaste: Float!
+  acidity: Float!
+  body: Float!
+  balance: Float!
+  overall: Float!
+  "Sum of the seven judged attributes."
+  judgedTotal: Float!
+  "Fixed 30 — uniformity 10 + clean cup 10 + sweetness 10."
+  baseScore: Float!
+  "judgedTotal + baseScore. The number shown on the score panel."
+  total: Float!
+  cuppedAt: DateTime
+}
+
+type Roast {
+  id: ID!
+  "Zero-padded sequential batch number, e.g. '07'. Unique per account."
+  batch: String!
+  roastDate: Date!
+  status: RoastStatus!
+
+  greenLot: GreenLot!
+  "Nullable: a retired roaster can be deleted only when no roast references it."
+  roaster: Roaster
+
+  # -- Raw measurements. Stored. -------------------------------------------
+  greenInGrams: Int
+  roastedOutGrams: Int
+  chargeTempC: Float
+  turningPointSeconds: Int
+  turningPointTempC: Float
+  dryEndSeconds: Int
+  firstCrackSeconds: Int
+  firstCrackTempC: Float
+  dropSeconds: Int
+  dropTempC: Float
+
+  # -- Derived. Resolver fields, never persisted. ---------------------------
+  """
+  (greenIn − roastedOut) / greenIn, as a percentage. Null when either
+  weight is missing.
+  """
+  weightLossPct: Float
+  "dropSeconds − firstCrackSeconds. Null when either is missing."
+  developmentSeconds: Int
+  "Total roast time — an alias of dropSeconds, present for symmetry."
+  totalSeconds: Int
+  "developmentSeconds / totalSeconds as a percentage. Null when underivable."
+  dtrPct: Float
+
+  curvePhotoUrl: String
+  notes: String
+  tastingNotes: [String!]!
+  cupping: CuppingScore
+}
+
+enum WorkItemKind {
+  "Draft roast with a photo but no curve numbers."
+  ADD_DETAILS
+  "Resting — degassing, nothing to do yet."
+  WAIT
+  "Rested and ready for the cupping table."
+  CUP_NOW
+}
+
+type WorkItem {
+  id: ID!
+  kind: WorkItemKind!
+  roast: Roast!
+  "Human-readable reason, e.g. 'Rested 6 days · put it on the table'."
+  note: String!
+}
+
+# ---------------------------------------------------------------------------
+# Lists, filters, sorting
+# ---------------------------------------------------------------------------
+
+enum SortDirection {
+  ASC
+  DESC
+}
+
+enum RoastSortField {
+  ROAST_DATE
+  BEAN
+  DTR
+  WEIGHT_LOSS
+  SCORE
+}
+
+input RoastSort {
+  field: RoastSortField!
+  direction: SortDirection!
+}
+
+"""
+Every list field is AND-ed; values within a list are OR-ed.
+Slugs and IDs only — never display names.
+"""
+input RoastFilter {
+  "Free-text across bean, origin, batch, process, roaster."
+  query: String
+  status: [RoastStatus!]
+  lotSlugs: [String!]
+  processSlugs: [String!]
+  roasterIds: [ID!]
+  origins: [String!]
+  batchSizeGrams: [Int!]
+  roastedFrom: Date
+  roastedTo: Date
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type RoastEdge {
+  cursor: String!
+  node: Roast!
+}
+
+type RoastConnection {
+  edges: [RoastEdge!]!
+  pageInfo: PageInfo!
+  "Count matching the filter, ignoring pagination."
+  totalCount: Int!
+  "Count ignoring the filter — the denominator in '9 / 14 roasts shown'."
+  unfilteredCount: Int!
+}
+
+enum GreenLotSortField {
+  NAME
+  ORIGIN
+  PROCESS
+  ROAST_COUNT
+  SCORED_COUNT
+  SPREAD
+  AVERAGE_SCORE
+}
+
+input GreenLotSort {
+  field: GreenLotSortField!
+  direction: SortDirection!
+}
+
+# ---------------------------------------------------------------------------
+# Queries
+# ---------------------------------------------------------------------------
+
+type Query {
+  roasts(
+    filter: RoastFilter
+    sort: RoastSort
+    first: Int
+    after: String
+  ): RoastConnection!
+  roast(id: ID!): Roast
+
+  greenLots(sort: GreenLotSort): [GreenLot!]!
+  greenLot(id: ID!): GreenLot
+
+  roasters: [Roaster!]!
+  roaster(id: ID!): Roaster
+
+  "The worklist tab. Server decides what needs attention and why."
+  workItems: [WorkItem!]!
+
+  "Distinct values for the filter popover's value pane."
+  roastFilterFacets: RoastFilterFacets!
+
+  "Known tasting notes and processes, for type-to-find inputs."
+  tastingNoteVocabulary: [String!]!
+  processVocabulary: [ProcessOption!]!
+}
+
+type ProcessOption {
+  slug: String!
+  label: String!
+}
+
+type FacetValue {
+  "Stable value written to the URL."
+  value: String!
+  "Display label."
+  label: String!
+  count: Int!
+}
+
+type RoastFilterFacets {
+  lots: [FacetValue!]!
+  processes: [FacetValue!]!
+  roasters: [FacetValue!]!
+  origins: [FacetValue!]!
+  batchSizes: [FacetValue!]!
+  statuses: [FacetValue!]!
+}
+
+# ---------------------------------------------------------------------------
+# Mutations
+# ---------------------------------------------------------------------------
+
+"""
+Quick entry: a bean and (optionally) a curve photo. Everything else waits
+until cupping. Creating a roast against a name with no matching lot creates
+the lot too — hence greenLot in the payload may be newly minted.
+"""
+input LogRoastInput {
+  greenLotId: ID
+  "Used when greenLotId is absent: creates a new lot with this name."
+  newLotName: String
+  roasterId: ID
+  roastDate: Date!
+  greenInGrams: Int
+  curvePhotoUrl: String
+}
+
+"""
+Returns every entity the mutation touched. The client applies these to the
+cache rather than refetching the four surfaces that logging a roast changes
+(worklist, roast log, green lots, roasters).
+"""
+type LogRoastPayload {
+  roast: Roast!
+  "Authoritative remaining weight — NOT the client's optimistic prediction."
+  greenLot: GreenLot!
+  "Authoritative lastUsedAt. Null when the roast was logged with no roaster."
+  roaster: Roaster
+  removedWorkItemId: ID
+  createdWorkItem: WorkItem
+}
+
+input UpdateRoastInput {
+  id: ID!
+  greenLotId: ID
+  roasterId: ID
+  roastDate: Date
+  status: RoastStatus
+  greenInGrams: Int
+  roastedOutGrams: Int
+  chargeTempC: Float
+  turningPointSeconds: Int
+  turningPointTempC: Float
+  dryEndSeconds: Int
+  firstCrackSeconds: Int
+  firstCrackTempC: Float
+  dropSeconds: Int
+  dropTempC: Float
+  curvePhotoUrl: String
+  notes: String
+}
+
+type UpdateRoastPayload {
+  roast: Roast!
+  greenLot: GreenLot!
+  removedWorkItemId: ID
+  createdWorkItem: WorkItem
+}
+
+input CuppingScoreInput {
+  fragranceAroma: Float!
+  flavour: Float!
+  aftertaste: Float!
+  acidity: Float!
+  body: Float!
+  balance: Float!
+  overall: Float!
+}
+
+input RecordCuppingInput {
+  roastId: ID!
+  score: CuppingScoreInput!
+  notes: String
+  tastingNotes: [String!]
+}
+
+type RecordCuppingPayload {
+  "Status flips to CUPPED; greenLot.stats recalculates."
+  roast: Roast!
+  greenLot: GreenLot!
+  removedWorkItemId: ID
+}
+
+input GreenLotInput {
+  name: String!
+  origin: String
+  producer: String
+  variety: String
+  altitude: String
+  arrivalDate: Date
+  process: String
+  remainingGrams: Int
+}
+
+type GreenLotPayload {
+  greenLot: GreenLot!
+  """
+  Renaming a lot updates every roast logged under it. Returned so the cache
+  can patch them without refetching the log.
+  """
+  affectedRoasts: [Roast!]!
+}
+
+input RoasterInput {
+  name: String!
+  type: String
+  active: Boolean
+}
+
+type RoasterPayload {
+  roaster: Roaster!
+}
+
+type DeleteRoasterPayload {
+  deletedRoasterId: ID!
+}
+
+type Mutation {
+  logRoast(input: LogRoastInput!): LogRoastPayload!
+  updateRoast(input: UpdateRoastInput!): UpdateRoastPayload!
+  recordCupping(input: RecordCuppingInput!): RecordCuppingPayload!
+
+  createGreenLot(input: GreenLotInput!): GreenLotPayload!
+  updateGreenLot(id: ID!, input: GreenLotInput!): GreenLotPayload!
+
+  createRoaster(input: RoasterInput!): RoasterPayload!
+  updateRoaster(id: ID!, input: RoasterInput!): RoasterPayload!
+  "Fails if any roast references the roaster. Retire it instead."
+  deleteRoaster(id: ID!): DeleteRoasterPayload!
+}

@@ -1,0 +1,295 @@
+import { graphql } from "../../../gql";
+import type {
+  LogRoastMutation as LogRoastData,
+  RoastFilter,
+  RoastSort,
+  RoastSortField as GqlRoastSortField,
+  RoastStatus,
+  SortDirection,
+} from "../../../gql/graphql";
+
+/**
+ * Roast log documents.
+ *
+ * This module is also the feature's only door onto `src/gql` (§2 boundary
+ * rule), so the generated input types the query layer needs are re-exported
+ * from here rather than imported directly by lib/ or components/.
+ *
+ * Codegen emits the schema's enums as string-literal unions, so these are all
+ * type-only — there is no runtime enum object to import.
+ */
+export type {
+  LogRoastData,
+  RoastFilter,
+  RoastSort,
+  GqlRoastSortField,
+  RoastStatus,
+  SortDirection,
+};
+
+/**
+ * The persistent nav's counter: "14 roasts · 1 ready to cup".
+ *
+ * Deliberately built from facet counts rather than `roasts(first: 0)`. The
+ * roast list field is keyed on filter + sort (§3), so an unfiltered
+ * `roasts(first: 0)` would share a cache entry with the table's own unfiltered
+ * query and overwrite its edges with an empty page. Facets are a different
+ * field, so the shell and the table cannot collide.
+ */
+export const ShellStatsQuery = graphql(`
+  query ShellStats {
+    roastFilterFacets {
+      statuses {
+        value
+        label
+        count
+      }
+    }
+  }
+`);
+
+export const RoastRowFragment = graphql(`
+  fragment RoastRow on Roast {
+    id
+    batch
+    roastDate
+    status
+    greenLot {
+      id
+      name
+      slug
+      origin
+      process
+      processSlug
+    }
+    roaster {
+      id
+      name
+    }
+    greenInGrams
+    roastedOutGrams
+    firstCrackSeconds
+    dropSeconds
+    dryEndSeconds
+    turningPointSeconds
+    chargeTempC
+    weightLossPct
+    developmentSeconds
+    totalSeconds
+    dtrPct
+    cupping {
+      total
+    }
+  }
+`);
+
+export const RoastDetailFragment = graphql(`
+  fragment RoastDetail on Roast {
+    ...RoastRow
+    turningPointTempC
+    firstCrackTempC
+    dropTempC
+    curvePhotoUrl
+    notes
+    tastingNotes
+    cupping {
+      fragranceAroma
+      flavour
+      aftertaste
+      acidity
+      body
+      balance
+      overall
+      judgedTotal
+      baseScore
+      total
+      cuppedAt
+    }
+  }
+`);
+
+export const RoastListQuery = graphql(`
+  query RoastList(
+    $filter: RoastFilter
+    $sort: RoastSort
+    $first: Int
+    $after: String
+  ) {
+    roasts(filter: $filter, sort: $sort, first: $first, after: $after) {
+      totalCount
+      unfilteredCount
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      edges {
+        cursor
+        node {
+          ...RoastRow
+        }
+      }
+    }
+  }
+`);
+
+export const RoastDetailQuery = graphql(`
+  query RoastDetailById($id: ID!) {
+    roast(id: $id) {
+      ...RoastDetail
+    }
+  }
+`);
+
+/**
+ * Every scored batch of one lot — the "same bean, other batches" comparison in
+ * the detail pane, and the numbers behind its rank line.
+ *
+ * Its own query rather than a nested field: the pane needs siblings of the
+ * SELECTED roast, which is one lot, not the whole page's worth of lots.
+ */
+export const RoastSiblingsQuery = graphql(`
+  query RoastSiblings($lotSlug: String!) {
+    roasts(filter: { lotSlugs: [$lotSlug] }, first: 100) {
+      edges {
+        node {
+          id
+          batch
+          dtrPct
+          cupping {
+            total
+          }
+        }
+      }
+    }
+  }
+`);
+
+export const RoastFacetsQuery = graphql(`
+  query RoastFacets {
+    roastFilterFacets {
+      lots {
+        value
+        label
+        count
+      }
+      processes {
+        value
+        label
+        count
+      }
+      roasters {
+        value
+        label
+        count
+      }
+      origins {
+        value
+        label
+        count
+      }
+      batchSizes {
+        value
+        label
+        count
+      }
+      statuses {
+        value
+        label
+        count
+      }
+    }
+  }
+`);
+
+/**
+ * Options for the quick-entry picker.
+ *
+ * The green-lots and roasters features have their own versions of these
+ * queries, and that duplication is the point: features never import each other
+ * (§2). Apollo normalises all of them into the same cached entities.
+ */
+export const RoastEntryOptionsQuery = graphql(`
+  query RoastEntryOptions {
+    greenLots {
+      id
+      name
+      slug
+      process
+      remainingGrams
+    }
+    roasters {
+      id
+      name
+      active
+    }
+  }
+`);
+
+export const LogRoastMutation = graphql(`
+  mutation LogRoast($input: LogRoastInput!) {
+    logRoast(input: $input) {
+      roast {
+        ...RoastDetail
+      }
+      greenLot {
+        id
+        remainingGrams
+        stats {
+          roastCount
+          scoredCount
+          averageScore
+          bestScore
+          bestBatch
+          spread
+          lastRoastedAt
+        }
+      }
+      roaster {
+        id
+        roastCount
+        lastUsedAt
+      }
+      removedWorkItemId
+      createdWorkItem {
+        id
+        kind
+        note
+        roast {
+          ...RoastRow
+        }
+      }
+    }
+  }
+`);
+
+export const UpdateRoastMutation = graphql(`
+  mutation UpdateRoast($input: UpdateRoastInput!) {
+    updateRoast(input: $input) {
+      roast {
+        ...RoastDetail
+      }
+      greenLot {
+        id
+        remainingGrams
+        stats {
+          roastCount
+          scoredCount
+          averageScore
+          bestScore
+          bestBatch
+          spread
+          lastRoastedAt
+        }
+      }
+      removedWorkItemId
+      createdWorkItem {
+        id
+        kind
+        note
+        roast {
+          ...RoastRow
+        }
+      }
+    }
+  }
+`);
