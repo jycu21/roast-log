@@ -1,0 +1,1788 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; background: #6E6E6E; -webkit-font-smoothing: antialiased; }
+  a { color: #E8140C; text-decoration: none; }
+  a:hover { color: #111111; }
+  ::selection { background: #E8140C; color: #ffffff; }
+  input, button, textarea { font: inherit; }
+  image-slot { --slot-bg: #E9E7E0; }
+</style>
+<script src="./image-slot.js"></script>
+</helmet>
+
+<section style="padding: 56px 56px 24px 56px; display: flex; flex-direction: column; gap: 28px;">
+  <div style="display: flex; align-items: baseline; gap: 20px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #ffffff;">
+    <span style="font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 600;">Desktop shell + mobile app</span>
+    <span style="font-size: 13px; color: #C8C8C8;">Both live: nav switches pages, rows open detail, Log roast opens quick entry, a lot filters the log.</span>
+  </div>
+
+  <div style="display: flex; gap: 48px; align-items: flex-start; flex-wrap: wrap;">
+  <div id="4a" style="display: flex; flex-direction: column; gap: 12px;">
+    <div style="display: flex; align-items: center; gap: 12px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;">
+      <span style="background: #FFE01B; color: #111110; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; padding: 5px 9px;">4A</span>
+      <span style="color: #ffffff; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;">Web — persistent top nav across all pages</span>
+    </div>
+    <div style="position: relative; width: 1320px; background: #F2F1EE; color: #111110; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; border: 1px solid #111110; overflow: hidden;">
+      <div style="display: flex; align-items: stretch; border-bottom: 2px solid #111110; background: #F2F1EE;">
+        <sc-for list="{{ nav }}" as="n" hint-placeholder-count="3">
+          <button onClick="{{ n.onClick }}" style="border: none; border-right: 1px solid #CFCCC2; background: {{ n.bg }}; color: {{ n.fg }}; padding: 16px 34px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 600; cursor: pointer;" style-hover="background: #FFE01B; color: #111110;">{{ n.label }}</button>
+        </sc-for>
+        <span style="flex: 1;"></span>
+        <div style="padding: 16px 40px 16px 24px; display: flex; align-items: center;">
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ d.total }} roasts · {{ d.nReady }} ready to cup</span>
+        </div>
+      </div>
+      <sc-if value="{{ isToday }}" hint-placeholder-val="{{ false }}">
+        <div>
+      <div style="display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 24px; padding: 36px 40px 24px 40px; border-bottom: 2px solid #111110;">
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <span style="font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #9C7C33; font-weight: 600;">Saturday 01 August</span>
+          <span style="font-size: 56px; font-weight: 700; letter-spacing: -0.035em; line-height: 0.9;">Todo</span>
+        </div>
+        <button onClick="{{ c.openAdd }}" style="background: #111110; color: #F2F1EE; border: none; padding: 16px 26px; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer;" style-hover="background: #9C7C33;">Log roast</button>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 2px solid #111110;">
+        <div style="border-right: 1px solid #111110; display: flex; flex-direction: column;">
+          <div style="padding: 18px 24px 14px 40px; display: flex; justify-content: space-between; align-items: baseline;">
+            <span style="font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 600;">Needs details</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 22px; font-weight: 600;">{{ d.nDraft }}</span>
+          </div>
+          <sc-for list="{{ d.draft }}" as="r" hint-placeholder-count="1">
+            <div onClick="{{ r.onClick }}" style="padding: 12px 24px 12px 40px; border-top: 1px solid #DDDAD1; cursor: pointer; display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: baseline;" style-hover="background: #E9E7E0;">
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64;">{{ r.batch }}</span>
+              <span style="display: flex; flex-direction: column; gap: 3px;">
+                <span style="font-size: 14px; font-weight: 600;">{{ r.bean }}</span>
+                <span style="font-size: 11px; color: #6E6C64;">Photo attached · curve points missing</span>
+              </span>
+            </div>
+          </sc-for>
+        </div>
+        <div style="border-right: 1px solid #111110; display: flex; flex-direction: column;">
+          <div style="padding: 18px 24px 14px 24px; display: flex; justify-content: space-between; align-items: baseline;">
+            <span style="font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 600;">Resting</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 22px; font-weight: 600;">{{ d.nResting }}</span>
+          </div>
+          <sc-for list="{{ d.resting }}" as="r" hint-placeholder-count="1">
+            <div onClick="{{ r.onClick }}" style="padding: 12px 24px; border-top: 1px solid #DDDAD1; cursor: pointer; display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: baseline;" style-hover="background: #E9E7E0;">
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64;">{{ r.batch }}</span>
+              <span style="display: flex; flex-direction: column; gap: 3px;">
+                <span style="font-size: 14px; font-weight: 600;">{{ r.bean }}</span>
+                <span style="font-size: 11px; color: #6E6C64;">4 days of degas left</span>
+              </span>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display: flex; flex-direction: column; background: #FFE01B;">
+          <div style="padding: 18px 40px 14px 24px; display: flex; justify-content: space-between; align-items: baseline;">
+            <span style="font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 600;">Ready to cup</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 22px; font-weight: 600;">{{ d.nReady }}</span>
+          </div>
+          <sc-for list="{{ d.ready }}" as="r" hint-placeholder-count="1">
+            <div onClick="{{ r.onClick }}" style="padding: 12px 40px 12px 24px; border-top: 1px solid #D6BC18; cursor: pointer; display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: baseline;">
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6B5C10;">{{ r.batch }}</span>
+              <span style="display: flex; flex-direction: column; gap: 3px;">
+                <span style="font-size: 14px; font-weight: 600;">{{ r.bean }}</span>
+                <span style="font-size: 11px; color: #6B5C10;">Rested 6 days · put it on the table</span>
+              </span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr;">
+        <div style="border-right: 1px solid #111110; padding: 24px 24px 30px 40px; display: flex; flex-direction: column; gap: 14px;">
+          <span style="font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Recently cupped</span>
+          <sc-for list="{{ d.recent }}" as="r" hint-placeholder-count="6">
+            <div onClick="{{ r.onClick }}" style="display: grid; grid-template-columns: 34px 1fr 70px 62px; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid #DDDAD1; cursor: pointer;" style-hover="background: #E9E7E0;">
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64;">{{ r.batch }}</span>
+              <span style="font-size: 14px; font-weight: 600;">{{ r.bean }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64; text-align: right;">{{ r.dtr }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 16px; font-weight: 600; text-align: right; color: {{ r.scoreColor }};">{{ r.score }}</span>
+            </div>
+          </sc-for>
+        </div>
+        <div style="padding: 24px 40px 30px 24px; display: flex; flex-direction: column; gap: 14px;">
+          <span style="font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Average score by lot</span>
+          <sc-for list="{{ d.lots }}" as="l" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 1fr 120px 56px; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid #DDDAD1;">
+              <span style="font-size: 14px; font-weight: 600;">{{ l.bean }}</span>
+              <span style="height: 8px; background: #E2DFD6; display: block; position: relative;">
+                <span style="position: absolute; left: 0; top: 0; bottom: 0; width: {{ l.barPct }}; background: {{ l.barColor }}; display: block;"></span>
+              </span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 14px; text-align: right;">{{ l.avg }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </div>
+      </sc-if>
+      <sc-if value="{{ isLog }}" hint-placeholder-val="{{ true }}">
+        <div>
+
+      <div style="display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 24px; padding: 36px 40px 24px 40px; border-bottom: 2px solid #111110;">
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <div style="font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #9C7C33; font-weight: 600;">Production log · 2026</div>
+          <div style="font-size: 56px; line-height: 0.9; font-weight: 700; letter-spacing: -0.035em;">Roast log</div>
+        </div>
+        <div style="display: flex; align-items: flex-end; gap: 26px;">
+          <button onClick="{{ c.openAdd }}" style="background: #111110; color: #F2F1EE; border: none; padding: 16px 26px; font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; cursor: pointer;" style-hover="background: #9C7C33;">Log roast</button>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid #111110;">
+        <sc-for list="{{ c.statusChips }}" as="s" hint-placeholder-count="4">
+          <button onClick="{{ s.onClick }}" style="text-align: left; border: none; border-right: 1px solid #CFCCC2; background: {{ s.bg }}; color: {{ s.fg }}; padding: 20px 22px 22px 22px; cursor: pointer; display: flex; flex-direction: column; gap: 8px;" style-hover="background: #FFE01B; color: #111110;">
+            <span style="font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 600;">{{ s.label }}</span>
+            <span style="font-size: 38px; line-height: 1; font-weight: 700; letter-spacing: -0.03em;">{{ s.count }}</span>
+            <span style="font-size: 11px; font-weight: 500; letter-spacing: 0.04em; opacity: 0.7;">{{ s.hint }}</span>
+          </button>
+        </sc-for>
+      </div>
+
+      <div style="padding: 16px 40px 0 40px; display: flex; align-items: center; gap: 18px;">
+        <input value="{{ c.query }}" onChange="{{ c.onQuery }}" placeholder="Search bean, origin, batch, roaster…" style="flex: 1; border: none; border-bottom: 1px solid #111110; padding: 8px 0; font-size: 15px; outline: none; background: transparent; color: #111110;">
+        <sc-if value="{{ c.hasFilters }}" hint-placeholder-val="{{ false }}">
+          <button onClick="{{ c.clearFilters }}" style="border: 1px solid #CFCCC2; background: transparent; color: #6E6C64; padding: 7px 12px; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">Clear all</button>
+        </sc-if>
+      </div>
+      <div style="position: relative; padding: 12px 40px 14px 40px; border-bottom: 1px solid #111110; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+        <sc-for list="{{ c.activeFilters }}" as="a" hint-placeholder-count="0">
+          <span style="display: inline-flex; align-items: center; gap: 7px; border: 1px solid #111110; background: #EDEAE1; padding: 6px 8px 6px 11px;">
+            <span style="font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; color: #111110;">{{ a.field }}</span>
+            <span style="font-size: 10px; letter-spacing: 0.08em; color: #6E6C64;">{{ a.op }}</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #111110;">{{ a.val }}</span>
+            <button onClick="{{ a.onRemove }}" style="border: none; background: transparent; padding: 0 2px; font-size: 13px; line-height: 1; color: #6E6C64; cursor: pointer;">×</button>
+          </span>
+        </sc-for>
+        <button onClick="{{ c.openFb }}" style="border: 1px dashed #6E6C64; background: transparent; color: #111110; padding: 6px 13px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">+ Add filter</button>
+        <span style="margin-left: auto; font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ c.countLabel }}</span>
+        <sc-if value="{{ c.fbOpen }}" hint-placeholder-val="{{ false }}">
+          <div style="position: absolute; top: 100%; left: 40px; z-index: 40; display: flex; align-items: flex-start;">
+            <div style="width: 168px; flex: none; border: 1px solid #111110; background: #FFFFFF; box-shadow: 6px 6px 0 rgba(17,17,16,0.12); display: flex; flex-direction: column; padding: 8px 0;">
+              <sc-for list="{{ c.fieldMenu }}" as="fd" hint-placeholder-count="6">
+                <button onClick="{{ fd.onClick }}" style="text-align: left; border: none; background: {{ fd.bg }}; color: {{ fd.fg }}; padding: 10px 16px; font-size: 12px; font-weight: 500; cursor: pointer;">{{ fd.label }}</button>
+              </sc-for>
+            </div>
+            <div style="width: 300px; flex: none; margin-left: -1px; border: 1px solid #111110; background: #FFFFFF; box-shadow: 6px 6px 0 rgba(17,17,16,0.12); display: flex; flex-direction: column;">
+              <div style="padding: 12px 18px 8px 18px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ c.fbTitle }}</div>
+              <div style="max-height: 232px; overflow-y: auto; display: flex; flex-direction: column;">
+                <sc-for list="{{ c.fbOptions }}" as="o" hint-placeholder-count="4">
+                  <button onClick="{{ o.onClick }}" style="text-align: left; display: flex; align-items: center; gap: 10px; border: none; background: transparent; padding: 8px 18px; font-size: 13px; font-weight: {{ o.weight }}; color: #111110; cursor: pointer;">
+                    <span style="width: 13px; height: 13px; border-radius: 50%; border: 1px solid {{ o.ring }}; display: inline-flex; align-items: center; justify-content: center; flex: none;">
+                      <span style="width: 7px; height: 7px; border-radius: 50%; background: {{ o.dot }}; display: block;"></span>
+                    </span>
+                    {{ o.label }}
+                  </button>
+                </sc-for>
+              </div>
+              <sc-if value="{{ c.fbIsDate }}" hint-placeholder-val="{{ false }}">
+                <div style="padding: 2px 18px 14px 18px; display: flex; align-items: center; gap: 8px;">
+                  <input type="date" value="{{ c.fbFrom }}" onChange="{{ c.onFbFrom }}" style="flex: 1; min-width: 0; box-sizing: border-box; border: 1px solid #CFCCC2; background: #FFFFFF; padding: 7px 8px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; outline: none; color: #111110;">
+                  <span style="color: #6E6C64; font-size: 11px; flex: none;">→</span>
+                  <input type="date" value="{{ c.fbTo }}" onChange="{{ c.onFbTo }}" style="flex: 1; min-width: 0; box-sizing: border-box; border: 1px solid #CFCCC2; background: #FFFFFF; padding: 7px 8px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; outline: none; color: #111110;">
+                </div>
+              </sc-if>
+              <div style="margin-top: auto; border-top: 1px solid #CFCCC2; padding: 12px 18px 14px 18px; display: grid; grid-template-columns: 1fr 1.7fr; gap: 8px;">
+                <button onClick="{{ c.closeFb }}" style="border: 1px solid #CFCCC2; background: #F2F1EE; color: #4A4842; padding: 12px 10px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
+                <button onClick="{{ c.applyFb }}" style="border: none; background: #111110; color: #F2F1EE; padding: 12px 10px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Apply filter</button>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 460px; min-height: 660px;">
+        <div style="border-right: 1px solid #111110;">
+          <div style="display: grid; grid-template-columns: 52px 74px 1fr 66px 70px 70px 68px 76px; padding: 10px 22px 10px 40px; border-bottom: 1px solid #111110; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">
+            <span>Batch</span><button onClick="{{ c.sortDate.onClick }}" style="border: none; background: transparent; padding: 0; text-align: left; font: inherit; letter-spacing: inherit; text-transform: inherit; color: {{ c.sortDate.fg }}; cursor: pointer;">Roasted {{ c.sortDate.arrow }}</button><button onClick="{{ c.sortBean.onClick }}" style="border: none; background: transparent; padding: 0; text-align: left; font: inherit; letter-spacing: inherit; text-transform: inherit; color: {{ c.sortBean.fg }}; cursor: pointer;">Bean / lot {{ c.sortBean.arrow }}</button><span style="text-align: right;">Size</span><span style="text-align: right;">FC</span><span style="text-align: right;">Drop</span><span style="text-align: right;">DTR</span><span style="text-align: right;">Cup</span>
+          </div>
+          <sc-if value="{{ c.empty }}" hint-placeholder-val="{{ false }}">
+            <div style="padding: 60px 40px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start;">
+              <span style="font-size: 22px; font-weight: 700; letter-spacing: -0.02em;">{{ c.emptyLabel }}</span>
+              <span style="font-size: 13px; color: #6E6C64;">Nothing logged for this lot yet.</span>
+              <div style="display: flex; gap: 10px; padding-top: 6px;">
+                <button onClick="{{ c.openAdd }}" style="border: none; background: #111110; color: #F2F1EE; padding: 13px 20px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Log roast</button>
+                <button onClick="{{ c.clearFilters }}" style="border: 1px solid #111110; background: transparent; color: #111110; padding: 13px 20px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Clear filters</button>
+              </div>
+            </div>
+          </sc-if>
+          <sc-for list="{{ c.rows }}" as="r" hint-placeholder-count="10">
+            <div onClick="{{ r.onClick }}" style="display: grid; grid-template-columns: 52px 74px 1fr 66px 70px 70px 68px 76px; align-items: center; padding: 13px 22px 13px 40px; border-bottom: 1px solid #DDDAD1; cursor: pointer; background: {{ r.bgC }};" style-hover="background: #E9E7E0;">
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64;">{{ r.batch }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px;">{{ r.date }}</span>
+              <span style="display: flex; flex-direction: column; gap: 3px; padding-right: 16px;">
+                <span style="font-size: 15px; font-weight: 600; letter-spacing: -0.01em;">{{ r.bean }}</span>
+                <span style="font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: {{ r.statusColor }}; font-weight: 600;">{{ r.statusLabel }} · {{ r.process }} · {{ r.roaster }}</span>
+              </span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-align: right; color: #6E6C64;">{{ r.sizeLabel }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-align: right;">{{ r.fcTime }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-align: right;">{{ r.dropTime }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; text-align: right;">{{ r.dtr }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 17px; font-weight: 600; text-align: right; color: {{ r.scoreColor }};">{{ r.score }}</span>
+            </div>
+          </sc-for>
+        </div>
+
+        <div style="display: flex; flex-direction: column;">
+          <sc-if value="{{ c.empty }}" hint-placeholder-val="{{ false }}">
+            <div style="padding: 40px 40px 40px 26px; display: flex; flex-direction: column; gap: 8px;">
+              <span style="font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Selected roast</span>
+              <span style="font-size: 15px; color: #9A968A;">Nothing selected.</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{ c.notEmpty }}" hint-placeholder-val="{{ true }}">
+          <div style="padding: 22px 40px 20px 26px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 10px;">
+            <span style="font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Batch {{ c.sel.batch }} · {{ c.sel.date }}</span>
+            <span style="font-size: 30px; font-weight: 700; line-height: 1.02; letter-spacing: -0.025em;">{{ c.sel.bean }}</span>
+            <span style="font-size: 15px; font-weight: 500; letter-spacing: 0.01em; color: #9C7C33;">{{ c.sel.origin }} — {{ c.sel.process }}</span>
+            <div style="display: flex; gap: 8px; padding-top: 8px;">
+              <button onClick="{{ c.sel.openEdit }}" style="border: 1px solid #111110; background: transparent; color: #111110; padding: 10px 16px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;" style-hover="background: #111110; color: #F2F1EE;">Edit roast details</button>
+              <button onClick="{{ c.sel.openCup }}" style="border: 1px solid #111110; background: #FFE01B; color: #111110; padding: 10px 16px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Record cupping</button>
+            </div>
+          </div>
+
+          <div style="padding: 20px 40px 20px 26px; border-bottom: 1px solid #111110;">
+            <div style="aspect-ratio: 16 / 10; border: 1px solid #111110; background: repeating-linear-gradient(45deg, #F2F1EE 0 7px, #E9E7E0 7px 14px); position: relative; display: flex; align-items: flex-end; padding: 10px;">
+              <span style="position: absolute; top: 0; left: 0; background: #111110; color: #F2F1EE; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 600; padding: 4px 8px;">Roast curve</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64;">{{ c.sel.curveLabel }}</span>
+            </div>
+          </div>
+          <div style="padding: 16px 40px 18px 26px; border-bottom: 1px solid #111110; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px;">
+            <sc-for list="{{ c.sel.metrics }}" as="m" hint-placeholder-count="9">
+              <span style="display: flex; flex-direction: column; gap: 3px;">
+                <span style="font-size: 8px; letter-spacing: 0.16em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ m.k }}</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 14px;">{{ m.v }}</span>
+              </span>
+            </sc-for>
+          </div>
+          </sc-if>
+
+          <sc-if value="{{ c.sel.hasCup }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-direction: column;">
+              <div style="display: grid; grid-template-columns: 1fr auto; align-items: stretch; border-bottom: 1px solid #111110;">
+                <div style="padding: 24px 22px 26px 26px; display: flex; flex-direction: column; gap: 12px;">
+                  <span style="font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Cupping score · SCA 100-pt</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ c.sel.beanRank }}</span>
+                  <span style="display: flex; gap: 12px; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600;">
+                    <span style="color: #9C7C33;">■ 87+ keep</span>
+                    <span style="color: #111110;">■ 84–86.75</span>
+                    <span style="color: #9A968A;">■ under 84</span>
+                  </span>
+                </div>
+                <div style="background: #FFE01B; padding: 20px 26px 20px 24px; display: flex; flex-direction: column; gap: 4px; justify-content: center; align-items: center; min-width: 150px;">
+                  <span style="font-size: 8px; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 600;">Score</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 36px; font-weight: 600; line-height: 1.05; letter-spacing: -0.02em;">{{ c.sel.cupTotal }}</span>
+                </div>
+              </div>
+              <div style="padding: 22px 40px 16px 26px; display: flex; flex-direction: column; gap: 12px;">
+                <span style="font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Same bean, other batches</span>
+                <sc-for list="{{ c.sel.siblings }}" as="s" hint-placeholder-count="3">
+                  <div onClick="{{ s.onClick }}" style="display: grid; grid-template-columns: 42px 1fr 62px 56px; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid #DDDAD1; cursor: pointer; font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: {{ s.fg }};" style-hover="background: #E9E7E0;">
+                    <span>{{ s.batch }}</span>
+                    <span style="height: 6px; background: #E2DFD6; display: block; position: relative;">
+                      <span style="position: absolute; left: 0; top: 0; bottom: 0; width: {{ s.pct }}; background: {{ s.bar }}; display: block;"></span>
+                    </span>
+                    <span style="text-align: right;">{{ s.dtr }}</span>
+                    <span style="text-align: right; font-weight: 600;">{{ s.score }}</span>
+                  </div>
+                </sc-for>
+              </div>
+              <div style="padding: 20px 40px 28px 26px; display: flex; flex-direction: column; gap: 12px;">
+                <span style="font-size: 13px; line-height: 1.5; text-wrap: pretty;">{{ c.sel.notes }}</span>
+                <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+                  <sc-for list="{{ c.sel.tags }}" as="t" hint-placeholder-count="3">
+                    <span style="border: 1px solid #111110; padding: 4px 8px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600;">{{ t }}</span>
+                  </sc-for>
+                </div>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ c.sel.noCup }}" hint-placeholder-val="{{ false }}">
+            <div style="flex: 1; padding: 30px 40px 30px 26px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; justify-content: center;">
+              <span style="font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #9C7C33;">Not cupped yet.</span>
+              <span style="font-size: 13px; line-height: 1.5; max-width: 300px; text-wrap: pretty;">{{ c.sel.notes }}</span>
+              <button onClick="{{ c.sel.openCup }}" style="border: none; background: #FFE01B; color: #111110; padding: 13px 22px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Record cupping score</button>
+            </div>
+          </sc-if>
+        </div>
+      </div>
+
+      <sc-if value="{{ c.addOpen }}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; background: rgba(17,17,16,0.55); display: flex; align-items: center; justify-content: center;">
+          <div style="width: 560px; background: #F2F1EE; border: 2px solid #111110; padding: 34px; display: flex; flex-direction: column; gap: 22px;">
+            <div style="display: flex; justify-content: space-between; align-items: baseline;">
+              <span style="font-size: 32px; font-weight: 700; letter-spacing: -0.025em;">Quick <span style="font-weight: 300;">entry</span></span>
+              <span style="background: #FFE01B; padding: 4px 8px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600;">Batch {{ c.nextBatch }}</span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Bean / lot — pick or type a new one</span>
+              <input value="{{ c.draftBean }}" onChange="{{ c.onDraftBean }}" placeholder="Search your green lots…" style="border: none; border-bottom: 1px solid #111110; padding: 10px 0; font-size: 20px; outline: none; background: transparent; color: #111110;">
+              <div style="border: 1px solid #CFCCC2; max-height: 168px; overflow-y: auto;">
+                <sc-for list="{{ c.lotOptions }}" as="l" hint-placeholder-count="5">
+                  <div onClick="{{ l.onClick }}" style="display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: baseline; padding: 10px 12px; border-bottom: 1px solid #DDDAD1; cursor: pointer; background: {{ l.bg }};" style-hover="background: #E9E7E0;">
+                    <span style="font-size: 14px; font-weight: 600;">{{ l.bean }}</span>
+                    <span style="font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ l.meta }}</span>
+                  </div>
+                </sc-for>
+              </div>
+              <sc-if value="{{ c.isNewLot }}" hint-placeholder-val="{{ false }}">
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #9C7C33;">New lot — add its origin and process later in Green lots.</span>
+              </sc-if>
+            </div>
+            <div style="border: 1px dashed #111110; padding: 30px; text-align: center; display: flex; flex-direction: column; gap: 6px;">
+              <span style="font-size: 13px; font-weight: 600;">Drop roast-curve photo</span>
+              <span style="font-size: 12px; font-weight: 400; color: #6E6C64;">Everything else can wait until cupping.</span>
+            </div>
+            <div style="display: flex; gap: 10px; justify-content: flex-end;">
+              <button onClick="{{ c.closeAdd }}" style="border: 1px solid #111110; background: transparent; padding: 13px 20px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
+              <button onClick="{{ c.saveAdd }}" style="border: none; background: #111110; color: #F2F1EE; padding: 13px 24px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save draft</button>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+    </div>
+      </sc-if>
+      <sc-if value="{{ isLots }}" hint-placeholder-val="{{ false }}">
+        <div>
+      <div style="display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 24px; padding: 36px 40px 24px 40px; border-bottom: 2px solid #111110;">
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <span style="font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #9C7C33; font-weight: 600;">Origin · process</span>
+          <span style="font-size: 56px; font-weight: 700; letter-spacing: -0.035em; line-height: 0.9;">Green lots</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 16px;">
+          <button onClick="{{ openLotForm }}" style="border: none; background: #111110; color: #F2F1EE; padding: 16px 26px; display: flex; align-items: center; gap: 12px; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;" style-hover="background: #9C7C33;"><span style="font-size: 19px; font-weight: 400; line-height: 1.5; letter-spacing: 0; display: block; overflow: visible; margin: -2px 0 0 0;">+</span><span style="display: block; margin-right: -0.12em;">Add green lot</span></button>
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 180px 150px 96px 96px 110px 96px; padding: 10px 40px; border-bottom: 1px solid #111110; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">
+        <sc-for list="{{ lotSortCols }}" as="col" hint-placeholder-count="7">
+          <button onClick="{{ col.onClick }}" style="border: none; background: transparent; padding: 0; display: flex; align-items: center; gap: 5px; justify-content: {{ col.justify }}; font: inherit; letter-spacing: inherit; text-transform: inherit; color: {{ col.fg }}; cursor: pointer;">{{ col.label }} {{ col.arrow }}</button>
+        </sc-for>
+      </div>
+      <sc-for list="{{ d.lots }}" as="l" hint-placeholder-count="5">
+        <div onClick="{{ l.onClick }}" style="display: grid; grid-template-columns: 1fr 180px 150px 96px 96px 110px 96px; align-items: center; padding: 18px 40px; border-bottom: 1px solid #DDDAD1; cursor: pointer;" style-hover="background: #E9E7E0;">
+          <span style="display: flex; flex-direction: column; gap: 4px;">
+            <span style="font-size: 18px; font-weight: 600; letter-spacing: -0.015em;">{{ l.bean }}</span>
+            <span style="font-size: 11px; color: #6E6C64;">{{ l.sub }}</span>
+          </span>
+          <span style="font-size: 13px;">{{ l.origin }}</span>
+          <span style="font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; color: #9C7C33;">{{ l.process }}</span>
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 14px; text-align: right;">{{ l.n }}</span>
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64; text-align: right;">{{ l.scored }}</span>
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #6E6C64; text-align: right;">{{ l.spread }}</span>
+          <span style="font-family: 'IBM Plex Mono', monospace; font-size: 20px; font-weight: 600; text-align: right;">{{ l.avg }}</span>
+        </div>
+      </sc-for>
+    </div>
+      </sc-if>
+
+
+      <sc-if value="{{ isRoasters }}" hint-placeholder-val="{{ false }}">
+        <div>
+          <div style="display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 24px; padding: 36px 40px 24px 40px; border-bottom: 2px solid #111110;">
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+              <span style="font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #9C7C33; font-weight: 600;">Machines · status</span>
+              <span style="font-size: 56px; font-weight: 700; letter-spacing: -0.035em; line-height: 0.9;">Roasters</span>
+            </div>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64;">retired machines stay on old roasts</span>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 300px 90px 120px 96px; gap: 16px; padding: 10px 40px; border-bottom: 1px solid #111110; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">
+            <span>Name</span><span>Type</span><span style="text-align: right;">Roasts</span><span style="text-align: right;">Status</span><span style="text-align: right;">Remove</span>
+          </div>
+          <sc-for list="{{ rp.rows }}" as="x" hint-placeholder-count="3">
+            <div style="display: grid; grid-template-columns: 1fr 300px 90px 120px 96px; gap: 16px; align-items: center; padding: 14px 40px; border-bottom: 1px solid #DDDAD1;">
+              <input value="{{ x.name.value }}" onChange="{{ x.name.onChange }}" style="border: none; border-bottom: 1px solid #CFCCC2; background: transparent; padding: 6px 0; font-size: 15px; outline: none; width: 100%; color: #111110; font-size: 17px; font-weight: 600;">
+              <input value="{{ x.type.value }}" onChange="{{ x.type.onChange }}" style="border: none; border-bottom: 1px solid #CFCCC2; background: transparent; padding: 6px 0; font-size: 15px; outline: none; width: 100%; color: #111110; font-size: 13px;">
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 14px; text-align: right;">{{ x.roasts }}</span>
+              <span style="display: flex; justify-content: flex-end;">
+                <button onClick="{{ x.toggle }}" style="border: 1px solid #111110; background: {{ x.statusBg }}; color: {{ x.statusFg }}; padding: 8px 14px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ x.statusLabel }}</button>
+              </span>
+              <span style="display: flex; justify-content: flex-end;">
+                <sc-if value="{{ x.removable }}" hint-placeholder-val="{{ true }}">
+                  <button onClick="{{ x.remove }}" style="border: 1px solid #CFCCC2; background: transparent; color: #6E6C64; padding: 8px 12px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;" style-hover="border-color: #111110; color: #111110;">Delete</button>
+                </sc-if>
+                <sc-if value="{{ x.inUse }}" hint-placeholder-val="{{ false }}">
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #9A968A;">in use</span>
+                </sc-if>
+              </span>
+            </div>
+          </sc-for>
+
+          <div style="display: grid; grid-template-columns: 1fr 300px 90px 120px 96px; gap: 16px; align-items: end; padding: 22px 40px 30px 40px; background: #E9E7E0;">
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">New roaster</span>
+              <input value="{{ rp.newName.value }}" onChange="{{ rp.newName.onChange }}" placeholder="Kaleido M6" style="border: none; border-bottom: 1px solid #CFCCC2; background: transparent; padding: 6px 0; font-size: 15px; outline: none; width: 100%; color: #111110; border-bottom-color: #111110; font-size: 17px; font-weight: 600;">
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Type</span>
+              <input value="{{ rp.newType.value }}" onChange="{{ rp.newType.onChange }}" placeholder="Drum" style="border: none; border-bottom: 1px solid #CFCCC2; background: transparent; padding: 6px 0; font-size: 15px; outline: none; width: 100%; color: #111110; border-bottom-color: #111110; font-size: 13px;">
+            </div>
+            <span></span><span></span>
+            <button onClick="{{ rp.add }}" style="border: none; background: #111110; color: #F2F1EE; padding: 13px 0; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Add</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ lot.open }}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; background: rgba(17,17,16,0.5); display: flex; align-items: flex-start; justify-content: center; padding: 40px; overflow-y: auto;">
+          <div style="width: 780px; background: #F2F1EE; border: 2px solid #111110; display: flex; flex-direction: column;">
+            <div style="display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 20px; padding: 28px 32px 22px 32px; border-bottom: 2px solid #111110;">
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Green coffee</span>
+                <span style="font-size: 38px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">{{ lot.title }}</span>
+              </div>
+              <button onClick="{{ lot.close }}" style="border: 1px solid #111110; background: transparent; color: #111110; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Close</button>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 22px 28px; padding: 24px 32px; border-bottom: 1px solid #111110;">
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Lot name</span>
+                <input value="{{ lot.bean.value }}" onChange="{{ lot.bean.onChange }}" placeholder="Kenya Kiambu AA" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110; font-size: 20px; font-weight: 600;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Origin</span>
+                <input value="{{ lot.origin.value }}" onChange="{{ lot.origin.onChange }}" placeholder="Kiambu, Kenya" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Producer / washing station</span>
+                <input value="{{ lot.producer.value }}" onChange="{{ lot.producer.onChange }}" placeholder="Karatina Factory" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Variety</span>
+                <input value="{{ lot.variety.value }}" onChange="{{ lot.variety.onChange }}" placeholder="SL28 · SL34" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Altitude</span>
+                <input value="{{ lot.altitude.value }}" onChange="{{ lot.altitude.onChange }}" placeholder="1750 m" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Arrival date</span>
+                <input value="{{ lot.arrival.value }}" onChange="{{ lot.arrival.onChange }}" placeholder="12 JUL" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+              </div>
+            </div>
+            <div style="padding: 22px 32px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 12px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Processing — type to find, enter to add</span>
+              <div style="display: flex; align-items: stretch; gap: 8px;">
+                <input value="{{ lot.procQuery }}" onChange="{{ lot.onProcQuery }}" onKeyDown="{{ lot.onProcKey }}" placeholder="Search or type a new process…" style="flex: 1; border: 1px solid #111110; background: #FFFFFF; padding: 10px 12px; font-size: 14px; outline: none; color: #111110;">
+                <sc-if value="{{ lot.canCreateProc }}" hint-placeholder-val="{{ false }}">
+                  <button onClick="{{ lot.createProc }}" style="border: 1px solid #111110; background: #FFE01B; color: #111110; padding: 10px 16px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ lot.createProcLabel }}</button>
+                </sc-if>
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                <sc-for list="{{ lot.processChips }}" as="p" hint-placeholder-count="5">
+                  <button onClick="{{ p.onClick }}" style="border: 1px solid #111110; background: {{ p.bg }}; color: {{ p.fg }}; padding: 9px 15px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ p.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div style="border-top: 2px solid #111110; padding: 18px 32px 20px 32px; display: flex; gap: 10px; justify-content: flex-end; align-items: center;">
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64; margin-right: auto;">{{ lot.hint }}</span>
+              <sc-if value="{{ lot.isEdit }}" hint-placeholder-val="{{ false }}">
+                <button onClick="{{ lot.viewRoasts }}" style="border: 1px solid #CFCCC2; background: transparent; color: #6E6C64; height: 48px; padding: 0 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">See its roasts →</button>
+              </sc-if>
+              <button onClick="{{ lot.close }}" style="border: 1px solid #111110; background: transparent; color: #111110; height: 48px; padding: 0 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">Cancel</button>
+              <button onClick="{{ lot.save }}" style="border: none; background: #111110; color: #F2F1EE; height: 48px; padding: 0 24px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ lot.saveLabel }}</button>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ form.open }}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; background: rgba(17,17,16,0.5); display: flex; align-items: flex-start; justify-content: center; padding: 40px; overflow-y: auto;">
+          <div style="width: 900px; background: #F2F1EE; border: 2px solid #111110; display: flex; flex-direction: column;">
+            <div style="display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 20px; padding: 28px 32px 20px 32px; border-bottom: 2px solid #111110;">
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Batch {{ form.batch }} · {{ form.date }} · {{ form.statusLabel }}</span>
+                <span style="font-size: 38px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Roast details</span>
+              </div>
+              <button onClick="{{ form.close }}" style="border: 1px solid #111110; background: transparent; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Close</button>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 24px; padding: 24px 32px; border-bottom: 1px solid #111110;">
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Bean / lot</span>
+                <input value="{{ form.beanField.value }}" onChange="{{ form.beanField.onChange }}" placeholder="Kenya Kiambu AA" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 20px; font-weight: 600; outline: none;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Processing — from the lot</span>
+                <span style="border-bottom: 1px solid #CFCCC2; padding: 10px 0 9px 0; font-size: 20px; color: #9C7C33; font-weight: 500;">{{ form.processLabel }}</span>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Origin</span>
+                <input value="{{ form.originField.value }}" onChange="{{ form.originField.onChange }}" placeholder="Kiambu, Kenya" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 20px; outline: none;">
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr auto; gap: 24px; padding: 20px 32px; border-bottom: 1px solid #111110; align-items: end;">
+              <div style="display: flex; flex-direction: column; gap: 12px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Roaster</span>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                  <sc-for list="{{ form.roasterChips }}" as="p" hint-placeholder-count="3">
+                    <button onClick="{{ p.onClick }}" style="border: 1px solid #111110; background: {{ p.bg }}; color: {{ p.fg }}; padding: 9px 15px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ p.label }}</button>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 10px; min-width: 150px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Roast date</span>
+                <input value="{{ form.dateField.value }}" onChange="{{ form.dateField.onChange }}" placeholder="01 AUG" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-family: 'IBM Plex Mono', monospace; font-size: 16px; outline: none;">
+              </div>
+            </div>
+
+            <div style="padding: 20px 32px 24px 32px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 12px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Curve photo — read the numbers off this</span>
+              <image-slot id="{{ form.photoId }}" placeholder="{{ form.photoLabel }}" style="display: block; width: 100%; height: 300px; border: 1px solid #111110;"></image-slot>
+            </div>
+
+            <div style="padding: 24px 32px; border-bottom: 1px solid #111110; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px 24px;">
+              <sc-for list="{{ form.fields }}" as="x" hint-placeholder-count="8">
+                <div style="display: flex; flex-direction: column; gap: 6px;">
+                  <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ x.k }} <span style="color: #B4B0A6;">{{ x.unit }}</span></span>
+                  <input value="{{ x.value }}" onChange="{{ x.onChange }}" placeholder="{{ x.ph }}" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-family: 'IBM Plex Mono', monospace; font-size: 16px; outline: none; width: 100%;">
+                </div>
+              </sc-for>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid #111110; background: #E9E7E0;">
+              <sc-for list="{{ form.derived }}" as="x" hint-placeholder-count="4">
+                <span style="padding: 16px 24px 18px 32px; border-right: 1px solid #DDDAD1; display: flex; flex-direction: column; gap: 5px;">
+                  <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ x.k }} — calculated</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 20px; font-weight: 600;">{{ x.v }}</span>
+                </span>
+              </sc-for>
+            </div>
+
+            <div style="padding: 20px 32px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 12px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Status</span>
+              <div style="display: flex; gap: 8px;">
+                <sc-for list="{{ form.statusChips }}" as="s" hint-placeholder-count="4">
+                  <button onClick="{{ s.onClick }}" style="border: 1px solid #111110; background: {{ s.bg }}; color: {{ s.fg }}; padding: 9px 15px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ s.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+
+            <div style="border-top: 2px solid #111110; padding: 18px 32px 20px 32px; display: flex; gap: 10px; justify-content: flex-end;">
+              <button onClick="{{ form.saveResting }}" style="border: 1px solid #111110; background: transparent; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save · resting</button>
+              <button onClick="{{ form.saveReady }}" style="border: 1px solid #111110; background: transparent; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save · ready to cup</button>
+              <button onClick="{{ form.toCupping }}" style="border: none; background: #111110; color: #F2F1EE; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save &amp; cup now →</button>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ cup.open }}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; background: rgba(17,17,16,0.5); display: flex; align-items: flex-start; justify-content: center; padding: 40px; overflow-y: auto;">
+          <div style="width: 820px; background: #F2F1EE; border: 2px solid #111110; display: flex; flex-direction: column;">
+            <div style="display: grid; grid-template-columns: 1fr auto auto; align-items: stretch; border-bottom: 2px solid #111110;">
+              <div style="padding: 26px 24px 22px 32px; display: flex; flex-direction: column; gap: 8px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Batch {{ cup.batch }} · {{ cup.bean }}</span>
+                <span style="font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Cupping</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">judged {{ cup.judged }} + uniformity 10 + clean cup 10 + sweetness 10</span>
+              </div>
+              <div style="background: #FFE01B; padding: 22px 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 150px;">
+                <span style="font-size: 8px; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 600;">Total</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 40px; font-weight: 600; line-height: 1.05;">{{ cup.total }}</span>
+              </div>
+              <button onClick="{{ cup.close }}" style="border: none; border-left: 1px solid #111110; background: transparent; padding: 0 24px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Close</button>
+            </div>
+
+            <sc-for list="{{ cup.rows }}" as="q" hint-placeholder-count="7">
+              <div style="display: grid; grid-template-columns: 150px 1fr 62px 70px; align-items: center; gap: 14px; padding: 11px 32px; border-bottom: 1px solid #DDDAD1;">
+                <span style="font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600;">{{ q.k }}</span>
+                <span style="height: 8px; background: #E2DFD6; border: 1px solid #111110; display: block; position: relative;">
+                  <span style="position: absolute; left: 0; top: 0; bottom: 0; width: {{ q.pct }}; background: #9C7C33; display: block;"></span>
+                </span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 15px; text-align: right;">{{ q.v }}</span>
+                <span style="display: flex; gap: 5px; justify-content: flex-end;">
+                  <button onClick="{{ q.onMinus }}" style="border: 1px solid #111110; background: transparent; width: 26px; height: 26px; font-size: 13px; line-height: 1; cursor: pointer;" style-hover="background: #111110; color: #F2F1EE;">−</button>
+                  <button onClick="{{ q.onPlus }}" style="border: 1px solid #111110; background: transparent; width: 26px; height: 26px; font-size: 13px; line-height: 1; cursor: pointer;" style-hover="background: #FFE01B;">+</button>
+                </span>
+              </div>
+            </sc-for>
+
+            <div style="padding: 22px 32px 16px 32px; display: flex; flex-direction: column; gap: 10px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Overall impression</span>
+              <textarea value="{{ cup.notes.value }}" onChange="{{ cup.notes.onChange }}" rows="3" placeholder="Blackcurrant, tomato leaf, hard candy sweetness…" style="border: 1px solid #111110; background: #FFFFFF; padding: 12px; font-size: 14px; line-height: 1.5; outline: none; resize: none;"></textarea>
+            </div>
+
+            <div style="padding: 6px 32px 20px 32px; display: flex; flex-direction: column; gap: 10px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Tasting notes — type to find, enter to add</span>
+              <div style="display: flex; align-items: stretch; gap: 8px;">
+                <input value="{{ cup.tagQuery }}" onChange="{{ cup.onTagQuery }}" onKeyDown="{{ cup.onTagKey }}" placeholder="Search or type a new note…" style="flex: 1; border: 1px solid #111110; background: #FFFFFF; padding: 10px 12px; font-size: 14px; outline: none;">
+                <sc-if value="{{ cup.canCreate }}" hint-placeholder-val="{{ false }}">
+                  <button onClick="{{ cup.createTag }}" style="border: 1px solid #111110; background: #FFE01B; padding: 10px 16px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ cup.createLabel }}</button>
+                </sc-if>
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                <sc-for list="{{ cup.tagOptions }}" as="t" hint-placeholder-count="15">
+                  <button onClick="{{ t.onClick }}" style="border: 1px solid {{ t.bd }}; background: {{ t.bg }}; padding: 6px 11px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ t.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+
+            <div style="border-top: 2px solid #111110; padding: 18px 32px 20px 32px; display: flex; gap: 10px; justify-content: flex-end;">
+              <button onClick="{{ cup.close }}" style="border: 1px solid #111110; background: transparent; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
+              <button onClick="{{ cup.save }}" style="border: none; background: #111110; color: #F2F1EE; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save score · mark cupped</button>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+    </div>
+  </div>
+
+  <div id="4b" style="display: flex; flex-direction: column; gap: 12px;">
+    <div style="display: flex; align-items: center; gap: 12px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;">
+      <span style="background: #FFE01B; color: #111110; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; padding: 5px 9px;">4B</span>
+      <span style="color: #ffffff; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;">Mobile app — tab bar on every screen, tap a roast for detail, Log roast for quick entry</span>
+    </div>
+    <div style="width: 390px; height: 844px; background: #F2F1EE; color: #111110; border: 1px solid #111110; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; display: flex; flex-direction: column; overflow: hidden;">
+
+      <sc-if value="{{ m.isToday }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow-y: auto;">
+          <div style="padding: 14px 20px 18px 20px; border-bottom: 2px solid #111110; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 12px;">
+            <span style="font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Todo</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ m.todoCount }} open</span>
+          </div>
+          <sc-for list="{{ m.todo }}" as="g" hint-placeholder-count="3">
+            <div>
+              <div style="display: grid; grid-template-columns: 1fr auto; align-items: baseline; padding: 16px 20px 10px 20px;">
+                <span style="font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 600;">{{ g.action }}</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 26px; font-weight: 600; line-height: 1;">{{ g.n }}</span>
+              </div>
+              <sc-if value="{{ g.none }}" hint-placeholder-val="{{ false }}">
+                <div style="padding: 0 20px 16px 20px; border-bottom: 1px solid #111110;">
+                  <span style="font-size: 12px; color: #9A968A;">Nothing here.</span>
+                </div>
+              </sc-if>
+              <sc-for list="{{ g.items }}" as="r" hint-placeholder-count="2">
+                <div onClick="{{ r.onClick }}" style="display: grid; grid-template-columns: 4px 34px 1fr; gap: 12px; align-items: center; padding: 12px 20px; border-top: 1px solid #DDDAD1; cursor: pointer;">
+                  <span style="width: 4px; height: 34px; background: {{ r.statusColor }}; display: block;"></span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64;">{{ r.batch }}</span>
+                  <span style="display: flex; flex-direction: column; gap: 3px;">
+                    <span style="font-size: 15px; font-weight: 600; letter-spacing: -0.01em;">{{ r.bean }}</span>
+                    <span style="font-size: 11px; color: #6E6C64;">{{ r.note }}</span>
+                  </span>
+                </div>
+              </sc-for>
+              <div style="height: 1px; background: #111110;"></div>
+            </div>
+          </sc-for>
+          <div style="padding: 20px; display: flex; flex-direction: column; gap: 4px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Saturday</span>
+            <span style="font-size: 15px; font-weight: 600;">01 August 2026</span>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ m.isLog }}" hint-placeholder-val="{{ true }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
+          <div style="padding: 14px 20px 16px 20px; border-bottom: 2px solid #111110; display: flex; justify-content: space-between; align-items: flex-end;">
+            <span style="font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Roast log</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ d.total }} total</span>
+          </div>
+          <div style="flex: 1; overflow-y: auto;">
+            <sc-for list="{{ m.rows }}" as="r" hint-placeholder-count="8">
+              <div onClick="{{ r.onClick }}" style="display: grid; grid-template-columns: 34px 1fr 62px; align-items: center; gap: 10px; padding: 13px 20px; border-bottom: 1px solid #DDDAD1; cursor: pointer; background: {{ r.bgC }};">
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64;">{{ r.batch }}</span>
+                <span style="display: flex; flex-direction: column; gap: 3px;">
+                  <span style="font-size: 15px; font-weight: 600; letter-spacing: -0.01em;">{{ r.bean }}</span>
+                  <span style="font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: {{ r.statusColor }}; font-weight: 600;">{{ r.statusLabel }} · {{ r.sizeLabel }} · {{ r.dtr }} DTR</span>
+                </span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 18px; font-weight: 600; text-align: right; color: {{ r.scoreColor }};">{{ r.score }}</span>
+              </div>
+            </sc-for>
+          </div>
+          <div style="border-top: 2px solid #111110; padding: 14px 20px;">
+            <button onClick="{{ m.openEntry }}" style="width: 100%; border: none; background: #111110; color: #F2F1EE; padding: 18px; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">+ Log roast</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ m.isDetail }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
+          <div style="padding: 14px 20px 14px 20px; border-bottom: 2px solid #111110; display: flex; flex-direction: column; gap: 6px;">
+            <button onClick="{{ m.back }}" style="align-self: flex-start; border: none; background: transparent; padding: 0; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600; cursor: pointer;">← Roast log · {{ m.sel.date }}</button>
+            <span style="font-size: 26px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.05;">{{ m.sel.bean }}</span>
+            <span style="font-size: 13px; font-weight: 500; color: #9C7C33;">{{ m.sel.origin }} — {{ m.sel.process }}</span>
+          </div>
+          <div style="padding: 14px 20px; border-bottom: 1px solid #111110;">
+            <div style="aspect-ratio: 16 / 10; border: 1px solid #111110; background: repeating-linear-gradient(45deg, #F2F1EE 0 7px, #E9E7E0 7px 14px); position: relative; display: flex; align-items: flex-end; padding: 10px;">
+              <span style="position: absolute; top: 0; left: 0; background: #111110; color: #F2F1EE; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 600; padding: 4px 8px;">Roast curve</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64;">{{ m.sel.curveLabel }}</span>
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #111110;">
+            <div style="padding: 14px 16px 16px 20px; display: flex; flex-direction: column; gap: 6px; justify-content: center;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Cupping score</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64; line-height: 1.4;">{{ m.sel.beanRank }}</span>
+            </div>
+            <div style="background: #FFE01B; padding: 14px 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;">
+              <span style="font-size: 8px; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 600;">Score</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 30px; font-weight: 600; line-height: 1.1;">{{ m.sel.cupTotal }}</span>
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #111110;">
+            <button onClick="{{ m.tabs.roast.onClick }}" style="border: none; border-right: 1px solid #CFCCC2; border-bottom: 3px solid {{ m.tabs.roast.rule }}; background: transparent; color: {{ m.tabs.roast.fg }}; padding: 13px 8px 11px 8px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Roast metrics</button>
+            <button onClick="{{ m.tabs.notes.onClick }}" style="border: none; border-bottom: 3px solid {{ m.tabs.notes.rule }}; background: transparent; color: {{ m.tabs.notes.fg }}; padding: 13px 8px 11px 8px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Tasting notes</button>
+          </div>
+          <sc-if value="{{ m.tabRoast }}" hint-placeholder-val="{{ true }}">
+            <div style="flex: 1; min-height: 0; display: flex; flex-direction: column;">
+              <div style="padding: 10px 20px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-content: start;">
+                <sc-for list="{{ m.sel.metricsTime }}" as="x" hint-placeholder-count="9">
+                  <span style="display: flex; flex-direction: column; gap: 3px;">
+                    <span style="font-size: 8px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ x.k }}</span>
+                    <span style="font-family: 'IBM Plex Mono', monospace; font-size: 14px;">{{ x.v }}</span>
+                  </span>
+                </sc-for>
+              </div>
+              <div style="border-top: 1px solid #CFCCC2; display: grid; grid-template-columns: 1fr 1fr 1fr;">
+                <span style="padding: 7px 10px 7px 20px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid #CFCCC2;">
+                  <span style="font-size: 8px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Green in</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 14px;">{{ m.sel.inLabel }}</span>
+                </span>
+                <span style="padding: 7px 10px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid #CFCCC2;">
+                  <span style="font-size: 8px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Roasted out</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 14px;">{{ m.sel.outLabel }}</span>
+                </span>
+                <span style="padding: 7px 20px 7px 10px; display: flex; flex-direction: column; gap: 2px;">
+                  <span style="font-size: 8px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Weight loss</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 14px;">{{ m.sel.lossLabel }}</span>
+                </span>
+              </div>
+              <div style="flex: 1; min-height: 0; border-top: 1px solid #CFCCC2; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start;">
+                <span style="padding: 7px 12px 7px 20px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid #CFCCC2; min-width: 0;">
+                  <span style="font-size: 8px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Batch</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ m.sel.batchLabel }}</span>
+                </span>
+                <span style="padding: 7px 20px; display: flex; flex-direction: column; gap: 2px;">
+                  <span style="font-size: 8px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Roaster</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ m.sel.roasterLabel }}</span>
+                </span>
+              </div>
+            </div>
+          </sc-if>
+          <sc-if value="{{ m.tabNotes }}" hint-placeholder-val="{{ false }}">
+            <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;">
+              <span style="font-size: 14px; line-height: 1.5; text-wrap: pretty;">{{ m.sel.notes }}</span>
+              <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+                <sc-for list="{{ m.sel.tags }}" as="t" hint-placeholder-count="3">
+                  <span style="border: 1px solid #111110; padding: 5px 9px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600;">{{ t }}</span>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
+          <div style="border-top: 2px solid #111110; padding: 12px 20px; display: flex; gap: 10px;">
+            <button onClick="{{ m.openEdit }}" style="flex: 1; border: 1px solid #111110; background: transparent; padding: 15px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Edit details</button>
+            <button onClick="{{ m.openCup }}" style="flex: 1; border: none; background: #FFE01B; padding: 15px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Record cupping</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ m.isLots }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
+          <div style="padding: 14px 20px 16px 20px; border-bottom: 2px solid #111110;">
+            <span style="font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Green lots</span>
+          </div>
+          <div style="flex: 1; overflow-y: auto;">
+          <sc-for list="{{ d.lots }}" as="l" hint-placeholder-count="5">
+            <div onClick="{{ l.onClick }}" style="padding: 14px 20px; border-bottom: 1px solid #DDDAD1; display: grid; grid-template-columns: 1fr 68px; gap: 10px; align-items: center; cursor: pointer;">
+              <span style="display: flex; flex-direction: column; gap: 4px;">
+                <span style="font-size: 15px; font-weight: 600; letter-spacing: -0.01em;">{{ l.bean }}</span>
+                <span style="font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #9C7C33; font-weight: 600;">{{ l.origin }} · {{ l.process }}</span>
+                <span style="height: 6px; background: #E2DFD6; display: block; position: relative; margin-top: 2px;">
+                  <span style="position: absolute; left: 0; top: 0; bottom: 0; width: {{ l.barPct }}; background: {{ l.barColor }}; display: block;"></span>
+                </span>
+              </span>
+              <span style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px;">
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 18px; font-weight: 600;">{{ l.avg }}</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64;">{{ l.n }} roasts</span>
+              </span>
+            </div>
+          </sc-for>
+          </div>
+          <div style="border-top: 2px solid #111110; padding: 14px 20px;">
+            <button onClick="{{ m.openLot }}" style="width: 100%; border: none; background: #111110; color: #F2F1EE; padding: 18px; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">+ Add green lot</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ m.isEntry }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
+          <div style="padding: 14px 20px 16px 20px; border-bottom: 2px solid #111110; display: flex; justify-content: space-between; align-items: flex-end;">
+            <span style="font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Quick entry</span>
+            <span style="background: #FFE01B; padding: 4px 8px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600;">B{{ c.nextBatch }}</span>
+          </div>
+          <div style="padding: 20px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 10px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Bean / lot — pick or type a new one</span>
+            <input value="{{ c.draftBean }}" onChange="{{ c.onDraftBean }}" placeholder="Search your green lots…" style="border: none; border-bottom: 1px solid #111110; padding: 10px 0; font-size: 20px; outline: none; background: transparent; color: #111110;">
+            <div style="border: 1px solid #CFCCC2; max-height: 176px; overflow-y: auto;">
+              <sc-for list="{{ c.lotOptions }}" as="l" hint-placeholder-count="5">
+                <div onClick="{{ l.onClick }}" style="display: flex; flex-direction: column; gap: 3px; padding: 11px 12px; border-bottom: 1px solid #DDDAD1; cursor: pointer; background: {{ l.bg }};">
+                  <span style="font-size: 14px; font-weight: 600;">{{ l.bean }}</span>
+                  <span style="font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ l.meta }}</span>
+                </div>
+              </sc-for>
+            </div>
+          </div>
+          <div style="flex: 1; padding: 20px; display: flex; flex-direction: column; gap: 12px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Curve photo</span>
+            <div style="flex: 1; border: 1px dashed #111110; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 30px; text-align: center;">
+              <span style="font-size: 13px; font-weight: 600;">Drop roast-curve photo</span>
+              <span style="font-size: 12px; font-weight: 400; color: #6E6C64;">Everything else can wait until cupping.</span>
+            </div>
+          </div>
+          <div style="border-top: 2px solid #111110; padding: 12px 20px 20px 20px; display: flex; gap: 10px;">
+            <button onClick="{{ m.cancelEntry }}" style="width: 96px; border: 1px solid #111110; background: transparent; padding: 17px 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
+            <button onClick="{{ m.saveEntry }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 17px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save draft</button>
+          </div>
+        </div>
+      </sc-if>
+
+
+      <sc-if value="{{ m.isEdit }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow: auto;">
+          <div style="padding: 14px 20px 14px 20px; border-bottom: 2px solid #111110; display: flex; flex-direction: column; gap: 6px;">
+            <button onClick="{{ m.cancelEdit }}" style="align-self: flex-start; border: none; background: transparent; padding: 0; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600; cursor: pointer;">← Batch {{ form.batch }} · {{ form.date }}</button>
+            <span style="font-size: 30px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Roast details</span>
+          </div>
+          <div style="padding: 16px 20px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px;">
+              <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Bean / lot</span>
+                <input value="{{ form.beanField.value }}" onChange="{{ form.beanField.onChange }}" placeholder="Kenya Kiambu AA" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 19px; font-weight: 600; outline: none; width: 100%;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Processing</span>
+                <span style="border-bottom: 1px solid #CFCCC2; padding: 10px 0 8px 0; font-size: 15px; color: #9C7C33; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ form.processLabel }}</span>
+              </div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Origin</span>
+              <input value="{{ form.originField.value }}" onChange="{{ form.originField.onChange }}" placeholder="Kiambu, Kenya" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none;">
+            </div>
+          </div>
+          <div style="padding: 16px 20px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 10px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Curve photo — read the numbers off this</span>
+            <image-slot id="{{ form.photoId }}" placeholder="{{ form.photoLabel }}" style="display: block; width: 100%; height: 200px; border: 1px solid #111110;"></image-slot>
+          </div>
+          <div style="padding: 16px 20px; border-bottom: 1px solid #111110; display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px;">
+            <sc-for list="{{ form.fields }}" as="x" hint-placeholder-count="8">
+              <div style="display: flex; flex-direction: column; gap: 5px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ x.k }} <span style="color: #B4B0A6;">{{ x.unit }}</span></span>
+                <input value="{{ x.value }}" onChange="{{ x.onChange }}" placeholder="{{ x.ph }}" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-family: 'IBM Plex Mono', monospace; font-size: 16px; outline: none; width: 100%;">
+              </div>
+            </sc-for>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(2, 1fr); background: #E9E7E0; border-bottom: 1px solid #111110;">
+            <sc-for list="{{ form.derived }}" as="x" hint-placeholder-count="4">
+              <span style="padding: 12px 14px; border-right: 1px solid #DDDAD1; display: flex; flex-direction: column; gap: 3px;">
+                <span style="font-size: 8px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ x.k }}</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 15px; font-weight: 600;">{{ x.v }}</span>
+              </span>
+            </sc-for>
+          </div>
+          <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Status</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+              <sc-for list="{{ form.statusChips }}" as="s" hint-placeholder-count="4">
+                <button onClick="{{ s.onClick }}" style="border: 1px solid #111110; background: {{ s.bg }}; color: {{ s.fg }}; padding: 8px 12px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ s.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="border-top: 2px solid #111110; padding: 12px 20px 20px 20px; display: flex; gap: 10px;">
+            <button onClick="{{ m.doneEdit }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 17px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save details</button>
+            <button onClick="{{ m.openCup }}" style="width: 120px; border: 1px solid #111110; background: #FFE01B; padding: 17px 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cup now</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ m.isCup }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow: auto;">
+          <div style="display: grid; grid-template-columns: 1fr auto; border-bottom: 2px solid #111110;">
+            <div style="padding: 14px 16px 14px 20px; display: flex; flex-direction: column; gap: 5px;">
+              <button onClick="{{ m.cancelCup }}" style="align-self: flex-start; border: none; background: transparent; padding: 0; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600; cursor: pointer; text-align: left;">← Batch {{ cup.batch }} · {{ cup.bean }}</button>
+              <span style="font-size: 30px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Cupping</span>
+            </div>
+            <div style="background: #FFE01B; padding: 12px 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 120px;">
+              <span style="font-size: 8px; letter-spacing: 0.18em; text-transform: uppercase; font-weight: 600;">Total</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 28px; font-weight: 600; line-height: 1.1;">{{ cup.total }}</span>
+            </div>
+          </div>
+          <sc-for list="{{ cup.rows }}" as="q" hint-placeholder-count="7">
+            <div style="display: grid; grid-template-columns: 1fr 52px 68px; align-items: center; gap: 10px; padding: 11px 20px; border-bottom: 1px solid #DDDAD1;">
+              <span style="font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; font-weight: 600;">{{ q.k }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 15px; text-align: right;">{{ q.v }}</span>
+              <span style="display: flex; gap: 5px; justify-content: flex-end;">
+                <button onClick="{{ q.onMinus }}" style="border: 1px solid #111110; background: transparent; width: 28px; height: 28px; font-size: 14px; line-height: 1; cursor: pointer;">−</button>
+                <button onClick="{{ q.onPlus }}" style="border: 1px solid #111110; background: transparent; width: 28px; height: 28px; font-size: 14px; line-height: 1; cursor: pointer;">+</button>
+              </span>
+            </div>
+          </sc-for>
+          <div style="padding: 16px 20px 10px 20px; display: flex; flex-direction: column; gap: 8px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Overall impression</span>
+            <textarea value="{{ cup.notes.value }}" onChange="{{ cup.notes.onChange }}" rows="3" placeholder="Blackcurrant, tomato leaf…" style="border: 1px solid #111110; background: #FFFFFF; padding: 10px; font-size: 13px; line-height: 1.5; outline: none; resize: none;"></textarea>
+          </div>
+          <div style="padding: 6px 20px 16px 20px; display: flex; flex-direction: column; gap: 8px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Tasting notes</span>
+            <input value="{{ cup.tagQuery }}" onChange="{{ cup.onTagQuery }}" onKeyDown="{{ cup.onTagKey }}" placeholder="Search or type a new note…" style="border: 1px solid #111110; background: #FFFFFF; padding: 10px; font-size: 13px; outline: none;">
+            <sc-if value="{{ cup.canCreate }}" hint-placeholder-val="{{ false }}">
+              <button onClick="{{ cup.createTag }}" style="border: 1px solid #111110; background: #FFE01B; padding: 10px 14px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; align-self: flex-start;">{{ cup.createLabel }}</button>
+            </sc-if>
+            <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+              <sc-for list="{{ cup.tagOptions }}" as="t" hint-placeholder-count="15">
+                <button onClick="{{ t.onClick }}" style="border: 1px solid {{ t.bd }}; background: {{ t.bg }}; padding: 6px 10px; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ t.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="border-top: 2px solid #111110; padding: 12px 20px 20px 20px; display: flex; gap: 10px;">
+            <button onClick="{{ m.cancelCup }}" style="width: 96px; border: 1px solid #111110; background: transparent; padding: 17px 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
+            <button onClick="{{ m.doneCup }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 17px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save score · mark cupped</button>
+          </div>
+        </div>
+      </sc-if>
+      <sc-if value="{{ m.isLotForm }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow-y: auto;">
+          <div style="padding: 14px 20px 14px 20px; border-bottom: 2px solid #111110; display: flex; flex-direction: column; gap: 6px;">
+            <button onClick="{{ m.cancelLot }}" style="align-self: flex-start; border: none; background: transparent; padding: 0; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600; cursor: pointer;">← Green lots</button>
+            <span style="font-size: 30px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">{{ lot.title }}</span>
+          </div>
+          <div style="padding: 18px 20px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 16px;">
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Lot name</span>
+              <input value="{{ lot.bean.value }}" onChange="{{ lot.bean.onChange }}" placeholder="Kenya Kiambu AA" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110; font-size: 19px; font-weight: 600;">
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Origin</span>
+              <input value="{{ lot.origin.value }}" onChange="{{ lot.origin.onChange }}" placeholder="Kiambu, Kenya" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Producer / washing station</span>
+              <input value="{{ lot.producer.value }}" onChange="{{ lot.producer.onChange }}" placeholder="Karatina Factory" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Variety</span>
+                <input value="{{ lot.variety.value }}" onChange="{{ lot.variety.onChange }}" placeholder="SL28" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Altitude</span>
+                <input value="{{ lot.altitude.value }}" onChange="{{ lot.altitude.onChange }}" placeholder="1750 m" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+              </div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Arrival date</span>
+              <input value="{{ lot.arrival.value }}" onChange="{{ lot.arrival.onChange }}" placeholder="12 JUL" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+            </div>
+          </div>
+          <div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 10px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Processing</span>
+            <input value="{{ lot.procQuery }}" onChange="{{ lot.onProcQuery }}" onKeyDown="{{ lot.onProcKey }}" placeholder="Search or type a new process…" style="border: 1px solid #111110; background: #FFFFFF; padding: 10px; font-size: 13px; outline: none; color: #111110;">
+            <sc-if value="{{ lot.canCreateProc }}" hint-placeholder-val="{{ false }}">
+              <button onClick="{{ lot.createProc }}" style="border: 1px solid #111110; background: #FFE01B; color: #111110; padding: 10px 14px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; align-self: flex-start;">{{ lot.createProcLabel }}</button>
+            </sc-if>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+              <sc-for list="{{ lot.processChips }}" as="p" hint-placeholder-count="5">
+                <button onClick="{{ p.onClick }}" style="border: 1px solid #111110; background: {{ p.bg }}; color: {{ p.fg }}; padding: 8px 12px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ p.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="border-top: 2px solid #111110; padding: 12px 20px 20px 20px; display: flex; gap: 10px; margin-top: auto;">
+            <button onClick="{{ m.cancelLot }}" style="width: 96px; border: 1px solid #111110; background: transparent; color: #111110; padding: 17px 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
+            <button onClick="{{ m.saveLot }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 17px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ lot.saveLabel }}</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ m.isRoasters }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
+          <div style="padding: 14px 20px 16px 20px; border-bottom: 2px solid #111110;">
+            <span style="font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Roasters</span>
+          </div>
+          <div style="flex: 1; overflow-y: auto;">
+            <sc-for list="{{ rp.rows }}" as="x" hint-placeholder-count="3">
+              <div style="padding: 14px 20px; border-bottom: 1px solid #DDDAD1; display: flex; flex-direction: column; gap: 8px;">
+                <input value="{{ x.name.value }}" onChange="{{ x.name.onChange }}" style="border: none; border-bottom: 1px solid #CFCCC2; background: transparent; padding: 6px 0; font-size: 15px; outline: none; width: 100%; color: #111110; font-size: 16px; font-weight: 600;">
+                <input value="{{ x.type.value }}" onChange="{{ x.type.onChange }}" style="border: none; border-bottom: 1px solid #CFCCC2; background: transparent; padding: 6px 0; outline: none; width: 100%; color: #111110; font-size: 12px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <button onClick="{{ x.toggle }}" style="border: 1px solid #111110; background: {{ x.statusBg }}; color: {{ x.statusFg }}; padding: 8px 14px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ x.statusLabel }}</button>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ x.roasts }} roasts</span>
+                  <sc-if value="{{ x.removable }}" hint-placeholder-val="{{ true }}">
+                    <button onClick="{{ x.remove }}" style="margin-left: auto; border: 1px solid #CFCCC2; background: transparent; color: #6E6C64; padding: 8px 12px; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Delete</button>
+                  </sc-if>
+                </div>
+              </div>
+            </sc-for>
+            <div style="padding: 16px 20px 22px 20px; background: #E9E7E0; display: flex; flex-direction: column; gap: 10px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">New roaster</span>
+              <input value="{{ rp.newName.value }}" onChange="{{ rp.newName.onChange }}" placeholder="Kaleido M6" style="border: none; border-bottom: 1px solid #CFCCC2; background: transparent; padding: 6px 0; font-size: 15px; outline: none; width: 100%; color: #111110; border-bottom-color: #111110; font-size: 16px; font-weight: 600;">
+              <input value="{{ rp.newType.value }}" onChange="{{ rp.newType.onChange }}" placeholder="Drum" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 6px 0; outline: none; width: 100%; color: #111110; font-size: 12px;">
+              <button onClick="{{ rp.add }}" style="border: none; background: #111110; color: #F2F1EE; padding: 15px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Add roaster</button>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ m.showTabs }}" hint-placeholder-val="{{ true }}">
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid #111110; padding-bottom: 8px;">
+          <sc-for list="{{ m.nav }}" as="n" hint-placeholder-count="4">
+            <button onClick="{{ n.onClick }}" style="border: none; border-right: 1px solid #CFCCC2; background: {{ n.bg }}; color: {{ n.fg }}; padding: 18px 2px 22px 2px; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ n.label }}</button>
+          </sc-for>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+</div>
+</section>
+</x-dc>
+<script type="text/dc-js" data-dc-script data-props='{"keepThreshold":{"editor":"range","default":87,"min":84,"max":90,"step":0.25,"tsType":"number","section":"Scoring"}}'>
+
+const SEED = [
+  { batch: "14", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 198, tp: "1:04", dry: "4:52", fc: "8:06", drop: "9:44", dtr: 16.8, status: "draft", score: null, notes: "Not filled in yet — logged mid-roast from the machine.", tags: [] },
+  { batch: "13", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 192, tp: "1:11", dry: "5:10", fc: "8:40", drop: "10:22", dtr: 16.2, status: "resting", score: null, notes: "Rest 4 more days before cupping.", tags: [] },
+  { batch: "12", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 196, tp: "1:02", dry: "4:40", fc: "7:58", drop: "9:36", dtr: 17.4, status: "ready", score: null, notes: "Rested 6 days. On the table Monday.", tags: [] },
+  { batch: "11", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 202, tp: "1:00", dry: "4:28", fc: "7:34", drop: "9:20", dtr: 19.3, status: "cupped", score: 86.5, notes: "Blueberry compote, jasmine top note, syrupy. Slightly baked finish — dry phase ran long.", tags: ["Blueberry", "Jasmine", "Syrupy"] },
+  { batch: "10", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 198, tp: "1:06", dry: "4:46", fc: "8:12", drop: "9:58", dtr: 17.7, status: "cupped", score: 87.25, notes: "Blackcurrant, tomato leaf, hard candy sweetness. Best of the three so far.", tags: ["Blackcurrant", "Tomato leaf", "Juicy"] },
+  { batch: "09", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 194, tp: "1:08", dry: "5:02", fc: "8:30", drop: "10:06", dtr: 15.8, status: "cupped", score: 84.0, notes: "Milk chocolate, green apple acidity, thin body. Underdeveloped — push DTR to 19%.", tags: ["Cocoa", "Apple", "Thin"] },
+  { batch: "08", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 190, tp: "1:14", dry: "5:18", fc: "8:52", drop: "10:44", dtr: 17.4, status: "cupped", score: 88.0, notes: "Lychee, rose, candied ginger. Ferment is loud but clean. Keep this profile.", tags: ["Lychee", "Rose", "Ferment"] },
+  { batch: "07", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 200, tp: "0:58", dry: "4:20", fc: "7:26", drop: "9:04", dtr: 18.0, status: "cupped", score: 83.5, notes: "Peanut, cane sugar, low acidity. Fine for the espresso blend base.", tags: ["Peanut", "Cane sugar"] },
+  { batch: "06", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 204, tp: "0:56", dry: "4:14", fc: "7:20", drop: "8:48", dtr: 16.7, status: "cupped", score: 85.0, notes: "Strawberry, faint ash on the finish. Charge too hot.", tags: ["Strawberry", "Ashy"] },
+  { batch: "05", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 196, tp: "1:07", dry: "4:50", fc: "8:18", drop: "10:12", dtr: 19.0, status: "cupped", score: 86.0, notes: "Grapefruit, brown sugar, big body. A touch roasty at the end of the cup.", tags: ["Grapefruit", "Brown sugar"] },
+  { batch: "04", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 192, tp: "1:10", dry: "5:06", fc: "8:34", drop: "10:26", dtr: 18.2, status: "cupped", score: 85.5, notes: "Caramel, red apple, almond. Rounder than batch 09 — the longer dev fixed it.", tags: ["Caramel", "Almond"] },
+  { batch: "03", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 198, tp: "1:01", dry: "4:26", fc: "7:38", drop: "9:16", dtr: 17.6, status: "cupped", score: 82.75, notes: "Flat. Green coffee is tired — last of this lot.", tags: ["Flat", "Woody"] },
+  { batch: "02", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 194, tp: "1:12", dry: "5:14", fc: "8:46", drop: "10:30", dtr: 16.5, status: "cupped", score: 86.75, notes: "Tropical, boozy, sweet. Slightly under — ferment reads muddled.", tags: ["Tropical", "Boozy"] },
+  { batch: "01", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 200, tp: "0:59", dry: "4:32", fc: "7:44", drop: "9:28", dtr: 18.4, status: "cupped", score: 87.0, notes: "Benchmark roast. Blueberry, dark chocolate, dense sweetness.", tags: ["Blueberry", "Chocolate", "Dense"] }
+];
+
+const STATUS = {
+  draft:   { label: "Draft",   hint: "Needs details" },
+  resting: { label: "Resting", hint: "Degassing" },
+  ready:   { label: "Ready",   hint: "Cup this week" },
+  cupped:  { label: "Cupped",  hint: "Scored" }
+};
+
+const ACCENT = "#9C7C33";
+const MONTHS = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
+const YEAR = 2026;
+// "29 JUL" -> 20260729 for range comparison
+const dnum = (d) => { const [dd, mm] = String(d).split(" "); return YEAR * 10000 + ((MONTHS[mm] ?? 0) + 1) * 100 + (+dd || 0); };
+const inum = (v) => { const p = String(v).split("-"); return p.length === 3 ? +p[0] * 10000 + +p[1] * 100 + +p[2] : null; };
+
+const SEED_ROASTERS = [
+  { id: 1, name: "Kaleido M10", type: "Fluid-bed / drum hybrid", active: true },
+  { id: 2, name: "Kaleido M2", type: "Sample roaster", active: true },
+  { id: 3, name: "Probat P12", type: "Drum", active: false }
+];
+
+const secs = (t) => { const p = String(t).split(":"); return (+p[0]) * 60 + (+p[1]); };
+
+// SCA 100-pt: 7 judged attributes (6.00–10.00) + 30 fixed for uniformity / clean cup / sweetness.
+const CUP_ATTRS = ["Fragrance / Aroma", "Flavour", "Aftertaste", "Acidity", "Body", "Balance", "Overall"];
+const BASE_30 = 30;
+const deriveCup = (score) => {
+  const target = score - BASE_30;
+  const base = Math.round((target / 7) * 4) / 4;
+  const v = [0.25, -0.25, 0, 0.5, -0.5, 0.25].map(x => base + x);
+  v.push(Math.round((target - v.reduce((a, n) => a + n, 0)) * 4) / 4);
+  return v;
+};
+const NEW_CUP = () => [5, 5, 5, 5, 5, 5, 5];
+const cupTotal = (v) => BASE_30 + v.reduce((a, n) => a + n, 0);
+
+class Component extends DCLogic {
+  state = {
+    cups: SEED.reduce((m, r) => { if (r.score != null) m[r.batch] = deriveCup(r.score); return m; }, {}),
+    roasts: SEED,
+    page: "log",
+    mpage: "log",
+    msel: "10",
+    mtab: "roast",
+    c: { status: "all", process: "all", query: "", dateFrom: "", dateTo: "", sortKey: null, sortDir: null, size: "all", roaster: "all", origin: "all", fbOpen: false, fbField: null, fbVal: "", fbFrom: "", fbTo: "", sel: "10", addOpen: false, draft: "" },
+    editing: null,
+    cupping: null,
+    tagQuery: "",
+    customTags: [],
+    extraLots: [],
+    lotForm: null,
+    lotSort: { key: null, dir: null },
+    procQuery: "",
+    customProcesses: [],
+    roasters: SEED_ROASTERS,
+    newRoaster: { name: "", type: "", batch: "" }
+  };
+
+  patch(view, obj) { this.setState(s => ({ [view]: { ...s[view], ...obj } })); }
+  cupOf(batch) { return this.state.cups[batch] || null; }
+  keep() { return this.props.keepThreshold ?? 87; }
+
+  startCupping(batch) {
+    this.setState(s => ({
+      cups: { ...s.cups, [batch]: NEW_CUP() },
+      roasts: s.roasts.map(r => r.batch === batch ? { ...r, status: "cupped" } : r)
+    }));
+  }
+
+  addDraft(bean, after) {
+    const nb = String(Math.max(...this.state.roasts.map(r => +r.batch)) + 1).padStart(2, "0");
+    this.setState(s => ({
+      roasts: [{ batch: nb, date: "01 AUG", roaster: "Kaleido M10", bean: (bean || "Untitled lot").trim(), origin: (this.lots().find(l => l.bean.toLowerCase() === (bean || "").trim().toLowerCase()) || {}).origin || "—", process: (this.lots().find(l => l.bean.toLowerCase() === (bean || "").trim().toLowerCase()) || {}).process || "Unknown", green: 0, out: 0, charge: 0, tp: "0:00", dry: "0:00", fc: "0:00", drop: "0:00", dtr: 0, status: "draft", score: null, notes: "Quick entry — photo attached, details pending.", tags: [] }, ...s.roasts],
+      c: { ...s.c, addOpen: false, draft: "", sel: nb, status: "all", query: "" },
+      ...(after === "mobile" ? { msel: nb, mpage: "log" } : {})
+    }));
+  }
+
+  setField(batch, key, val) {
+    this.setState(s => ({
+      roasts: s.roasts.map(r => {
+        if (r.batch !== batch) return r;
+        const next = { ...r, [key]: val };
+        if (key === "fc" || key === "drop") {
+          const tot = secs(next.drop), dev = tot - secs(next.fc);
+          next.dtr = tot > 0 && dev > 0 ? (dev / tot) * 100 : 0;
+        }
+        if (key === "charge" || key === "green" || key === "out") next[key] = val === "" ? 0 : +val || 0;
+        return next;
+      })
+    }));
+  }
+
+  setStatus(batch, status) {
+    this.setState(s => ({ roasts: s.roasts.map(r => r.batch === batch ? { ...r, status } : r) }));
+  }
+
+  toggleTag(batch, tag) {
+    this.setState(s => ({
+      roasts: s.roasts.map(r => r.batch === batch
+        ? { ...r, tags: r.tags.includes(tag) ? r.tags.filter(t => t !== tag) : [...r.tags, tag] }
+        : r)
+    }));
+  }
+
+  bumpAttr(batch, i, d) {
+    this.setState(s => {
+      const cur = s.cups[batch] || NEW_CUP();
+      const next = cur.slice();
+      next[i] = Math.min(10, Math.max(0, Math.round((next[i] + d) * 4) / 4));
+      return { cups: { ...s.cups, [batch]: next } };
+    });
+  }
+
+  form() {
+    const batch = this.state.editing;
+    if (!batch) return { open: false, fields: [], statusChips: [] };
+    const r = this.state.roasts.find(x => x.batch === batch);
+    if (!r) return { open: false, fields: [], statusChips: [] };
+    const dev = Math.max(0, secs(r.drop) - secs(r.fc));
+    const field = (k, key, ph, unit) => ({
+      k, ph: ph || "—", unit: unit || "",
+      value: r[key] === 0 || r[key] == null || r[key] === "0:00" ? "" : String(r[key]),
+      onChange: (e) => this.setField(batch, key, e.target.value)
+    });
+    const chip = (on) => ({ bg: on ? "#111110" : "transparent", fg: on ? "#F2F1EE" : "#111110" });
+    return {
+      open: true, batch, bean: r.bean, date: r.date, statusLabel: STATUS[r.status].label,
+      beanField: { value: r.bean, onChange: (e) => this.setField(batch, "bean", e.target.value) },
+      originField: { value: r.origin === "—" ? "" : r.origin, onChange: (e) => this.setField(batch, "origin", e.target.value) },
+      roasterChips: Array.from(new Set([...this.state.roasters.filter(x => x.active).map(x => x.name), r.roaster].filter(Boolean))).map(p => ({
+        label: p, ...chip(r.roaster === p), onClick: () => this.setField(batch, "roaster", p)
+      })),
+      dateField: { value: r.date, onChange: (e) => this.setField(batch, "date", e.target.value) },
+      processLabel: r.process || "—",
+      photoId: "curve-" + batch,
+      photoLabel: "Batch " + batch + " — roast curve",
+      fields: [
+        field("Green in", "green", "600", "g"),
+        field("Roasted out", "out", "512", "g"),
+        field("Charge temp", "charge", "198", "°C"),
+        field("Turning point", "tp", "1:04", "min"),
+        field("TP temp", "tpTemp", "88", "°C"),
+        field("Dry end", "dry", "4:52", "min"),
+        field("First crack", "fc", "8:06", "min"),
+        field("FC temp", "fcTemp", "196", "°C"),
+        field("Drop", "drop", "9:44", "min"),
+        field("Drop temp", "dropTemp", "207", "°C")
+      ],
+      derived: [
+        { k: "Weight loss", v: r.green > 0 && r.out > 0 ? (((r.green - r.out) / r.green) * 100).toFixed(1) + "%" : "—" },
+        { k: "Total time", v: r.drop === "0:00" ? "—" : r.drop },
+        { k: "Dev time", v: dev ? Math.floor(dev / 60) + ":" + String(dev % 60).padStart(2, "0") : "—" },
+        { k: "DTR", v: r.dtr ? r.dtr.toFixed(1) + "%" : "—" }
+      ],
+      statusChips: Object.keys(STATUS).map(k => ({
+        label: STATUS[k].label, ...chip(r.status === k), onClick: () => this.setStatus(batch, k)
+      })),
+      close: () => this.setState({ editing: null }),
+      saveResting: () => { this.setStatus(batch, "resting"); this.setState({ editing: null }); },
+      saveReady: () => { this.setStatus(batch, "ready"); this.setState({ editing: null }); },
+      toCupping: () => this.setState({ editing: null, cupping: batch })
+    };
+  }
+
+  cupForm() {
+    const batch = this.state.cupping;
+    if (!batch) return { open: false, rows: [], tagOptions: [] };
+    const r = this.state.roasts.find(x => x.batch === batch);
+    if (!r) return { open: false, rows: [], tagOptions: [] };
+    const cup = this.state.cups[batch] || NEW_CUP();
+    const total = cupTotal(cup);
+    const BASE_TAGS = ["Blueberry", "Blackcurrant", "Lychee", "Citrus", "Jasmine", "Rose", "Caramel", "Cocoa", "Peanut", "Juicy", "Syrupy", "Thin", "Ashy", "Baked", "Ferment"];
+    const known = Array.from(new Set([...BASE_TAGS, ...this.state.customTags, ...this.state.roasts.flatMap(x => x.tags)]));
+    const tq = this.state.tagQuery.trim();
+    const tql = tq.toLowerCase();
+    const matches = (tq ? known.filter(t => t.toLowerCase().includes(tql)) : known).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const exact = known.some(t => t.toLowerCase() === tql);
+    const TAGS = matches;
+    return {
+      open: true, batch, bean: r.bean, date: r.date,
+      rows: cup.map((val, i) => ({
+        k: CUP_ATTRS[i], v: val.toFixed(2), pct: ((val / 10) * 100).toFixed(1) + "%",
+        onMinus: () => this.bumpAttr(batch, i, -0.25),
+        onPlus: () => this.bumpAttr(batch, i, 0.25)
+      })),
+      judged: cup.reduce((a, n) => a + n, 0).toFixed(2),
+      total: total.toFixed(2),
+      notes: { value: r.notes, onChange: (e) => this.setField(batch, "notes", e.target.value) },
+      tagOptions: TAGS.map(t => ({
+        label: t,
+        bg: r.tags.includes(t) ? "#FFE01B" : "transparent",
+        bd: r.tags.includes(t) ? "#111110" : "#CFCCC2",
+        onClick: () => this.toggleTag(batch, t)
+      })),
+      tagQuery: tq,
+      onTagQuery: (e) => this.setState({ tagQuery: e.target.value }),
+      canCreate: !!tq && !exact,
+      noMatch: !!tq && matches.length === 0 && exact,
+      createLabel: 'Create "' + tq + '"',
+      createTag: () => {
+        if (!tq || exact) return;
+        const t = tq.replace(/\s+/g, " ");
+        this.setState(s => ({ customTags: Array.from(new Set([...s.customTags, t])), tagQuery: "" }));
+        this.toggleTag(batch, t);
+      },
+      onTagKey: (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        if (!tq) return;
+        const hit = known.find(t => t.toLowerCase() === tql) || matches[0];
+        if (hit) { this.toggleTag(batch, hit); this.setState({ tagQuery: "" }); }
+        else {
+          const t = tq.replace(/\s+/g, " ");
+          this.setState(s => ({ customTags: Array.from(new Set([...s.customTags, t])), tagQuery: "" }));
+          this.toggleTag(batch, t);
+        }
+      },
+      close: () => this.setState({ cupping: null, tagQuery: "" }),
+      save: () => {
+        this.setState(s => ({ cups: { ...s.cups, [batch]: s.cups[batch] || NEW_CUP() }, cupping: null, tagQuery: "" }));
+        this.setStatus(batch, "cupped");
+      }
+    };
+  }
+
+  scoreColor(s) { if (s == null) return "#B4B0A6"; if (s >= this.keep()) return ACCENT; if (s < 84) return "#9A968A"; return "#111110"; }
+
+  row(r, selBatch, onClick) {
+    const cup = this.cupOf(r.batch);
+    const score = cup ? cupTotal(cup) : null;
+    const dev = secs(r.drop) - secs(r.fc);
+    const st = STATUS[r.status];
+    const statusColor = { draft: "#8A8A80", resting: "#8A6D1F", ready: ACCENT, cupped: "#111110" }[r.status];
+    const sel = selBatch === r.batch;
+    return {
+      ...r, scoreRaw: score, statusLabel: st.label, statusHint: st.hint, statusColor,
+      fcTime: r.fc, dropTime: r.drop, dryEnd: r.dry,
+      dtr: r.dtr.toFixed(1) + "%",
+      score: score == null ? "—" : score.toFixed(2),
+      scoreColor: this.scoreColor(score),
+      sizeLabel: r.green ? r.green + "g" : "—",
+      lossLabel: r.green > 0 && r.out > 0 ? (((r.green - r.out) / r.green) * 100).toFixed(1) + "%" : "—",
+      curveLabel: "IMG_" + r.batch + "_KALEIDO.JPG",
+      bgC: sel ? "#E9E7E0" : "transparent",
+      metrics: [
+        { k: "Charge", v: r.charge + "°C" }, { k: "Turn pt", v: r.tp },
+        { k: "Dry end", v: r.dry }, { k: "First crack", v: r.fc },
+        { k: "FC temp", v: r.fcTemp ? r.fcTemp + "°C" : "—" },
+        { k: "Drop", v: r.drop }, { k: "Drop temp", v: r.dropTemp ? r.dropTemp + "°C" : "—" },
+        { k: "Dev time", v: Math.floor(dev / 60) + ":" + String(dev % 60).padStart(2, "0") },
+        { k: "DTR", v: r.dtr.toFixed(1) + "%" },
+        { k: "Green in", v: r.green ? r.green + " g" : "—" },
+        { k: "Roasted out", v: r.out ? r.out + " g" : "—" },
+        { k: "Weight loss", v: r.green > 0 && r.out > 0 ? (((r.green - r.out) / r.green) * 100).toFixed(1) + "%" : "—" },
+        { k: "Batch", v: r.batch + " · " + r.date },
+        { k: "Roaster", v: r.roaster || "—" }
+      ],
+      metricsTime: [
+        { k: "Charge", v: r.charge + "°C" }, { k: "Turn pt", v: r.tp },
+        { k: "Dry end", v: r.dry }, { k: "First crack", v: r.fc },
+        { k: "FC temp", v: r.fcTemp ? r.fcTemp + "°C" : "—" },
+        { k: "Drop", v: r.drop }, { k: "Drop temp", v: r.dropTemp ? r.dropTemp + "°C" : "—" },
+        { k: "Dev time", v: Math.floor(dev / 60) + ":" + String(dev % 60).padStart(2, "0") },
+        { k: "DTR", v: r.dtr.toFixed(1) + "%" }
+      ],
+      batchLabel: r.batch + " · " + r.date,
+      roasterLabel: r.roaster || "—",
+      greenLabel: r.green ? r.green + " g" : "—",
+      inLabel: r.green ? r.green + " g" : "—",
+      outLabel: r.out ? r.out + " g" : "—",
+      onClick: onClick || (() => {})
+    };
+  }
+
+  detailFor(rowObj) {
+    const d = { ...rowObj };
+    const cup = rowObj.batch ? this.cupOf(rowObj.batch) : null;
+    d.hasCup = !!cup; d.noCup = !cup;
+    d.cupTotal = cup ? cupTotal(cup).toFixed(2) : "—";
+    const sibs = this.state.roasts
+      .filter(r => r.bean === rowObj.bean && this.cupOf(r.batch))
+      .map(r => ({ batch: r.batch, dtr: r.dtr, score: cupTotal(this.cupOf(r.batch)) }))
+      .sort((x, y) => y.score - x.score);
+    const best = sibs.length ? sibs[0].score : 0;
+    const avg = sibs.length ? sibs.reduce((a, s) => a + s.score, 0) / sibs.length : 0;
+    const mine = sibs.find(s => s.batch === rowObj.batch);
+    const delta = mine ? mine.score - avg : null;
+    d.siblings = sibs.map(s => ({
+      batch: s.batch, dtr: s.dtr.toFixed(1) + "%", score: s.score.toFixed(2),
+      pct: (((s.score - 80) / 10) * 100).toFixed(1) + "%",
+      bar: s.score === best ? ACCENT : "#B9B4A6",
+      fg: s.batch === rowObj.batch ? "#111110" : "#6E6C64",
+      onClick: () => this.patch("c", { sel: s.batch })
+    }));
+    d.beanRank = sibs.length === 0
+      ? "no scored batches of this lot yet"
+      : sibs.length + " scored batch" + (sibs.length === 1 ? "" : "es") + " of this lot · avg " + avg.toFixed(2) + " · this one "
+        + (delta == null ? "not scored yet" : (delta >= 0 ? "+" : "−") + Math.abs(delta).toFixed(2));
+    d.openEdit = () => rowObj.batch && this.setState({ editing: rowObj.batch });
+    d.openCup = () => rowObj.batch && this.setState({ cupping: rowObj.batch });
+    return d;
+  }
+
+  desk() {
+    const v = this.state.c;
+    const q = v.query.trim().toLowerCase();
+    const from = inum(v.dateFrom), to = inum(v.dateTo);
+    const size = v.size || "all";
+    const list = this.state.roasts.filter(r => {
+      const d = dnum(r.date);
+      return (v.status === "all" || r.status === v.status) &&
+        (v.process === "all" || r.process === v.process) &&
+        (from == null || d >= from) && (to == null || d <= to) &&
+        (size === "all" || String(r.green) === size) &&
+        (!v.roaster || v.roaster === "all" || (r.roaster || "") === v.roaster) &&
+        (!v.origin || v.origin === "all" || r.origin === v.origin) &&
+        (!q || (r.bean + " " + r.origin + " " + r.batch + " " + r.process + " " + r.date + " " + (r.roaster || "")).toLowerCase().includes(q));
+    });
+    const dir = v.sortDir === "asc" ? 1 : -1;
+    const chrono = (a, b) => { const c = dnum(b.date) - dnum(a.date); return c !== 0 ? c : (+b.batch - +a.batch); };
+    const sorted = list.slice().sort(!v.sortKey ? chrono : (a, b) => {
+      if (v.sortKey === "bean") {
+        const c = a.bean.localeCompare(b.bean, undefined, { sensitivity: "base" });
+        return (c !== 0 ? c : dnum(a.date) - dnum(b.date)) * dir;
+      }
+      const c = dnum(a.date) - dnum(b.date);
+      return (c !== 0 ? c : (+a.batch - +b.batch)) * dir;
+    });
+    const rows = sorted.map(r => this.row(r, v.sel, () => this.patch("c", { sel: r.batch })));
+    const sortCol = (key) => ({
+      arrow: v.sortKey === key ? (v.sortDir === "asc" ? "↑" : "↓") : "",
+      fg: v.sortKey === key ? "#111110" : "#6E6C64",
+      onClick: () => this.patch("c", v.sortKey !== key
+        ? { sortKey: key, sortDir: "asc" }
+        : (v.sortDir === "asc" ? { sortDir: "desc" } : { sortKey: null, sortDir: null }))
+    });
+    const counts = {};
+    Object.keys(STATUS).forEach(k => counts[k] = this.state.roasts.filter(r => r.status === k).length);
+    const chip = (on) => ({ bg: on ? "#111110" : "transparent", fg: on ? "#F2F1EE" : "#111110" });
+    const statusChips = Object.keys(STATUS).map(k => ({
+      label: STATUS[k].label, hint: STATUS[k].hint, count: counts[k], ...chip(v.status === k),
+      onClick: () => this.patch("c", { status: v.status === k ? "all" : k })
+    }));
+    const uniq = (fn) => Array.from(new Set(this.state.roasts.map(fn).filter(Boolean)));
+    const FIELDS = [
+      { key: "process", label: "Process", opts: () => uniq(r => r.process) },
+      { key: "size", label: "Batch size", opts: () => uniq(r => r.green).sort((a, b) => a - b).map(String), fmt: (x) => x + " g" },
+      { key: "roaster", label: "Roaster", opts: () => uniq(r => r.roaster) },
+      { key: "origin", label: "Origin", opts: () => uniq(r => r.origin) },
+      { key: "status", label: "Status", opts: () => Object.keys(STATUS), fmt: (k) => STATUS[k] ? STATUS[k].label : k },
+      { key: "date", label: "Roasted" }
+    ];
+    const fmtOf = (key, val) => { const fd = FIELDS.find(x => x.key === key); return fd && fd.fmt ? fd.fmt(val) : val; };
+    const activeFilters = [];
+    FIELDS.forEach(fd => {
+      if (fd.key === "date") {
+        if (v.dateFrom || v.dateTo) activeFilters.push({
+          field: "Roasted", op: v.dateFrom && v.dateTo ? "is between" : (v.dateFrom ? "is after" : "is before"),
+          val: [v.dateFrom, v.dateTo].filter(Boolean).join("  →  "),
+          onRemove: () => this.patch("c", { dateFrom: "", dateTo: "" })
+        });
+      } else if (v[fd.key] && v[fd.key] !== "all") {
+        activeFilters.push({
+          field: fd.label, op: "is", val: fmtOf(fd.key, v[fd.key]),
+          onRemove: () => this.patch("c", { [fd.key]: "all" })
+        });
+      }
+    });
+    const fbField = FIELDS.find(x => x.key === v.fbField) || null;
+    const fieldMenu = FIELDS.map(fd => ({
+      label: fd.label, active: v.fbField === fd.key,
+      bg: v.fbField === fd.key ? "#EDEAE1" : "transparent",
+      fg: v.fbField === fd.key ? "#111110" : "#4A4842",
+      onClick: () => this.patch("c", { fbField: fd.key, fbVal: fd.key === "date" ? "" : (v[fd.key] !== "all" ? v[fd.key] : ""), fbFrom: v.dateFrom, fbTo: v.dateTo })
+    }));
+    const fbOptions = fbField && fbField.key !== "date" ? fbField.opts().map(o => ({
+      label: fmtOf(fbField.key, o), on: v.fbVal === o,
+      dot: v.fbVal === o ? "#111110" : "transparent",
+      ring: v.fbVal === o ? "#111110" : "#B8B4A9",
+      weight: v.fbVal === o ? 600 : 400,
+      onClick: () => this.patch("c", { fbVal: o })
+    })) : [];
+    const closeFb = () => this.patch("c", { fbOpen: false, fbField: null, fbVal: "" });
+    const applyFb = () => {
+      if (!fbField) return closeFb();
+      if (fbField.key === "date") this.patch("c", { dateFrom: v.fbFrom, dateTo: v.fbTo, fbOpen: false, fbField: null });
+      else if (v.fbVal) this.patch("c", { [fbField.key]: v.fbVal, fbOpen: false, fbField: null, fbVal: "" });
+      else closeFb();
+    };
+    const scored = list.filter(r => this.cupOf(r.batch));
+    const selRow = rows.find(r => r.batch === v.sel) || rows[0] || { metrics: [], tags: [], siblings: [] };
+    return {
+      rows, statusChips, query: v.query, addOpen: v.addOpen, draftBean: v.draft,
+      nextBatch: String(Math.max(...this.state.roasts.map(r => +r.batch)) + 1).padStart(2, "0"),
+      sel: (() => { const d = this.detailFor(selRow); if (list.length === 0) { d.hasCup = false; d.noCup = false; d.metrics = []; } return d; })(),
+      countLabel: list.length + " / " + this.state.roasts.length + " roasts shown",
+      empty: list.length === 0, notEmpty: list.length > 0,
+      emptyLabel: v.query ? 'No roasts match “' + v.query + '”' : "No roasts match these filters",
+      clearFilters: () => this.patch("c", { query: "", status: "all", process: "all", size: "all", roaster: "all", origin: "all", dateFrom: "", dateTo: "", fbOpen: false, fbField: null }),
+      avgLabel: scored.length ? (scored.reduce((a, r) => a + cupTotal(this.cupOf(r.batch)), 0) / scored.length).toFixed(2) : "—",
+      sortDate: sortCol("date"), sortBean: sortCol("bean"),
+      activeFilters, hasFilters: activeFilters.length > 0, fieldMenu, fbOptions,
+      fbOpen: !!v.fbOpen, fbField: v.fbField, fbIsDate: !!fbField && fbField.key === "date",
+      fbHasField: !!fbField, fbTitle: fbField ? fbField.label : "Pick a field",
+      fbFrom: v.fbFrom, fbTo: v.fbTo,
+      onFbFrom: (e) => this.patch("c", { fbFrom: e.target.value }),
+      onFbTo: (e) => this.patch("c", { fbTo: e.target.value }),
+      openFb: () => this.patch("c", { fbOpen: true, fbField: null, fbVal: "", fbFrom: v.dateFrom, fbTo: v.dateTo }),
+      closeFb, applyFb,
+      dateFrom: v.dateFrom, dateTo: v.dateTo,
+      onDateFrom: (e) => this.patch("c", { dateFrom: e.target.value }),
+      onDateTo: (e) => this.patch("c", { dateTo: e.target.value }),
+      clearDates: () => this.patch("c", { dateFrom: "", dateTo: "" }),
+      hasDates: !!(v.dateFrom || v.dateTo),
+      onQuery: (e) => this.patch("c", { query: e.target.value }),
+      onDraftBean: (e) => this.patch("c", { draft: e.target.value }),
+      lotOptions: (() => {
+        const q = (v.draft || "").trim().toLowerCase();
+        const all = this.lots();
+        const hit = (q ? all.filter(l => (l.bean + " " + l.origin + " " + l.process).toLowerCase().includes(q)) : all)
+          .slice().sort((x, y) => x.bean.localeCompare(y.bean, undefined, { sensitivity: "base" }));
+        return hit.slice(0, 8).map(l => ({
+          bean: l.bean, meta: l.origin + " · " + l.process,
+          bg: (v.draft || "").trim() === l.bean ? "#FFE01B" : "transparent",
+          onClick: () => this.patch("c", { draft: l.bean })
+        }));
+      })(),
+      isNewLot: !!(v.draft || "").trim() && !this.lots().some(l => l.bean.toLowerCase() === v.draft.trim().toLowerCase()),
+      openAdd: () => this.patch("c", { addOpen: true }),
+      closeAdd: () => this.patch("c", { addOpen: false, draft: "" }),
+      saveAdd: () => this.addDraft(this.state.c.draft)
+    };
+  }
+
+  procField(current, pick) {
+    const BASE = ["Washed", "Natural", "Anaerobic", "Pulped natural", "Honey"];
+    const known = Array.from(new Set([
+      ...BASE, ...this.state.customProcesses,
+      ...this.state.roasts.map(r => r.process), ...this.state.extraLots.map(l => l.process)
+    ].filter(p => p && p !== "Unknown")));
+    const q = this.state.procQuery.trim(), ql = q.toLowerCase();
+    const matches = (q ? known.filter(p => p.toLowerCase().includes(ql)) : known).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const exact = known.some(p => p.toLowerCase() === ql);
+    const create = () => {
+      if (!q || exact) return;
+      const p = q.replace(/\s+/g, " ");
+      this.setState(s => ({ customProcesses: Array.from(new Set([...s.customProcesses, p])) }));
+      pick(p);
+    };
+    return {
+      processChips: matches.map(p => ({
+        label: p,
+        bg: current === p ? "#111110" : "transparent",
+        fg: current === p ? "#F2F1EE" : "#111110",
+        onClick: () => pick(p)
+      })),
+      procQuery: q,
+      onProcQuery: (e) => this.setState({ procQuery: e.target.value }),
+      canCreateProc: !!q && !exact,
+      createProcLabel: 'Create "' + q + '"',
+      createProc: create,
+      onProcKey: (e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault();
+        if (!q) return;
+        const hit = known.find(p => p.toLowerCase() === ql) || matches[0];
+        if (hit) { pick(hit); } else { create(); }
+      }
+    };
+  }
+
+  lotSheet() {
+    const d = this.state.lotForm;
+    if (!d) return { open: false, processChips: [] };
+    const set = (k) => (e) => this.setState(s => ({ lotForm: { ...s.lotForm, [k]: e.target.value } }));
+    const chip = (on) => ({ bg: on ? "#111110" : "transparent", fg: on ? "#F2F1EE" : "#111110" });
+    return {
+      open: true,
+      bean: { value: d.bean, onChange: set("bean") },
+      origin: { value: d.origin, onChange: set("origin") },
+      producer: { value: d.producer, onChange: set("producer") },
+      variety: { value: d.variety, onChange: set("variety") },
+      altitude: { value: d.altitude, onChange: set("altitude") },
+      arrival: { value: d.arrival, onChange: set("arrival") },
+      ...this.procField(d.process, (p) => this.setState(s => ({ lotForm: { ...s.lotForm, process: p }, procQuery: "" }))),
+      canSave: !!d.bean.trim(),
+      isEdit: !!d.orig,
+      title: d.orig ? "Edit lot" : "New lot",
+      saveLabel: d.orig ? "Save changes" : "Save lot",
+      hint: d.orig ? "Renaming updates every roast logged under this lot." : "Weights and stock come later — this is the reference record.",
+      viewRoasts: () => { const b = d.orig || d.bean; this.setState({ lotForm: null, procQuery: "", page: "log", mpage: "log" }); this.patch("c", { query: b, status: "all", process: "all" }); },
+      close: () => this.setState({ lotForm: null, procQuery: "", mpage: this.state.mpage === "lot" ? "lots" : this.state.mpage }),
+      save: () => this.commitLot("lots")
+    };
+  }
+
+  roasterPage() {
+    const counts = {};
+    this.state.roasts.forEach(r => { counts[r.roaster] = (counts[r.roaster] || 0) + 1; });
+    const upd = (id, k) => (e) => this.setState(s => ({
+      roasters: s.roasters.map(x => x.id === id ? { ...x, [k]: e.target.value } : x)
+    }));
+    const nr = this.state.newRoaster;
+    return {
+      rows: this.state.roasters.map(x => ({
+        name: { value: x.name, onChange: upd(x.id, "name") },
+        type: { value: x.type, onChange: upd(x.id, "type") },
+        roasts: String(counts[x.name] || 0).padStart(2, "0"),
+        statusLabel: x.active ? "Active" : "Retired",
+        statusBg: x.active ? "#111110" : "transparent",
+        statusFg: x.active ? "#F2F1EE" : "#6E6C64",
+        inUse: (counts[x.name] || 0) > 0,
+        removable: (counts[x.name] || 0) === 0,
+        toggle: () => this.setState(s => ({ roasters: s.roasters.map(y => y.id === x.id ? { ...y, active: !y.active } : y) })),
+        remove: () => this.setState(s => ({ roasters: s.roasters.filter(y => y.id !== x.id) }))
+      })),
+      newName: { value: nr.name, onChange: (e) => this.setState(s => ({ newRoaster: { ...s.newRoaster, name: e.target.value } })) },
+      newType: { value: nr.type, onChange: (e) => this.setState(s => ({ newRoaster: { ...s.newRoaster, type: e.target.value } })) },
+      add: () => {
+        const n = this.state.newRoaster;
+        if (!n.name.trim()) return;
+        this.setState(s => ({
+          roasters: [...s.roasters, { id: Date.now(), name: n.name.trim(), type: n.type.trim() || "—", active: true }],
+          newRoaster: { name: "", type: "" }
+        }));
+      }
+    };
+  }
+
+  openLotEdit(bean) {
+    const extra = this.state.extraLots.find(l => l.bean === bean);
+    const roast = this.state.roasts.find(r => r.bean === bean);
+    const base = extra || {};
+    this.setState({
+      lotForm: {
+        orig: bean, bean,
+        origin: (base.origin || (roast && roast.origin) || "").replace(/^—$/, ""),
+        producer: base.producer || "", variety: base.variety || "",
+        altitude: base.altitude || "", arrival: base.arrival || "",
+        process: base.process || (roast && roast.process) || ""
+      },
+      procQuery: "", mpage: "lot"
+    });
+  }
+
+  commitLot(after) {
+    const l = this.state.lotForm;
+    if (!l || !l.bean.trim()) return;
+    const bean = l.bean.trim(), origin = (l.origin || "").trim() || "—", process = l.process || "Unknown";
+    const rec = { ...l, bean, origin, process };
+    delete rec.orig;
+    this.setState(s => ({
+      extraLots: l.orig
+        ? (s.extraLots.some(x => x.bean === l.orig) ? s.extraLots.map(x => x.bean === l.orig ? rec : x) : s.extraLots)
+        : [...s.extraLots, rec],
+      roasts: l.orig ? s.roasts.map(r => r.bean === l.orig ? { ...r, bean, origin, process } : r) : s.roasts,
+      lotForm: null, procQuery: "",
+      ...(after ? { mpage: after } : {})
+    }));
+  }
+
+  lots() {
+    const map = {};
+    this.state.extraLots.forEach(l => {
+      map[l.bean] = { bean: l.bean, origin: l.origin, process: l.process, n: 0, scores: [], last: null, arrival: l.arrival, best: null, bestBatch: "—" };
+    });
+    this.state.roasts.forEach(r => {
+      const cup = this.cupOf(r.batch);
+      const m = map[r.bean] || (map[r.bean] = { bean: r.bean, origin: r.origin, process: r.process, n: 0, scores: [], last: r.date, best: null, bestBatch: "—" });
+      m.n++;
+      if (cup) { const s = cupTotal(cup); m.scores.push(s); if (m.best == null || s > m.best) { m.best = s; m.bestBatch = r.batch; } }
+    });
+    return Object.values(map).map(m => {
+      const avg = m.scores.length ? m.scores.reduce((a, n) => a + n, 0) / m.scores.length : null;
+      return {
+        bean: m.bean, origin: m.origin, process: m.process,
+        n: String(m.n).padStart(2, "0"), scored: m.scores.length + " scored",
+        avg: avg == null ? "—" : avg.toFixed(2),
+        best: m.best == null ? "—" : m.best.toFixed(2),
+        bestBatch: m.bestBatch, last: m.last || "—",
+        sub: m.scores.length
+          ? "Best batch " + m.bestBatch + " at " + m.best.toFixed(2) + " · last roasted " + m.last
+          : m.n > 0
+            ? m.n + (m.n === 1 ? " roast" : " roasts") + " logged, none scored yet · last roasted " + m.last
+            : (m.arrival ? "Arrived " + m.arrival + " · " : "") + "not roasted yet",
+        spread: m.scores.length > 1 ? "±" + ((Math.max(...m.scores) - Math.min(...m.scores)) / 2).toFixed(2) : "—",
+        barPct: avg == null ? "0%" : (((avg - 80) / 10) * 100).toFixed(1) + "%",
+        barColor: avg != null && avg >= this.keep() ? ACCENT : "#B9B4A6",
+        _n: m.n, _scored: m.scores.length, _avg: avg == null ? -1 : avg, _last: dnum(m.last || ""),
+        _spread: m.scores.length > 1 ? (Math.max(...m.scores) - Math.min(...m.scores)) / 2 : -1,
+        onClick: () => this.openLotEdit(m.bean)
+      };
+    }).sort(this.lotComparator());
+  }
+
+  lotComparator() {
+    const { key, dir } = this.state.lotSort;
+    if (!key) return (a, b) => (b._last - a._last) || a.bean.localeCompare(b.bean, undefined, { sensitivity: "base" });
+    const mul = dir === "asc" ? 1 : -1;
+    const txt = { bean: "bean", origin: "origin", process: "process" }[key];
+    const num = { n: "_n", scored: "_scored", spread: "_spread", avg: "_avg" }[key];
+    return (a, b) => {
+      if (txt) return a[txt].localeCompare(b[txt], undefined, { sensitivity: "base" }) * mul;
+      const d = (a[num] - b[num]) * mul;
+      return d !== 0 ? d : a.bean.localeCompare(b.bean, undefined, { sensitivity: "base" });
+    };
+  }
+
+  navFor(page, set) {
+    return [
+      { key: "today", label: "Todo" },
+      { key: "log", label: "Roast log" },
+      { key: "lots", label: "Green lots" },
+      { key: "roasters", label: "Roasters" }
+    ].map(n => {
+      const on = page === n.key || (n.key === "log" && page === "detail");
+      return { label: n.label, bg: on ? "#111110" : "transparent", fg: on ? "#F2F1EE" : "#6E6C64", onClick: () => set(n.key) };
+    });
+  }
+
+  mobile() {
+    const mpage = this.state.mpage, msel = this.state.msel;
+    const rows = this.state.roasts.map(r => this.row(r, msel, () => this.setState({ msel: r.batch, mpage: "detail" })));
+    const sel = rows.find(r => r.batch === msel) || rows[0] || { metrics: [], tags: [] };
+    const mrow = (r) => ({ ...r, onClick: () => this.setState({ msel: r.batch, mpage: "detail" }) });
+    const grp = (st, action, note) => {
+      const items = this.state.roasts.filter(r => r.status === st).map(r => {
+        const row = mrow(this.row(r, msel, null));
+        return { ...row, note: note(r), onClick: () => this.setState({ msel: r.batch, mpage: "detail" }) };
+      });
+      return { action, n: String(items.length).padStart(2, "0"), items, any: items.length > 0, none: items.length === 0 };
+    };
+    const todo = [
+      grp("ready", "Cup now", () => "Rested and waiting on the table"),
+      grp("draft", "Add details", () => "Photo attached · curve points missing"),
+      grp("resting", "Wait", () => "Degassing — 4 days left")
+    ];
+    return {
+      nav: this.navFor(mpage, (k) => this.setState({ mpage: k })),
+      rows, sel: this.detailFor(sel), todo,
+      todoCount: this.state.roasts.filter(r => r.status !== "cupped").length,
+      isToday: mpage === "today", isLog: mpage === "log", isDetail: mpage === "detail",
+      isLots: mpage === "lots", isRoasters: mpage === "roasters", isEntry: mpage === "entry",
+      showTabs: mpage !== "entry" && mpage !== "edit" && mpage !== "cup" && mpage !== "lot",
+      isEdit: mpage === "edit", isCup: mpage === "cup", isLotForm: mpage === "lot" && !!this.state.lotForm,
+      tabRoast: (this.state.mtab || "roast") === "roast",
+      tabNotes: (this.state.mtab || "roast") === "notes",
+      tabs: ["roast", "notes"].reduce((acc, k) => {
+        const on = (this.state.mtab || "roast") === k;
+        acc[k] = {
+          rule: on ? "#111110" : "transparent",
+          fg: on ? "#111110" : "#9A968A",
+          onClick: () => this.setState({ mtab: k })
+        };
+        return acc;
+      }, {}),
+      openLot: () => this.setState({ lotForm: { orig: null, bean: "", origin: "", producer: "", variety: "", altitude: "", arrival: "", process: "" }, mpage: "lot" }),
+      cancelLot: () => this.setState({ lotForm: null, procQuery: "", mpage: "lots" }),
+      saveLot: () => this.commitLot("lots"),
+      openEdit: () => this.setState({ editing: msel, mpage: "edit" }),
+      openCup: () => this.setState({ cupping: msel, mpage: "cup" }),
+      openEntry: () => this.setState({ mpage: "entry" }),
+      back: () => this.setState({ mpage: "log" }),
+      cancelEntry: () => { this.patch("c", { draft: "" }); this.setState({ mpage: "log" }); },
+      doneEdit: () => this.setState({ editing: null, mpage: "detail" }),
+      cancelEdit: () => this.setState({ editing: null, mpage: "detail" }),
+      cancelCup: () => this.setState({ cupping: null, mpage: "detail" }),
+      doneCup: () => { const b = this.state.cupping; this.setState(s => ({ cups: { ...s.cups, [b]: s.cups[b] || NEW_CUP() }, cupping: null, mpage: "detail" })); this.setStatus(b, "cupped"); },
+      saveEntry: () => this.addDraft(this.state.c.draft, "mobile")
+    };
+  }
+
+  renderVals() {
+    const c = this.desk();
+    const all = this.state.roasts.map(r => this.row(r, this.state.c.sel, () => {
+      this.setState({ page: "log" });
+      this.patch("c", { sel: r.batch, status: "all", process: "all", query: "", dateFrom: "", dateTo: "" });
+    }));
+    const pick = (st) => all.filter(r => r.status === st);
+    const page = this.state.page;
+    return {
+      c, m: this.mobile(), form: this.form(), cup: this.cupForm(), lot: this.lotSheet(), rp: this.roasterPage(),
+      openLotForm: () => this.setState({ lotForm: { orig: null, bean: "", origin: "", producer: "", variety: "", altitude: "", arrival: "", process: "" } }),
+      lotSortCols: (() => {
+        const cols = [
+          { key: "bean", label: "Bean / lot", align: "left" },
+          { key: "origin", label: "Origin", align: "left" },
+          { key: "process", label: "Process", align: "left" },
+          { key: "n", label: "Roasts", align: "right" },
+          { key: "scored", label: "Scored", align: "right" },
+          { key: "spread", label: "Spread", align: "right" },
+          { key: "avg", label: "Avg", align: "right" }
+        ];
+        const s = this.state.lotSort;
+        return cols.map(c => ({
+          label: c.label,
+          justify: c.align === "right" ? "flex-end" : "flex-start",
+          arrow: s.key === c.key ? (s.dir === "asc" ? "↑" : "↓") : "",
+          fg: s.key === c.key ? "#111110" : "#6E6C64",
+          onClick: () => this.setState(st => ({
+            lotSort: st.lotSort.key !== c.key
+              ? { key: c.key, dir: "asc" }
+              : (st.lotSort.dir === "asc" ? { key: c.key, dir: "desc" } : { key: null, dir: null })
+          }))
+        }));
+      })(),
+      d: {
+        lots: this.lots(), draft: pick("draft"), resting: pick("resting"), ready: pick("ready"),
+        nDraft: pick("draft").length, nResting: pick("resting").length, nReady: pick("ready").length,
+        recent: all.filter(r => r.status === "cupped").slice(0, 6),
+        mobile: all.slice(0, 7), total: all.length
+      },
+      nav: this.navFor(page, (k) => this.setState({ page: k })),
+      isToday: page === "today", isLog: page === "log", isLots: page === "lots", isRoasters: page === "roasters"
+    };
+  }
+}
+
+</script>
+</body>
+</html>
