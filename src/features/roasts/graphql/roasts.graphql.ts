@@ -204,12 +204,34 @@ export const RoastFacetsQuery = graphql(`
 /**
  * Options for the quick-entry picker.
  *
- * The green-lots and roasters features have their own versions of these
- * queries, and that duplication is the point: features never import each other
- * (§2). Apollo normalises all of them into the same cached entities.
+ * The green-lots feature has its own version of the lot query, and that
+ * duplication is the point: features never import each other (§2). Apollo
+ * normalises both into the same cached entities.
+ *
+ * `origin` and `process` are here for the picker's meta line ("Ethiopia ·
+ * Washed"); `nextBatch` for the badge. No roasters: the design's quick entry
+ * has no roaster field — see the note on QuickEntry.
  */
 export const RoastEntryOptionsQuery = graphql(`
   query RoastEntryOptions {
+    nextBatch
+    greenLots {
+      id
+      name
+      slug
+      origin
+      process
+      remainingGrams
+    }
+  }
+`);
+
+/**
+ * Options for the edit form, which is where a roast acquires everything quick
+ * entry deliberately skipped — including which machine it came off.
+ */
+export const RoastEditOptionsQuery = graphql(`
+  query RoastEditOptions {
     greenLots {
       id
       name

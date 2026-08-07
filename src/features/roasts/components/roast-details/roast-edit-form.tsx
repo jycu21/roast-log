@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
 import {
   RoastDetailQuery,
-  RoastEntryOptionsQuery,
+  RoastEditOptionsQuery,
   UpdateRoastMutation,
 } from "../../graphql/roasts.graphql";
 import { dtrPct, developmentSeconds, weightLossPct } from "../../lib/roast-metrics";
@@ -77,7 +77,7 @@ export function RoastEditForm({
   const { data, loading, error } = useQuery(RoastDetailQuery, {
     variables: { id: roastId },
   });
-  const options = useQuery(RoastEntryOptionsQuery);
+  const options = useQuery(RoastEditOptionsQuery);
   const [updateRoast, saveState] = useMutation(UpdateRoastMutation);
 
   const roast = data?.roast;

@@ -26,5 +26,33 @@ export const WorkListQuery = graphql(`
         }
       }
     }
+
+    # The two panels under the board. Both answer "how is this going" rather
+    # than "what do I do next", which is why they sit below the board on this
+    # page instead of on the log.
+    roasts(filter: { status: [CUPPED] }, first: 6) {
+      edges {
+        node {
+          id
+          batch
+          dtrPct
+          greenLot {
+            id
+            name
+          }
+          cupping {
+            total
+          }
+        }
+      }
+    }
+
+    greenLots {
+      id
+      name
+      stats {
+        averageScore
+      }
+    }
   }
 `);

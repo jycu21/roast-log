@@ -61,25 +61,27 @@ describe("roast log", () => {
     const { router } = renderApp("/roasts");
     await screen.findByText("14 / 14 roasts shown");
 
-    const cup = screen.getByRole("button", { name: "Sort by Cup" });
+    // Roasted and Bean are the only sortable headers — the design leaves DTR
+    // and Cup as plain text.
+    const roasted = screen.getByRole("button", { name: "Sort by Roasted" });
 
-    await user.click(cup);
+    await user.click(roasted);
     await waitFor(() =>
       expect(router.state.location.search).toEqual({
-        sort: "score",
+        sort: "roastDate",
         dir: "asc",
       }),
     );
 
-    await user.click(cup);
+    await user.click(roasted);
     await waitFor(() =>
       expect(router.state.location.search).toEqual({
-        sort: "score",
+        sort: "roastDate",
         dir: "desc",
       }),
     );
 
-    await user.click(cup);
+    await user.click(roasted);
     // Third click removes both params. If either had a default value, this
     // click would have nowhere to land and would silently do nothing.
     await waitFor(() =>
@@ -102,18 +104,14 @@ describe("roast log", () => {
 
   it("removes one token without disturbing the others", async () => {
     const user = userEvent.setup();
-    const { router } = renderApp(
-      "/roasts?bean=kenya-kiambu-aa,ethiopia-guji-uraga&status=cupped",
-    );
+    const { router } = renderApp("/roasts?process=washed,natural&status=cupped");
     await screen.findByText(/roasts shown/);
 
-    await user.click(
-      screen.getByRole("button", { name: "Remove Bean / lot Kenya Kiambu AA" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Remove Process Washed" }));
 
     await waitFor(() =>
       expect(router.state.location.search).toMatchObject({
-        bean: "ethiopia-guji-uraga",
+        process: "natural",
         status: "cupped",
       }),
     );
@@ -169,9 +167,38 @@ describe("roast log", () => {
     expect(await screen.findByText("No such roast.")).toBeInTheDocument();
   });
 
+  it("reads a date range as one token, and says which end is set", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/roasts?from=2026-07-24&to=2026-08-01");
+    await screen.findByText(/roasts shown/);
+
+    expect(screen.getByText("is between")).toBeInTheDocument();
+    // One chip covering both ends, not one per param.
+    expect(
+      screen.getByRole("button", { name: /^Remove Roasted/ }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Remove Roasted/ }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        from: undefined,
+        to: undefined,
+      }),
+    );
+  });
+
+  it("says 'is after' when only the start of the range is set", async () => {
+    renderApp("/roasts?from=2026-07-24");
+    await screen.findByText(/roasts shown/);
+    expect(screen.getByText("is after")).toBeInTheDocument();
+  });
+
   it("shows the empty state, not a blank table, when nothing matches", async () => {
     renderApp("/roasts?q=zzzznothing");
-    expect(await screen.findByText("No roasts match.")).toBeInTheDocument();
+    // The design quotes the query back when there is one.
+    expect(
+      await screen.findByText("No roasts match \u201Czzzznothing\u201D"),
+    ).toBeInTheDocument();
     expect(screen.getByText("0 / 14 roasts shown")).toBeInTheDocument();
   });
 });

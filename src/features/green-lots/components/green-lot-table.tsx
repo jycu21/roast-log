@@ -20,19 +20,21 @@ import {
   formatDayMonth,
   formatScore,
 } from "../../../shared/lib/format";
-import { formatGrams } from "../../../entities/measurement";
-import { KEEP_THRESHOLD } from "../../../entities/roast/score";
 
 /**
  * Green lots — every bean you have bought, and how its roasts have scored.
  *
- * The score bar spans 80–90 rather than 0–100. An SCA scale that starts at zero
- * renders every specialty coffee as a nearly-full bar, which is a chart that
- * cannot answer the only question the tab exists for: which lot is better.
+ * The row is a summary, not a chart: seven columns of numbers and one line of
+ * prose under the name saying what the lot's best batch was. There is no score
+ * bar — the design carries one in the roast pane, where you are comparing
+ * batches of the SAME bean and a bar means something. Across different beans it
+ * would compare a natural Ethiopian against a washed Guatemalan on one axis.
+ *
+ * Written out in full at both breakpoints rather than interpolated: Tailwind v4
+ * scans source text, so a computed class name is never generated.
  */
-
 const COLUMNS =
-  "grid-cols-[1fr_auto] lg:grid-cols-[1fr_140px_140px_80px_90px_90px_120px]";
+  "grid-cols-[1fr_auto] lg:grid-cols-[1fr_180px_150px_96px_96px_110px_96px]";
 
 const SORT_FIELD: Record<GreenLotSortParam, GreenLotSortField> = {
   name: "NAME",
@@ -62,6 +64,38 @@ function toSort(search: GreenLotSearch): GreenLotSort | undefined {
   };
 }
 
+type ListedLot = {
+  stats: {
+    roastCount: number;
+    scoredCount: number;
+    bestScore: number | null;
+    bestBatch: string | null;
+    lastRoastedAt: string | null;
+  };
+  arrivalDate: string | null;
+};
+
+/**
+ * The line under the bean name. Three states, and which one you get says what
+ * the lot is for: a scored lot advertises its best batch, an unscored one says
+ * how much you have roasted without judging it, and a fresh one says when it
+ * arrived. Stock is deliberately not in here — weights come later.
+ */
+function subLine(lot: ListedLot): string {
+  const { stats } = lot;
+  const last = stats.lastRoastedAt ? formatDayMonth(stats.lastRoastedAt) : EMPTY;
+
+  if (stats.scoredCount > 0) {
+    return `Best batch ${stats.bestBatch} at ${formatScore(stats.bestScore ?? 0)} · last roasted ${last}`;
+  }
+  if (stats.roastCount > 0) {
+    return `${stats.roastCount} ${stats.roastCount === 1 ? "roast" : "roasts"} logged, none scored yet · last roasted ${last}`;
+  }
+  return lot.arrivalDate
+    ? `Arrived ${formatDayMonth(lot.arrivalDate)} · not roasted yet`
+    : "not roasted yet";
+}
+
 export function GreenLotTable() {
   const search = useSearch({ from: "/green-lots" });
   const navigate = useNavigate({ from: "/green-lots" });
@@ -81,18 +115,29 @@ export function GreenLotTable() {
 
   return (
     <div>
-      <PageHeader eyebrow="Green coffee · stock" title="Green lots">
+      <PageHeader eyebrow="Origin · process" title="Green lots">
         <Link
           to="/green-lots/new"
           search={true}
-          className="cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass"
+          className="flex cursor-pointer items-center gap-3 bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass"
         >
-          Add lot
+          {/* Two boxes, because the glyph has two different centres to satisfy.
+              The OUTER span carries no offset at all, so `items-center` leaves
+              equal space above and below it — it is centred as a box. The INNER
+              one is translated, because a `+` is drawn about 0.1em below the
+              middle of its own line box and would otherwise read low against
+              the caps beside it. A transform does not affect layout, so nudging
+              the glyph cannot pull the box off centre again — which is exactly
+              what the design's `margin: -2px` did. */}
+          <span className="block text-19 leading-normal font-normal tracking-normal">
+            <span className="block -translate-y-[0.1em]">+</span>
+          </span>
+          <span className="-mr-[0.12em] block">Add green lot</span>
         </Link>
       </PageHeader>
 
       <div
-        className={`hidden ${COLUMNS} gap-4 rule-b-ink px-10 py-2.5 text-9 font-semibold tracking-caps-md uppercase text-muted lg:grid`}
+        className={`hidden ${COLUMNS} rule-b-ink px-10 py-2.5 text-9 font-semibold tracking-caps-md uppercase text-muted lg:grid`}
       >
         {HEADERS.map((header) => (
           <button
@@ -117,12 +162,6 @@ export function GreenLotTable() {
 
       {lots.map((lot) => {
         const average = lot.stats.averageScore;
-        // 80–90 window, clamped. Anything outside it is off the scale the
-        // tab is drawn for, not a reason to overflow the track.
-        const barPct =
-          average == null
-            ? 0
-            : Math.min(100, Math.max(0, ((average - 80) / 10) * 100));
 
         return (
           <Link
@@ -132,51 +171,36 @@ export function GreenLotTable() {
             // Keep the table's sort while the sheet is open, so closing it
             // returns to the same view (§4).
             search={true}
-            className={`grid ${COLUMNS} items-center gap-4 rule-b-hair px-6 py-4 hover:bg-surface lg:px-10`}
+            className={`grid ${COLUMNS} items-center rule-b-hair px-6 py-4 hover:bg-surface lg:px-10 lg:py-4.5`}
           >
             <span className="flex flex-col gap-1">
-              <span className="text-17 font-semibold tracking-slight">
+              <span className="text-18 font-semibold tracking-tight">
                 {lot.name}
               </span>
-              <span className="font-mono text-11 text-muted">
-                {lot.stats.scoredCount > 0
-                  ? `Best batch ${lot.stats.bestBatch} at ${formatScore(lot.stats.bestScore ?? 0)} · last roasted ${lot.stats.lastRoastedAt ? formatDayMonth(lot.stats.lastRoastedAt) : EMPTY}`
-                  : lot.stats.roastCount > 0
-                    ? `${lot.stats.roastCount} roast${lot.stats.roastCount === 1 ? "" : "s"} logged, none scored yet`
-                    : `${formatGrams(lot.remainingGrams)} on hand · not roasted yet`}
-              </span>
+              <span className="text-11 text-muted">{subLine(lot)}</span>
             </span>
 
             <span className="hidden text-13 lg:block">{lot.origin ?? EMPTY}</span>
-            <span className="hidden text-13 lg:block">
+            {/* Brass caps, not body text: the process is a category, and the
+                design uses the accent to make the column scannable without a
+                rule between it and the origin beside it. */}
+            <span className="hidden text-10 font-semibold tracking-label-md uppercase text-brass lg:block">
               {lot.process ?? EMPTY}
             </span>
             <span className="hidden text-right font-mono text-14 lg:block">
               {formatBatch(lot.stats.roastCount)}
             </span>
-            <span className="hidden text-right font-mono text-14 text-muted lg:block">
-              {lot.stats.scoredCount}
+            <span className="hidden text-right font-mono text-12 text-muted lg:block">
+              {lot.stats.scoredCount} scored
             </span>
-            <span className="hidden text-right font-mono text-14 text-muted lg:block">
+            <span className="hidden text-right font-mono text-13 text-muted lg:block">
               {lot.stats.spread == null
                 ? EMPTY
                 : `±${lot.stats.spread.toFixed(2)}`}
             </span>
 
-            <span className="flex flex-col items-end gap-1.5">
-              <span className="font-mono text-17 font-semibold">
-                {average == null ? EMPTY : formatScore(average)}
-              </span>
-              <span className="hidden h-1.5 w-full bg-track lg:block">
-                <span
-                  className={`block h-full ${
-                    average != null && average >= KEEP_THRESHOLD
-                      ? "bg-brass"
-                      : "bg-bar"
-                  }`}
-                  style={{ width: `${barPct}%` }}
-                />
-              </span>
+            <span className="text-right font-mono text-20 font-semibold">
+              {average == null ? EMPTY : formatScore(average)}
             </span>
           </Link>
         );

@@ -42,3 +42,24 @@ export function formatDayMonth(isoDate: string): string {
   if (Number.isNaN(parsed.getTime())) return EMPTY;
   return DAY_MONTH.format(parsed).replace(/\s+/g, " ").toUpperCase();
 }
+
+const WEEKDAY_DATE = new Intl.DateTimeFormat("en-GB", {
+  weekday: "long",
+  day: "2-digit",
+  month: "long",
+  timeZone: "UTC",
+});
+
+/**
+ * ISO date → "Saturday 01 August", the Todo page's eyebrow.
+ *
+ * Spelled out rather than stamped, because this one is read as a sentence about
+ * today rather than scanned in a column beside thirteen others.
+ */
+export function formatWeekdayDate(isoDate: string): string {
+  const parsed = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return EMPTY;
+  // en-GB gives "Saturday 01 August" or "Saturday, 01 August" depending on the
+  // runtime's CLDR version; the design has no comma.
+  return WEEKDAY_DATE.format(parsed).replace(",", "");
+}

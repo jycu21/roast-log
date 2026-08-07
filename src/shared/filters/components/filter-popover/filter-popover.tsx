@@ -88,9 +88,14 @@ export function FilterPopover({
         + Add filter
       </button>
 
+      {/* Field pane and value pane sit side by side at every width — the two are
+          one control, and stacking them turned picking a filter into scrolling
+          past six field names to reach the values. On a phone the popover is
+          capped to the viewport (less the filter bar's own 24px gutters) and
+          the panes share it proportionally instead. */}
       {open && active ? (
-        <div className="absolute top-full left-0 z-40 flex flex-col items-start pt-2 sm:flex-row sm:items-start">
-          <div className="flex w-[168px] flex-none flex-col rule-ink bg-white py-2 shadow-[6px_6px_0_rgba(17,17,16,0.12)]">
+        <div className="absolute top-full left-0 z-40 flex w-[calc(100vw-3rem)] max-w-[468px] items-start pt-2">
+          <div className="flex w-[38%] min-w-0 flex-none flex-col rule-ink bg-white py-2 shadow-[6px_6px_0_rgba(17,17,16,0.12)] sm:w-[168px]">
             {fields.map((field) => {
               const selected = field.key === active.key;
               return (
@@ -108,7 +113,7 @@ export function FilterPopover({
             })}
           </div>
 
-          <div className="-mt-px flex w-[300px] flex-none flex-col rule-ink bg-white shadow-[6px_6px_0_rgba(17,17,16,0.12)] sm:mt-0 sm:-ml-px">
+          <div className="-ml-px flex min-w-0 flex-1 flex-col rule-ink bg-white shadow-[6px_6px_0_rgba(17,17,16,0.12)] sm:w-[300px] sm:flex-none">
             <div className="px-4.5 pt-3 pb-2 text-9 font-semibold tracking-caps-md uppercase text-muted">
               {active.label}
             </div>
@@ -214,7 +219,15 @@ export function FilterPopover({
   );
 }
 
-/** The chips above the table: one per selected value, each individually removable. */
+/**
+ * The chips above the table: one per selected value, each individually
+ * removable.
+ *
+ * A date range is ONE chip, not two. The design reads it as a sentence —
+ * `Roasted is between 2026-07-24 → 2026-08-01` — and the operator is what
+ * carries the meaning when only one end is set, so "is after" and "is before"
+ * say something that a chip labelled "From" does not.
+ */
 export function FilterTokens({
   fields,
   values,
@@ -225,36 +238,43 @@ export function FilterTokens({
   onChange: (patch: FilterValues) => void;
 }) {
   const tokens: {
-    fieldKey: string;
+    id: string;
     fieldLabel: string;
-    value: string;
+    op: string;
     label: string;
+    onRemove: () => void;
   }[] = [];
 
   for (const field of fields) {
     if (field.kind === "dateRange") {
-      for (const key of [field.fromKey ?? "from", field.toKey ?? "to"]) {
-        const value = values[key];
-        if (value) {
-          tokens.push({
-            fieldKey: key,
-            fieldLabel: key === (field.fromKey ?? "from") ? "From" : "To",
-            value,
-            label: value,
-          });
-        }
-      }
+      const fromKey = field.fromKey ?? "from";
+      const toKey = field.toKey ?? "to";
+      const from = values[fromKey];
+      const to = values[toKey];
+      if (!from && !to) continue;
+
+      tokens.push({
+        id: field.key,
+        fieldLabel: field.label,
+        op: from && to ? "is between" : from ? "is after" : "is before",
+        // Two spaces either side of the arrow, per the design. The value span
+        // sets `whitespace-pre` so HTML does not collapse them.
+        label: [from, to].filter(Boolean).join("  →  "),
+        onRemove: () => onChange({ [fromKey]: undefined, [toKey]: undefined }),
+      });
       continue;
     }
 
     for (const value of parseList(values[field.key]) ?? []) {
       tokens.push({
-        fieldKey: field.key,
+        id: `${field.key}:${value}`,
         fieldLabel: field.label,
-        value,
+        op: "is",
         label:
           field.options?.find((option) => option.value === value)?.label ??
           value,
+        onRemove: () =>
+          onChange({ [field.key]: toggleInList(values[field.key], value) }),
       });
     }
   }
@@ -263,26 +283,22 @@ export function FilterTokens({
     <>
       {tokens.map((token) => (
         <span
-          key={`${token.fieldKey}:${token.value}`}
+          key={token.id}
           className="inline-flex items-center gap-1.5 rule-ink bg-chip py-1.5 pr-2 pl-3"
         >
           <span className="text-10 font-semibold tracking-label-md uppercase">
             {token.fieldLabel}
           </span>
-          <span className="text-10 tracking-[0.08em] text-muted">is</span>
-          <span className="font-mono text-12">{token.label}</span>
+          <span className="text-10 tracking-[0.08em] text-muted">
+            {token.op}
+          </span>
+          <span className="font-mono text-12 whitespace-pre">
+            {token.label}
+          </span>
           <button
             type="button"
             aria-label={`Remove ${token.fieldLabel} ${token.label}`}
-            onClick={() => {
-              const field = fields.find((f) => f.key === token.fieldKey);
-              onChange({
-                [token.fieldKey]:
-                  field?.kind === "list"
-                    ? toggleInList(values[token.fieldKey], token.value)
-                    : undefined,
-              });
-            }}
+            onClick={token.onRemove}
             className="cursor-pointer bg-transparent px-0.5 text-13 leading-none text-muted hover:text-ink"
           >
             ×

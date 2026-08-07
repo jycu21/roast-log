@@ -29,6 +29,8 @@ import {
   type RoastStatusValue,
 } from "../../../../entities/roast/status";
 import { scoreColorClass } from "../../../../entities/roast/score";
+import { useQuickEntryIntent } from "../../../../shared/nav/quick-entry-intent";
+import { QuickEntry } from "../quick-entry/quick-entry";
 import { usePaneWidth } from "./use-pane-width";
 
 /**
@@ -57,11 +59,18 @@ const ROW_GRID =
 const HEADER_GRID =
   "grid-cols-[52px_74px_1fr_66px_70px_70px_68px_76px]";
 
+/**
+ * Only two columns sort, and that is the design's decision, not an omission:
+ * DTR and Cup are plain `<span>`s in the canvas. Roast dates and bean names are
+ * how you find a roast; DTR and score are how you judge one, and the pane
+ * already ranks a lot's batches by score without touching the table's order.
+ *
+ * The URL schema still accepts `sort=dtr`, so a link that predates this keeps
+ * working — there is simply no header that writes it.
+ */
 const SORTABLE: Partial<Record<string, RoastSortField>> = {
   roasted: "roastDate",
   bean: "bean",
-  dtr: "dtr",
-  cup: "score",
 };
 
 /**
@@ -77,6 +86,12 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
   // no roastId — the pane falls back to the first row there.
   const { roastId } = useParams({ strict: false });
   const pane_ = usePaneWidth();
+  // Quick entry is state, not a route: the design opens it over whatever you
+  // were doing and discards the draft on cancel. There is nothing in a
+  // half-typed bean name worth putting in a URL. The state is shared rather
+  // than local only because Today's identical button lives in another feature
+  // — see quick-entry-intent.
+  const quickEntry = useQuickEntryIntent();
 
   const { data, loading, error, fetchMore } = useQuery(RoastListQuery, {
     variables: {
@@ -118,14 +133,34 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
   return (
     <div>
       <PageHeader eyebrow="Production log · 2026" title="Roast log">
-        <Link
-          to="/roasts/new"
-          search={true}
+        <button
+          type="button"
+          onClick={quickEntry.request}
           className="cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass"
         >
           Log roast
-        </Link>
+        </button>
       </PageHeader>
+
+      {quickEntry.requested ? (
+        <QuickEntry
+          onDismiss={quickEntry.clear}
+          // The design clears the status filter and the search box on save, so
+          // the draft you just logged is visible instead of hidden behind
+          // whatever you were looking at. Landing on /roasts also puts it in
+          // the pane, since the pane falls back to the first row.
+          onLogged={() =>
+            void navigate({
+              to: "/roasts",
+              search: (current) => ({
+                ...current,
+                status: undefined,
+                q: undefined,
+              }),
+            })
+          }
+        />
+      ) : null}
 
       {/* Status chips double as filter shortcuts — they write to the URL like
           everything else, so a chip and a popover selection are the same act. */}
@@ -213,8 +248,8 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
         <span className="text-right">Size</span>
         <span className="text-right">FC</span>
         <span className="text-right">Drop</span>
-        <SortHeader label="DTR" column={SORTABLE["dtr"]!} search={search} onClick={cycleSort} align="right" />
-        <SortHeader label="Cup" column={SORTABLE["cup"]!} search={search} onClick={cycleSort} align="right" />
+        <span className="text-right">DTR</span>
+        <span className="text-right">Cup</span>
       </div>
 
       {loading && !data ? <RoutePending /> : null}
@@ -222,19 +257,21 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
       {!loading && rows.length === 0 ? (
         <div className="flex flex-col items-start gap-3.5 px-6 py-16 sm:px-10">
           <span className="text-22 font-bold tracking-snug">
-            No roasts match.
+            {search.q
+              ? `No roasts match “${search.q}”`
+              : "No roasts match these filters"}
           </span>
           <span className="text-13 text-muted">
-            Nothing logged against these filters yet.
+            Nothing logged for this lot yet.
           </span>
           <div className="flex gap-2.5 pt-1.5">
-            <Link
-              to="/roasts/new"
-              search={true}
+            <button
+              type="button"
+              onClick={quickEntry.request}
               className="cursor-pointer bg-ink px-5 py-3.5 text-10 font-semibold tracking-label-lg uppercase text-paper"
             >
               Log roast
-            </Link>
+            </button>
             <button
               type="button"
               onClick={() => void navigate({ search: {}, replace: true })}
@@ -370,21 +407,34 @@ function SortHeader({
 
 type Facets = { roastFilterFacets: Record<string, { value: string; label: string; count: number }[]> };
 
+/**
+ * The design's `FIELDS`, in its order and with nothing added.
+ *
+ * There is deliberately no "Bean / lot" field: the design filters to a lot
+ * through the search box, which is what the green-lot sheet's "See its roasts"
+ * writes. A sixth field here would be an invention, and the `bean` search param
+ * would have two owners.
+ */
 function toFilterFields(data: Facets | undefined): FilterField[] {
   const facets = data?.roastFilterFacets;
   return [
-    { key: "bean", label: "Bean / lot", kind: "list", options: facets?.["lots"] ?? [] },
     { key: "process", label: "Process", kind: "list", options: facets?.["processes"] ?? [] },
+    { key: "size", label: "Batch size", kind: "list", options: facets?.["batchSizes"] ?? [] },
     { key: "roaster", label: "Roaster", kind: "list", options: facets?.["roasters"] ?? [] },
     { key: "origin", label: "Origin", kind: "list", options: facets?.["origins"] ?? [] },
-    { key: "size", label: "Batch size", kind: "list", options: facets?.["batchSizes"] ?? [] },
     {
       key: "status",
       label: "Status",
       kind: "list",
+      // Slug for the URL, label from the entity table rather than the server's
+      // — the design reads these off its own STATUS map, and the four words
+      // are a display decision the schema has no opinion about.
       options: (facets?.["statuses"] ?? []).map((option) => ({
         ...option,
         value: option.value.toLowerCase(),
+        label:
+          ROAST_STATUS_META[option.value as RoastStatusValue]?.label ??
+          option.label,
       })),
     },
     { key: "date", label: "Roasted", kind: "dateRange", fromKey: "from", toKey: "to" },
@@ -395,5 +445,7 @@ const hasAnyFilter = (search: Record<string, unknown>): boolean =>
   ["q", "bean", "process", "roaster", "origin", "size", "status", "from", "to"].some(
     (key) => search[key] !== undefined,
   );
+// `bean` stays in that list although the popover no longer offers it: a URL
+// carrying ?bean= is still a filtered log, and Clear all has to clear it.
 
 export { ROAST_SORT_FIELDS };

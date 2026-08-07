@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@apollo/client/react";
 import {
   CreateGreenLotMutation,
@@ -27,6 +29,7 @@ export function GreenLotSheet({
   lotId?: string;
   onDismiss: () => void;
 }) {
+  const navigate = useNavigate();
   const detail = useQuery(GreenLotDetailQuery, {
     variables: { id: lotId ?? "" },
     skip: !lotId,
@@ -59,7 +62,6 @@ export function GreenLotSheet({
       altitude: lot?.altitude ?? "",
       arrivalDate: lot?.arrivalDate ?? "",
       process: lot?.process ?? "",
-      remainingGrams: lot?.remainingGrams ?? "",
     },
   });
 
@@ -103,10 +105,6 @@ export function GreenLotSheet({
       altitude: parsed.altitude ?? null,
       arrivalDate: parsed.arrivalDate ? parsed.arrivalDate : null,
       process: parsed.process ?? null,
-      remainingGrams:
-        parsed.remainingGrams === "" || parsed.remainingGrams === undefined
-          ? null
-          : parsed.remainingGrams,
     };
 
     const run: Promise<unknown> = lot
@@ -120,7 +118,10 @@ export function GreenLotSheet({
     <Modal onDismiss={onDismiss} labelledBy="lot-sheet-title">
       <ModalHeader
         eyebrow="Green coffee"
-        title={lot?.name ?? "New lot"}
+        // The title names the ACT, not the lot. The lot's name is the first
+        // field, an edit away from changing, and a heading that echoes an
+        // input two lines below it says nothing twice.
+        title={lot ? "Edit lot" : "New lot"}
         titleId="lot-sheet-title"
         onDismiss={onDismiss}
         dismissLabel="Close"
@@ -163,32 +164,15 @@ export function GreenLotSheet({
             {...form.register("arrivalDate")}
           />
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-              Process
-            </span>
-            <input
-              list="process-vocabulary"
-              placeholder="Washed"
-              {...form.register("process")}
-              className="w-full rule-b-ink bg-transparent py-2 text-17 outline-none"
-            />
-            <datalist id="process-vocabulary">
-              {processes.map((option) => (
-                <option key={option.slug} value={option.label} />
-              ))}
-            </datalist>
-          </label>
-
-          <Field
-            label="Green on hand (g)"
-            placeholder="15000"
-            mono
-            inputMode="numeric"
-            error={form.formState.errors.remainingGrams?.message}
-            {...form.register("remainingGrams")}
-          />
         </div>
+
+        <ProcessField
+          value={form.watch("process") ?? ""}
+          vocabulary={processes.map((option) => option.label)}
+          onPick={(process) =>
+            form.setValue("process", process, { shouldDirty: true })
+          }
+        />
 
         {saveError ? (
           <p className="px-6 py-3 font-mono text-12 text-status-resting sm:px-8">
@@ -196,24 +180,157 @@ export function GreenLotSheet({
           </p>
         ) : null}
 
-        <div className="grid grid-cols-[1fr_1.7fr] gap-3 px-6 py-5 sm:px-8">
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="cursor-pointer rule-soft bg-paper py-4 text-10 font-semibold tracking-label-lg uppercase text-slate"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="cursor-pointer bg-ink py-4 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brass disabled:opacity-50"
-          >
-            {saving ? "Saving…" : lot ? "Save lot" : "Add lot"}
-          </button>
+        {/* Hint first, actions right — one row on a desktop sheet. The actions
+            are wrapped so that when the hint takes the full width on a phone
+            the buttons drop together and stay on one line, rather than each
+            wrapping onto its own. */}
+        <div className="flex flex-col gap-3.5 rule-t-heavy px-6 pt-4.5 pb-5 sm:flex-row sm:items-center sm:gap-2.5 sm:px-8">
+          <span className="font-mono text-11 text-muted sm:mr-auto">
+            {lot
+              ? "Renaming updates every roast logged under this lot."
+              : "Weights and stock come later — this is the reference record."}
+          </span>
+
+          <div className="flex flex-wrap justify-end gap-2.5">
+            {lot ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onDismiss();
+                  void navigate({ to: "/roasts", search: { q: lot.name } });
+                }}
+                className="h-12 cursor-pointer rule-soft bg-transparent px-5.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-muted hover:border-ink hover:text-ink"
+              >
+                See its roasts →
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="h-12 cursor-pointer rule-ink bg-transparent px-5.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving || form.watch("name").trim() === ""}
+              className="h-12 cursor-pointer bg-ink px-6 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-paper hover:bg-brass disabled:opacity-40"
+            >
+              {saving ? "Saving…" : lot ? "Save changes" : "Save lot"}
+            </button>
+          </div>
         </div>
       </form>
     </Modal>
+  );
+}
+
+/**
+ * Process as chips with a type-to-find box, not a `<datalist>`.
+ *
+ * A datalist looks right and behaves badly: the suggestions are invisible until
+ * you type, browsers disagree about whether they filter or prefix-match, and
+ * there is no signal at all that the word you just typed is a NEW process
+ * rather than one you already use. The design's answer is to show the whole
+ * vocabulary as chips, let typing narrow it, and put an explicit `Create "X"`
+ * next to the box — so inventing a process is a decision you take rather than
+ * a typo you get away with.
+ */
+function ProcessField({
+  value,
+  vocabulary,
+  onPick,
+}: {
+  value: string;
+  vocabulary: string[];
+  onPick: (process: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  // Processes invented in this session, plus whatever the lot already had:
+  // both belong in the chip row even though the server has not been told yet.
+  const [created, setCreated] = useState<string[]>([]);
+
+  const known = [...new Set([...vocabulary, ...created, value].filter(Boolean))];
+  const trimmed = query.trim();
+  const lowered = trimmed.toLowerCase();
+
+  const matches = (
+    trimmed
+      ? known.filter((process) => process.toLowerCase().includes(lowered))
+      : known
+  )
+    .slice()
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+
+  const exact = known.some((process) => process.toLowerCase() === lowered);
+  const canCreate = trimmed !== "" && !exact;
+
+  const pick = (process: string) => {
+    onPick(process);
+    setQuery("");
+  };
+
+  const create = () => {
+    if (!canCreate) return;
+    const process = trimmed.replace(/\s+/g, " ");
+    setCreated((current) => [...new Set([...current, process])]);
+    pick(process);
+  };
+
+  return (
+    <div className="flex flex-col gap-3 rule-b-ink px-6 py-5.5 sm:px-8">
+      <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+        Processing — type to find, enter to add
+      </span>
+
+      <div className="flex items-stretch gap-2">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            // Enter inside a form submits it. Here it means "take the process
+            // I just typed", which is a different act entirely.
+            event.preventDefault();
+            if (!trimmed) return;
+            const hit =
+              known.find((process) => process.toLowerCase() === lowered) ??
+              matches[0];
+            if (hit) pick(hit);
+            else create();
+          }}
+          placeholder="Search or type a new process…"
+          aria-label="Search or type a new process"
+          className="min-w-0 flex-1 rule-ink bg-white px-3 py-2.5 text-14 outline-none"
+        />
+        {canCreate ? (
+          <button
+            type="button"
+            onClick={create}
+            className="cursor-pointer rule-ink bg-signal px-4 py-2.5 text-10 font-semibold tracking-label-md whitespace-nowrap uppercase"
+          >
+            {`Create "${trimmed}"`}
+          </button>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {matches.map((process) => (
+          <button
+            key={process}
+            type="button"
+            onClick={() => pick(process)}
+            aria-pressed={value === process}
+            className={`cursor-pointer rule-ink px-3.75 py-2.25 text-10 font-semibold tracking-label-lg whitespace-nowrap uppercase ${
+              value === process ? "bg-ink text-paper" : "bg-transparent"
+            }`}
+          >
+            {process}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

@@ -14,16 +14,46 @@ import { queryRoasts } from "../../../test/db";
  * server's payload or rolls it back. A frontend that only tests the happy path
  * ships a table that keeps a phantom row after a failed save.
  */
-describe("logging a roast", () => {
-  it("adds the roast to the log and consumes green from its lot", async () => {
-    const user = userEvent.setup();
-    renderApp("/roasts/new");
 
-    await user.type(
-      await screen.findByPlaceholderText("Kenya Kiambu AA"),
-      "Kenya Kiambu AA",
-    );
-    await user.type(screen.getByPlaceholderText("600"), "600");
+/** Quick entry is local state on the log, so every test opens it the way a
+ *  user does rather than navigating to a URL it no longer has. */
+async function openQuickEntry(user: ReturnType<typeof userEvent.setup>) {
+  renderApp("/roasts");
+  await user.click(await screen.findByRole("button", { name: "Log roast" }));
+  return screen.findByPlaceholderText("Search your green lots…");
+}
+
+describe("quick entry's lot picker", () => {
+  it("narrows on origin and process, not just the bean name", async () => {
+    const user = userEvent.setup();
+    const bean = await openQuickEntry(user);
+
+    // Five lots to begin with, then one: "Cauca" is Colombia El Paraiso's
+    // origin and appears nowhere in its name.
+    await user.type(bean, "cauca");
+    const options = await screen.findAllByRole("button", { name: /·/ });
+    expect(options).toHaveLength(1);
+
+    await user.click(options[0]!);
+    expect(bean).toHaveValue("Colombia El Paraiso");
+    // A lot that exists is not a new lot.
+    expect(screen.queryByText(/^New lot —/)).not.toBeInTheDocument();
+  });
+
+  it("shows the batch the roast is about to be given", async () => {
+    const user = userEvent.setup();
+    await openQuickEntry(user);
+    // Fourteen seeded roasts, so the next one is 15.
+    expect(await screen.findByText("Batch 15")).toBeInTheDocument();
+  });
+});
+
+describe("logging a roast", () => {
+  it("adds the roast to the top of the log", async () => {
+    const user = userEvent.setup();
+    const bean = await openQuickEntry(user);
+
+    await user.type(bean, "Kenya Kiambu AA");
     await user.click(screen.getByRole("button", { name: "Save draft" }));
 
     await waitFor(() =>
@@ -36,21 +66,18 @@ describe("logging a roast", () => {
 
     const lot = queryRoasts({ first: 1 }).edges[0]?.node.greenLot;
     expect(lot?.name).toBe("Kenya Kiambu AA");
-    // Opening stock 15000, minus 3 seeded roasts at 600 g, minus this one.
-    expect(lot?.remainingGrams).toBe(15000 - 600 * 4);
+    // Quick entry logs no weight, so the lot is untouched: 15000 opening, less
+    // the three seeded roasts at 600 g. Green is consumed when the charge
+    // weight is entered in the edit form, and only then.
+    expect(lot?.remainingGrams).toBe(15000 - 600 * 3);
   });
 
   it("creates the lot when the bean is one you have never roasted", async () => {
     const user = userEvent.setup();
-    renderApp("/roasts/new");
+    const bean = await openQuickEntry(user);
 
-    await user.type(
-      await screen.findByPlaceholderText("Kenya Kiambu AA"),
-      "Rwanda Nyamasheke",
-    );
-    expect(
-      screen.getByText(/will be created with this roast/),
-    ).toBeInTheDocument();
+    await user.type(bean, "Rwanda Nyamasheke");
+    expect(screen.getByText(/^New lot —/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Save draft" }));
 
@@ -71,12 +98,9 @@ describe("logging a roast", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("/roasts/new");
+    const bean = await openQuickEntry(user);
 
-    await user.type(
-      await screen.findByPlaceholderText("Kenya Kiambu AA"),
-      "Kenya Kiambu AA",
-    );
+    await user.type(bean, "Kenya Kiambu AA");
     await user.click(screen.getByRole("button", { name: "Save draft" }));
 
     // The failure is shown, not swallowed — the error link deliberately does

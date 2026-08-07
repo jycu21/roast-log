@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { delay, graphql, HttpResponse } from "msw";
 import { renderApp } from "./render";
 import { server } from "./server";
@@ -87,7 +87,26 @@ describe("application states", () => {
     expect(await screen.findByText("Needs details")).toBeInTheDocument();
     expect(screen.getByText("Resting")).toBeInTheDocument();
     expect(screen.getByText("Ready to cup")).toBeInTheDocument();
-    // One draft, one resting, one ready in the seed.
-    expect(await screen.findByText("Kenya Kiambu AA")).toBeInTheDocument();
+
+    // One draft, one resting, one ready in the seed. The bean also appears in
+    // the "average score by lot" panel below the board, so this asserts the
+    // card rather than the name.
+    expect(
+      await screen.findByRole("link", { name: /14\s*Kenya Kiambu AA/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the two summary panels under the board", async () => {
+    renderApp("/worklist");
+
+    expect(await screen.findByText("Recently cupped")).toBeInTheDocument();
+    expect(screen.getByText("Average score by lot")).toBeInTheDocument();
+
+    // Six at most, newest first. The seed has eight cupped roasts, so this
+    // pins the cap rather than the count.
+    const panel = screen.getByRole("region", { name: "Recently cupped" });
+    const rows = await within(panel).findAllByRole("link");
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toHaveTextContent("11");
   });
 });

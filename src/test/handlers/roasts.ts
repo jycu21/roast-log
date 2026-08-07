@@ -6,6 +6,7 @@ import {
   queryRoasts,
   queryTastingNoteVocabulary,
   queryWorkItems,
+  nextBatchNumber,
   recordCupping,
   updateRoast,
   type RoastFilterArgs,
@@ -27,6 +28,7 @@ export const roastResolvers = {
   roastFilterFacets: () => queryRoastFilterFacets(),
   tastingNoteVocabulary: () => queryTastingNoteVocabulary(),
   processVocabulary: () => queryProcessVocabulary(),
+  nextBatch: () => nextBatchNumber(),
 
   logRoast: (args: { input: Parameters<typeof logRoast>[0] }) =>
     logRoast(args.input),

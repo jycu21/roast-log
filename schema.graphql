@@ -257,6 +257,17 @@ type Query {
   "Known tasting notes and processes, for type-to-find inputs."
   tastingNoteVocabulary: [String!]!
   processVocabulary: [ProcessOption!]!
+
+  """
+  The batch number the next logged roast will be given, e.g. '15'.
+
+  Quick entry shows it before anything is saved. The server owns batch
+  numbering, so the client asks rather than guessing from the page it happens
+  to have loaded — a filtered log has no idea what the highest batch is. It is
+  a prediction, not a reservation: two tabs open at once will both be shown
+  the same number and the second save will land on the one after it.
+  """
+  nextBatch: String!
 }
 
 type ProcessOption {

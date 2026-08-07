@@ -23,9 +23,10 @@ export const greenLotFormSchema = z.object({
   // Zod 4 — on v3 this is z.string().date(). See §11.
   arrivalDate: z.union([z.iso.date(), z.literal("")]).optional(),
   process: optionalText,
-  remainingGrams: z
-    .union([z.coerce.number().int().min(0), z.literal("")])
-    .optional(),
+  // No stock field. The design's own hint says "Weights and stock come later —
+  // this is the reference record", and `GreenLotInput.remainingGrams` is
+  // optional, so leaving it out preserves whatever the server holds rather
+  // than zeroing it on every save.
 });
 
 export type GreenLotFormValues = z.input<typeof greenLotFormSchema>;

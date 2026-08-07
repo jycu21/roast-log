@@ -80,6 +80,18 @@ export function useLogRoast() {
             };
           },
 
+          // The badge on quick entry. Derived from what the server just
+          // assigned rather than evicted, so reopening the form does not have
+          // to wait on a round trip to know what the next batch will be. The
+          // optimistic layer's batch is a placeholder and parses to NaN, which
+          // leaves the existing value alone until the real payload lands.
+          nextBatch(existing: unknown) {
+            const assigned = Number(payload.roast.batch);
+            return Number.isFinite(assigned)
+              ? String(assigned + 1).padStart(2, "0")
+              : existing;
+          },
+
           workItems(existing: unknown, { toReference, readField }) {
             const items = (existing ?? []) as Reference[];
 

@@ -27,7 +27,7 @@ import { onSaved } from "../../../shared/lib/on-saved";
  */
 
 const GRID =
-  "grid grid-cols-[1fr_auto] gap-4 sm:grid-cols-[1fr_260px_90px_120px_96px] sm:gap-4";
+  "grid grid-cols-[1fr_auto] gap-4 sm:grid-cols-[1fr_300px_90px_120px_96px] sm:gap-4";
 
 export function RoasterTable() {
   const { data, loading, error } = useRoasters();
@@ -64,7 +64,7 @@ export function RoasterTable() {
       {roasters.map((roaster) => (
         <div
           key={roaster.id}
-          className={`${GRID} items-center rule-b-hair px-6 py-4 sm:px-10`}
+          className={`${GRID} items-center rule-b-hair px-6 py-3.5 sm:px-10`}
         >
           <CommitOnBlurInput
             value={roaster.name}
@@ -170,7 +170,7 @@ function NewRoasterRow() {
         event.preventDefault();
         submit();
       }}
-      className={`${GRID} items-end bg-surface px-6 pt-6 pb-7 sm:px-10`}
+      className={`${GRID} items-end bg-surface px-6 pt-5.5 pb-7.5 sm:px-10`}
     >
       <label className="flex flex-col gap-1.5">
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">

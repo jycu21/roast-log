@@ -1,8 +1,16 @@
 # Handoff — where the Roast Log work stands
 
-**Last session ended:** 2026-08-06
-**Baseline commit:** `49d6db6` on `main` — 110 files, working tree clean
-**State:** 96 tests passing, `tsc -b` clean, `pnpm build` clean
+**Last session ended:** 2026-08-07
+**Baseline commit:** `d7f87ad` on `main`, plus uncommitted work for tasks 24–26 and 28
+**State:** 106 tests passing, lint clean, `depcruise` clean, `tsc -b` clean, `pnpm build` clean
+
+**Tasks 24, 25, 26 and 28 are done. Task 27 — the mobile frame — has not been
+started.** §4 below has been rewritten to match.
+
+One caveat on 28: the markup audit was done against
+`docs/design/roast-log.dc.html` line by line, but the **visual** re-verification
+at desktop and 390×844 was not — the Chrome extension was not connected in that
+session. Nothing is known to be wrong; it simply was not looked at.
 
 ---
 
@@ -60,90 +68,89 @@ missed six deviations in a single table.
   unusable. entity → feature and entity → route stay forbidden.
 - `features/worklist/` exists although §2's feature list omits it. §8's build
   order includes it, and it is one of the four tabs.
-- `green-lots/new` route added. `roasts/new` also exists but **is to be deleted
-  in task 24**.
+- `green-lots/new` route added. `roasts/new` has been deleted (task 24).
+- `shared/nav/quick-entry-intent.ts` is a context above the router. §2 has no
+  slot for it; it exists because one button appears in two features and the
+  thing it opens is state rather than a route.
 
 ---
 
 ## 4. Outstanding work
 
-Five items. Sizes are honest; **27 is genuinely large**.
+**One item left: 27.** Everything below the horizontal rule in this section is
+what 24, 25, 26 and 28 turned out to mean — kept because the reasoning is what
+you would otherwise have to rediscover, and because three of the decisions
+depart from what this document originally said to do.
 
-### 24 — Quick entry → overlay, delete `/roasts/new` (small)
 
-Design source: `desk()` → `addOpen`, `lotOptions`, `isNewLot`, `nextBatch`;
-markup under `<sc-if value="{{ c.addOpen }}">`.
+### 24 — Quick entry → overlay (done)
 
-- Local state on the roast log, **not** a route. Delete `src/routes/roasts/new.tsx`.
-- Centred overlay, `rgba(17,17,16,0.55)` backdrop, **560px**, 2px ink border,
-  34px padding, 22px gap. (Note: `Modal` already takes a `width` prop.)
-- Title "Quick **entry**" at 32px/700/-0.025em with "entry" in weight **300**.
-- Signal-yellow badge "Batch {nextBatch}", 11px/0.14em/uppercase/600, 4px 8px.
-- Label "Bean / lot — pick or type a new one", 9px/0.18em/uppercase/muted.
-- Input: 1px ink bottom rule, 20px, placeholder "Search your green lots…".
-- Lot list: **max 8**, 1px soft border, `max-height: 168px`, scroll. Each row is
-  `grid-template-columns: 1fr auto`, 10px 12px padding, hair bottom rule,
-  **signal background when it is the current draft**; shows bean plus
-  `origin · process`.
-- `isNewLot` indicator when the typed name matches no lot.
-- Photo attach is the whole point of this screen — the user logs a bean and a
-  curve photo mid-roast and fills the rest in later.
+`src/routes/roasts/new.tsx` is gone. `QuickEntry` is the design's 560px centred
+overlay, opened from state rather than a URL, and it asks for **only** a bean
+and a photo — no roaster, no weights, no date field, because that is what the
+design draws and the whole point is logging mid-roast.
 
-### 25 — Filters, sort and labels (small)
+Three things worth knowing:
 
-Design source: `desk()` → `FIELDS`, `activeFilters`, `emptyLabel`, `avgLabel`,
-`sortCol`.
+- **`Query.nextBatch: String!` was added to `schema.graphql`** for the badge.
+  Batch numbering is the server's, and a filtered log cannot know the highest
+  batch. `use-log-roast.ts` derives the next value from the payload rather than
+  evicting, so reopening the form does not wait on a round trip.
+- **Saving with the box empty files the roast under "Untitled lot"**, exactly as
+  the design's `addDraft` does. It is deliberate and commented. If it turns out
+  to be annoying in real use, the fix is one line — but it was ported as drawn
+  rather than quietly improved.
+- **`src/features/roasts/lib/curve-photo.ts` is the photo seam.** It returns a
+  `blob:` URL today. Swapping it for the API spec's presigned R2 PUT is a
+  one-function change, and it is the only place a File becomes a URL.
 
-- Filter fields are exactly **Process, Batch size, Roaster, Origin, Status,
-  Roasted**. **Remove the "Bean / lot" field** — I invented it; the design has
-  no such filter.
-- Token operators: `is`; for dates `is between` / `is after` / `is before`, with
-  the two dates joined by `"  →  "` (two spaces either side).
-- Batch size values format as `600 g`; status values format via `STATUS[k].label`.
-- `emptyLabel`: `No roasts match “{query}”` when a query is set, otherwise
-  `No roasts match these filters`. Current copy is `No roasts match.` — wrong.
-- `avgLabel`: mean cupping total across **filtered, scored** roasts, `"—"` when
-  none.
-- **Only Roasted and Bean are sortable.** Remove the DTR and Cup sort headers —
-  they are plain `<span>`s in the design.
-- Keep multi-select (decision 1) — this task is about which *fields* exist and
-  how tokens read, not about reverting to radio.
+`shared/nav/quick-entry-intent.ts` exists because Today's identical **Log
+roast** button lives in another feature and features cannot import each other.
+It carries a boolean across the navigation, nothing else.
 
-### 26 — Green lots table and lot sheet (medium)
+### 25 — Filters, sort and labels (done)
 
-Design source: markup under `<sc-if value="{{ isLots }}">`, plus `lots()`,
-`lotSheet()`, `procField()`, `lotComparator()`.
+Fields are now exactly Process / Batch size / Roaster / Origin / Status /
+Roasted. The invented "Bean / lot" field is gone: the design filters to a lot
+through the **search box**, which is what the lot sheet's "See its roasts"
+writes. `?bean=` still parses and `Clear all` still clears it.
 
-Table — every one of these is currently wrong:
+A date range is one token reading `Roasted is between 2026-07-24 → 2026-08-01`,
+not two. Only Roasted and Bean sort.
 
-| Element | Design |
-|---|---|
-| Eyebrow | `Origin · process` (currently "Green coffee · stock") |
-| Button | `+ Add green lot`, `+` glyph at 19px/400, `margin: -2px 0 0 0` (currently "Add lot") |
-| Grid | `1fr 180px 150px 96px 96px 110px 96px`, rows `padding: 18px 40px` |
-| Bean | 18px/600/-0.015em, with `l.sub` beneath at 11px muted |
-| Origin | 13px |
-| **Process** | **10px / 0.12em / uppercase / 600 / brass `#9C7C33`** |
-| Roasts | mono 14 right, zero-padded |
-| Scored | mono 12 muted right, and the value is the string `"2 scored"` |
-| Spread | mono 13 muted right |
-| Avg | mono 20/600 right — **no score bar.** Remove the one I added. |
+**`avgLabel` was NOT added.** This document asked for it, but it is dead code in
+the canvas — `desk()` computes it and no markup ever renders it. Adding a place
+to show it would have been inventing UI. Grep `c.avgLabel` in the design if you
+want to confirm before re-opening this.
 
-All seven headers sort, via `lotSortCols`. `l.sub` reads "Best batch 08 at 88.00
-· last roasted 01 AUG", or "N roasts logged, none scored yet", or
-"Arrived {date} · not roasted yet" / "not roasted yet".
+### 26 — Green lots table and lot sheet (done)
 
-Sheet (780px):
+Table matches the design's grid and type. The score bar is gone. The process
+field is chips + type-to-find + `Create "X"` + Enter, replacing the
+`<datalist>` — a datalist cannot say "this word is new", which is the one thing
+the field exists to say. `See its roasts →` jumps to `/roasts?q={lot name}`.
 
-- `procField` — process **chips**, type-to-find input, `Create "X"` affordance,
-  Enter picks the exact match or the first result. Currently a `<datalist>`.
-- Title `Edit lot` / `New lot`; save label `Save changes` / `Save lot`.
-- Hint: `Renaming updates every roast logged under this lot.` when editing,
-  `Weights and stock come later — this is the reference record.` when new.
-- `canSave` gated on a non-empty name.
-- **`viewRoasts`** — jumps to the roast log filtered to that lot. This is the
-  "a lot filters the log" behaviour named in the design's own header text.
-- **Remove the "Green on hand (g)" field** — see decision 4.
+The **"Green on hand (g)" field and `remainingGrams` are gone from the form
+schema entirely.** `GreenLotInput.remainingGrams` is optional and the mock only
+applies it when present, so omitting it preserves whatever the server holds
+rather than zeroing stock on every save.
+
+Covered by `src/features/green-lots/components/green-lot-sheet.test.tsx`.
+
+### 28 — Worklist and roasters markup check (done)
+
+The Today page was missing **both** panels under the board, not just
+`d.recent` — "Recently cupped" (six, newest first) and "Average score by lot"
+(with the 80–90 bar). Both are now in `WorkListQuery`. The ready-to-cup column
+is signal yellow as drawn, and the third line of each card (date · machine) is
+gone: the design carries only batch, bean and the server's note.
+
+The eyebrow is `Saturday 01 August` via a new `formatWeekdayDate`, not `01 AUG`.
+
+Roasters was already a faithful port; only three spacing values moved.
+
+---
+
 
 ### 27 — Mobile 4B frame (large — never ported at all)
 
@@ -166,12 +173,6 @@ Design source: `mobile()`, and all markup under `m.*` conditions. Frame is
 Some of this already works responsively (the roast pane becomes a full-screen
 sheet below `lg`). The tabs, the grouped Today board and the full-page forms do
 not exist.
-
-### 28 — Worklist markup check and final verification (small)
-
-- Check the desktop Today page against the markup, including `d.recent` — the
-  six most recently cupped roasts, which the current port omits.
-- Re-verify every surface visually at desktop and 390×844.
 
 ---
 
@@ -204,6 +205,9 @@ committed in `public/`. Re-run `npx msw init public/` after upgrading msw.
 
 **The verify script is `pnpm verify`, not `pnpm ci`** — `ci` collides with
 pnpm's own built-in and runs an install instead.
+
+**`Query.nextBatch` is a field this frontend added to `schema.graphql`.** It is
+not in the API design spec's resolver list yet — add it when implementing.
 
 **Route modules export `Route` alongside a component**, which trips
 `react/only-export-components`. Disabled for `src/routes/**` in `.oxlintrc.json`.
@@ -251,6 +255,7 @@ Still open in that spec:
 
 ## 8. Task list
 
-The session task list carried items 24–28 with the detail above. If the new
-session has no task list, recreate it from §4 — the numbering is referenced
-throughout the conversation history and in this document.
+The numbering 24–28 is referenced throughout the conversation history and this
+document. 24, 25, 26 and 28 are complete. **27 is the only one left**, and it is
+the largest of the five — recreate it from §4 if the new session has no task
+list.

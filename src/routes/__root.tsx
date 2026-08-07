@@ -1,6 +1,7 @@
 import { Link, Outlet, createRootRoute } from "@tanstack/react-router";
 import { ShellStats } from "../features/roasts/components/shell-stats";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
+import { QuickEntryIntentProvider } from "../shared/nav/quick-entry-intent-provider";
 import { RouteNotFound } from "../shared/ui/route-states";
 
 /**
@@ -34,6 +35,7 @@ export const Route = createRootRoute({
 
 function RootShell() {
   return (
+    <QuickEntryIntentProvider>
     <div className="min-h-screen bg-paper text-ink">
       <nav className="flex items-stretch overflow-x-auto rule-b-heavy bg-paper">
         {TABS.map((tab) => (
@@ -54,5 +56,6 @@ function RootShell() {
 
       <Outlet />
     </div>
+    </QuickEntryIntentProvider>
   );
 }

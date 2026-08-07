@@ -1,295 +1,310 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQuery } from "@apollo/client/react";
 import {
   RoastEntryOptionsQuery,
   type LogRoastData,
 } from "../../graphql/roasts.graphql";
 import { useLogRoast } from "../../hooks/use-log-roast";
-import { weightLossPct } from "../../lib/roast-metrics";
-import { Modal, ModalHeader } from "../../../../shared/ui/modal";
-import { RoutePending } from "../../../../shared/ui/route-states";
-import { formatPercent } from "../../../../shared/lib/format";
-import { parseGrams } from "../../../../entities/measurement";
+import { photoRejection, uploadCurvePhoto } from "../../lib/curve-photo";
+import { useModalShell } from "../../../../shared/ui/use-modal-shell";
 import { onSaved } from "../../../../shared/lib/on-saved";
 
 /**
- * Quick entry, ported from the design.
+ * Quick entry, ported from the design's `addOpen` overlay.
  *
- * The locked decision it implements: a roast is logged with a bean and not much
- * else, mid-roast, from the machine. Everything measurable waits for the
- * details modal. So this form asks for the fewest fields that make a row real.
+ * Local state on the page that opens it, NOT a route. That is a deliberate
+ * reversal of how it was first built: the design opens this over whatever you
+ * were doing and throws the draft away on cancel, and there is nothing here
+ * worth deep-linking to or restoring after a refresh — unlike the roast and
+ * cupping sheets, which are routes precisely because there is.
  *
- * Typing a bean that matches no lot creates the lot too — the server does it
- * and returns the new lot in the payload, so the client never has to guess.
+ * The locked decision it implements: a roast is logged with a bean and a photo
+ * of the curve, mid-roast, standing at the machine. Every measurable number
+ * waits for the edit form. So this asks for the two things you have in your
+ * hands and nothing else — no roaster, no weights, no date picker. That is
+ * also exactly what the design draws.
+ *
+ * Typing a bean that matches no lot creates the lot too: the server does it and
+ * returns the new lot in the payload, so the client never has to guess.
  */
-export function QuickEntry({ onDismiss }: { onDismiss: () => void }) {
-  const { data, loading } = useQuery(RoastEntryOptionsQuery);
+export function QuickEntry({
+  onDismiss,
+  onLogged,
+}: {
+  onDismiss: () => void;
+  /** Called after the roast is really saved. Cancel does not call it. */
+  onLogged?: () => void;
+}) {
+  useModalShell(onDismiss);
+  const titleId = useId();
+
+  const { data } = useQuery(RoastEntryOptionsQuery);
   const [logRoast, { loading: saving, error }] = useLogRoast();
 
   const [bean, setBean] = useState("");
-  const [roasterId, setRoasterId] = useState("");
-  const [greenIn, setGreenIn] = useState("");
-  const [roastedOut, setRoastedOut] = useState("");
-  const [roastDate, setRoastDate] = useState(
-    () => new Date().toISOString().slice(0, 10),
-  );
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const lots = data?.greenLots ?? [];
-  const roasters = (data?.roasters ?? []).filter((roaster) => roaster.active);
-
   const typed = bean.trim();
   const matched = lots.find(
     (lot) => lot.name.toLowerCase() === typed.toLowerCase(),
   );
-  const suggestions = typed
-    ? lots
-        .filter((lot) => lot.name.toLowerCase().includes(typed.toLowerCase()))
-        .slice(0, 5)
-    : [];
 
-  // Live weight-loss preview over UNSAVED input — the one thing §6 lets the
-  // frontend derive. Once this roast is saved, every display reads the API's
-  // own weightLossPct.
-  const preview = weightLossPct({
-    greenInGrams: parseGrams(greenIn) ?? null,
-    roastedOutGrams: parseGrams(roastedOut) ?? null,
-  });
+  // The design's `lotOptions`: everything when the box is empty, otherwise a
+  // match across bean, origin and process — so "washed" or "ethiopia" finds a
+  // lot whose name you have half-forgotten. Capped at 8; the list scrolls at
+  // 168px, which is five rows, so eight is one short scroll and no more.
+  const query = typed.toLowerCase();
+  const lotOptions = lots
+    .filter((lot) =>
+      query
+        ? `${lot.name} ${lot.origin ?? ""} ${lot.process ?? ""}`
+            .toLowerCase()
+            .includes(query)
+        : true,
+    )
+    .slice()
+    .sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    )
+    .slice(0, 8);
 
-  const submit = () => {
-    if (!typed) return;
+  const isNewLot = typed !== "" && matched === undefined;
+
+  const attach = (file: File | undefined) => {
+    if (!file) return;
+    const rejection = photoRejection(file);
+    setPhotoError(rejection);
+    setPhoto(rejection ? null : file);
+  };
+
+  const submit = async () => {
+    // Uploading before the mutation, not after: `curvePhotoUrl` is part of the
+    // roast, and a save that succeeds without its photo is the one failure
+    // this screen cannot afford.
+    const curvePhotoUrl = photo ? await uploadCurvePhoto(photo) : null;
+
     onSaved(
       logRoast({
-      variables: {
-        input: {
-          greenLotId: matched?.id ?? null,
-          newLotName: matched ? null : typed,
-          roasterId: roasterId || null,
-          roastDate,
-          greenInGrams: parseGrams(greenIn) ?? null,
+        variables: {
+          input: {
+            greenLotId: matched?.id ?? null,
+            // The design lets you save with the box empty and files it under
+            // "Untitled lot" — the point being that a roast you have not named
+            // is still a roast that happened. Renaming it is one field in the
+            // edit form.
+            newLotName: matched ? null : typed || "Untitled lot",
+            roasterId: null,
+            roastDate: new Date().toISOString().slice(0, 10),
+            greenInGrams: null,
+            curvePhotoUrl,
+          },
         },
-      },
-      // The cast is load-bearing and narrow. The codegen client preset strips
-      // __typename from result types, but Apollo needs it at runtime to
-      // normalise an optimistic write — without it `cache.identify` returns
-      // undefined and the update callback silently does nothing. So the object
-      // carries __typename and is asserted back to the generated shape.
-      optimisticResponse: {
-        logRoast: {
-          __typename: "LogRoastPayload",
-          roast: {
-            __typename: "Roast",
-            id: `optimistic-${Date.now()}`,
-            batch: "··",
-            roastDate,
-            status: "DRAFT",
+        // The cast is load-bearing and narrow. The codegen client preset strips
+        // __typename from result types, but Apollo needs it at runtime to
+        // normalise an optimistic write — without it `cache.identify` returns
+        // undefined and the update callback silently does nothing. So the
+        // object carries __typename and is asserted back to the generated
+        // shape.
+        optimisticResponse: {
+          logRoast: {
+            __typename: "LogRoastPayload",
+            roast: {
+              __typename: "Roast",
+              id: `optimistic-${Date.now()}`,
+              batch: "··",
+              roastDate: new Date().toISOString().slice(0, 10),
+              status: "DRAFT",
+              greenLot: {
+                __typename: "GreenLot",
+                id: matched?.id ?? `optimistic-lot-${typed}`,
+                name: matched?.name ?? typed,
+                slug: matched?.slug ?? typed.toLowerCase(),
+                origin: matched?.origin ?? null,
+                process: matched?.process ?? null,
+                processSlug: null,
+              },
+              roaster: null,
+              greenInGrams: null,
+              roastedOutGrams: null,
+              firstCrackSeconds: null,
+              dropSeconds: null,
+              dryEndSeconds: null,
+              turningPointSeconds: null,
+              turningPointTempC: null,
+              chargeTempC: null,
+              firstCrackTempC: null,
+              dropTempC: null,
+              weightLossPct: null,
+              developmentSeconds: null,
+              totalSeconds: null,
+              dtrPct: null,
+              curvePhotoUrl,
+              notes: null,
+              tastingNotes: [],
+              cupping: null,
+            },
+            // The lot's remaining weight is NOT predicted here. The server owns
+            // it, and guessing would flash a wrong number before correcting
+            // itself — see §7.
             greenLot: {
               __typename: "GreenLot",
               id: matched?.id ?? `optimistic-lot-${typed}`,
-              name: matched?.name ?? typed,
-              slug: matched?.slug ?? typed.toLowerCase(),
-              origin: null,
-              process: matched?.process ?? null,
-              processSlug: null,
+              remainingGrams: matched?.remainingGrams ?? 0,
+              stats: {
+                __typename: "GreenLotStats",
+                roastCount: 0,
+                scoredCount: 0,
+                averageScore: null,
+                bestScore: null,
+                bestBatch: null,
+                spread: null,
+                lastRoastedAt: null,
+              },
             },
-            roaster: roasterId
-              ? {
-                  __typename: "Roaster",
-                  id: roasterId,
-                  name:
-                    roasters.find((r) => r.id === roasterId)?.name ?? "",
-                }
-              : null,
-            greenInGrams: parseGrams(greenIn) ?? null,
-            roastedOutGrams: null,
-            firstCrackSeconds: null,
-            dropSeconds: null,
-            dryEndSeconds: null,
-            turningPointSeconds: null,
-            turningPointTempC: null,
-            chargeTempC: null,
-            firstCrackTempC: null,
-            dropTempC: null,
-            weightLossPct: null,
-            developmentSeconds: null,
-            totalSeconds: null,
-            dtrPct: null,
-            curvePhotoUrl: null,
-            notes: null,
-            tastingNotes: [],
-            cupping: null,
+            roaster: null,
+            removedWorkItemId: null,
+            createdWorkItem: null,
           },
-          // The lot's remaining weight is NOT predicted here. The server owns
-          // it, and guessing would flash a wrong number before correcting
-          // itself — see §7.
-          greenLot: {
-            __typename: "GreenLot",
-            id: matched?.id ?? `optimistic-lot-${typed}`,
-            remainingGrams: matched?.remainingGrams ?? 0,
-            stats: {
-              __typename: "GreenLotStats",
-              roastCount: 0,
-              scoredCount: 0,
-              averageScore: null,
-              bestScore: null,
-              bestBatch: null,
-              spread: null,
-              lastRoastedAt: null,
-            },
-          },
-          roaster: null,
-          removedWorkItemId: null,
-          createdWorkItem: null,
-        },
         } as LogRoastData,
       }),
-      () => onDismiss(),
+      () => {
+        onLogged?.();
+        onDismiss();
+      },
     );
   };
 
   return (
-    <Modal onDismiss={onDismiss} labelledBy="quick-entry-title">
-      <ModalHeader
-        eyebrow="Quick entry"
-        title="Log roast"
-        titleId="quick-entry-title"
-        onDismiss={onDismiss}
-        dismissLabel="Close"
-      />
-
-      {loading && !data ? <RoutePending /> : null}
-
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[rgba(17,17,16,0.55)] p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onDismiss();
+      }}
+    >
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+          void submit();
         }}
-        className="flex flex-col"
+        className="flex w-full max-w-[560px] flex-col gap-5.5 rule-heavy bg-paper p-8.5"
       >
-        <label className="flex flex-col gap-2 rule-b-hair px-6 py-5 sm:px-8">
-          <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-            Bean / lot
+        <div className="flex items-baseline justify-between">
+          <span id={titleId} className="text-32 font-bold tracking-heading">
+            Quick <span className="font-light">entry</span>
           </span>
+          <span className="bg-signal px-2 py-1 text-11 font-semibold tracking-label-lg uppercase">
+            Batch {data?.nextBatch ?? "··"}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <label
+            htmlFor={`${titleId}-bean`}
+            className="text-9 font-semibold tracking-caps-md uppercase text-muted"
+          >
+            Bean / lot — pick or type a new one
+          </label>
           <input
+            id={`${titleId}-bean`}
             value={bean}
             onChange={(event) => setBean(event.target.value)}
-            placeholder="Kenya Kiambu AA"
+            placeholder="Search your green lots…"
             autoFocus
-            className="w-full rule-b-ink bg-transparent py-2 text-20 font-semibold outline-none"
+            className="rule-b-ink bg-transparent py-2.5 text-20 outline-none"
           />
-          {typed && !matched ? (
-            <span className="font-mono text-11 text-brass">
-              New lot — “{typed}” will be created with this roast.
-            </span>
-          ) : null}
-          {suggestions.length > 0 && !matched ? (
-            <div className="flex flex-wrap gap-2 pt-1">
-              {suggestions.map((lot) => (
+
+          {lotOptions.length > 0 ? (
+            <div className="max-h-[168px] overflow-y-auto rule-soft">
+              {lotOptions.map((lot) => (
                 <button
                   key={lot.id}
                   type="button"
                   onClick={() => setBean(lot.name)}
-                  className="cursor-pointer rule-soft px-2.5 py-1 font-mono text-11 hover:border-ink"
+                  className={`grid w-full cursor-pointer grid-cols-[1fr_auto] items-baseline gap-3 rule-b-hair px-3 py-2.5 text-left hover:bg-surface ${
+                    typed === lot.name ? "bg-signal" : "bg-transparent"
+                  }`}
                 >
-                  {lot.name}
+                  <span className="text-14 font-semibold">{lot.name}</span>
+                  <span className="text-10 font-semibold tracking-label uppercase text-muted">
+                    {lot.origin ?? "—"} · {lot.process ?? "—"}
+                  </span>
                 </button>
               ))}
             </div>
           ) : null}
+
+          {isNewLot ? (
+            <span className="font-mono text-11 text-brass">
+              New lot — add its origin and process later in Green lots.
+            </span>
+          ) : null}
+        </div>
+
+        {/* The design draws this as a static panel. It is the one thing on the
+            form that has to actually work, so it is a label over a file input
+            that also accepts a drop — same box, same two lines, until a photo
+            is on it. */}
+        <label
+          onDragOver={(event) => {
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            attach(event.dataTransfer.files[0]);
+          }}
+          className={`flex cursor-pointer flex-col gap-1.5 rule-dashed-ink p-7.5 text-center ${
+            dragging ? "bg-signal" : "bg-transparent"
+          }`}
+        >
+          <input
+            type="file"
+            accept="image/*"
+            onChange={(event) => attach(event.target.files?.[0])}
+            className="sr-only"
+          />
+          <span className="text-13 font-semibold">
+            {photo ? photo.name : "Drop roast-curve photo"}
+          </span>
+          <span className="text-12 font-normal text-muted">
+            {photoError ??
+              (photo
+                ? "Attached. Click to replace it."
+                : "Everything else can wait until cupping.")}
+          </span>
         </label>
 
-        <div className="grid grid-cols-1 gap-5 rule-b-hair px-6 py-5 sm:grid-cols-3 sm:px-8">
-          <label className="flex flex-col gap-2">
-            <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-              Roasted on
-            </span>
-            <input
-              type="date"
-              value={roastDate}
-              onChange={(event) => setRoastDate(event.target.value)}
-              className="w-full rule-b-soft bg-transparent py-2 font-mono text-13 outline-none focus:border-ink"
-            />
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-              Roaster
-            </span>
-            <select
-              value={roasterId}
-              onChange={(event) => setRoasterId(event.target.value)}
-              className="w-full rule-b-soft bg-transparent py-2 text-13 outline-none focus:border-ink"
-            >
-              <option value="">—</option>
-              {roasters.map((roaster) => (
-                <option key={roaster.id} value={roaster.id}>
-                  {roaster.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-              Green in
-            </span>
-            <input
-              value={greenIn}
-              onChange={(event) => setGreenIn(event.target.value)}
-              placeholder="600"
-              inputMode="numeric"
-              className="w-full rule-b-soft bg-transparent py-2 font-mono text-13 outline-none focus:border-ink"
-            />
-          </label>
-        </div>
-
-        {/* Optional, and only here for the live preview: entering both weights
-            now shows the loss immediately. Neither is required to log. */}
-        <div className="grid grid-cols-2 items-end gap-5 rule-b-ink bg-surface px-6 py-5 sm:px-8">
-          <label className="flex flex-col gap-2">
-            <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-              Roasted out (optional)
-            </span>
-            <input
-              value={roastedOut}
-              onChange={(event) => setRoastedOut(event.target.value)}
-              placeholder="512"
-              inputMode="numeric"
-              className="w-full rule-b-soft bg-transparent py-2 font-mono text-13 outline-none focus:border-ink"
-            />
-          </label>
-          <span className="flex flex-col gap-1 text-right">
-            <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-              Weight loss
-            </span>
-            <span className="font-mono text-22">
-              {preview === undefined ? "—" : formatPercent(preview)}
-            </span>
-          </span>
-        </div>
-
         {error ? (
-          <p className="px-6 py-3 font-mono text-12 text-status-resting sm:px-8">
+          <p className="font-mono text-12 text-status-resting">
             {error.message}
           </p>
         ) : null}
 
-        <div className="grid grid-cols-[1fr_1.7fr] gap-3 px-6 py-5 sm:px-8">
+        <div className="flex justify-end gap-2.5">
           <button
             type="button"
             onClick={onDismiss}
-            className="cursor-pointer rule-soft bg-paper py-4 text-10 font-semibold tracking-label-lg uppercase text-slate"
+            className="cursor-pointer rule-ink bg-transparent px-5 py-3.25 text-11 font-semibold tracking-label-md uppercase"
           >
             Cancel
           </button>
           <button
             type="submit"
-            disabled={saving || !typed}
-            className="cursor-pointer bg-ink py-4 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brass disabled:opacity-40"
+            disabled={saving}
+            className="cursor-pointer bg-ink px-6 py-3.25 text-11 font-semibold tracking-label-md uppercase text-paper disabled:opacity-40"
           >
             {saving ? "Saving…" : "Save draft"}
           </button>
         </div>
       </form>
-    </Modal>
+    </div>
   );
 }
