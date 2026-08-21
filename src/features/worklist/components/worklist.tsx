@@ -79,13 +79,19 @@ export function Worklist() {
   return (
     <div>
       <PageHeader eyebrow={formatWeekdayDate(today)} title="Todo">
+        {/* The count is the mobile masthead's right-hand slot; the button is
+            the desktop one. On a phone the design puts "+ Log roast" at the
+            foot of the ROAST LOG instead, where the thumb already is. */}
+        <span className="font-mono text-11 text-muted lg:hidden">
+          {items.length} open
+        </span>
         <button
           type="button"
           onClick={() => {
             quickEntry.request();
             void navigate({ to: "/roasts" });
           }}
-          className="cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass"
+          className="hidden cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass lg:block"
         >
           Log roast
         </button>

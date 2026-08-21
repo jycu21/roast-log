@@ -12,7 +12,9 @@ import { db, queryRoast } from "../../../../test/db";
  */
 const openQuickEntry = async (user: ReturnType<typeof userEvent.setup>) => {
   renderApp("/roasts");
-  await user.click(await screen.findByRole("button", { name: /Log roast/ }));
+  // Exact: the mobile foot button reads "+ Log roast" and both trees render
+  // in jsdom, so a loose matcher finds two.
+  await user.click(await screen.findByRole("button", { name: "Log roast" }));
   return screen.findByRole("dialog");
 };
 

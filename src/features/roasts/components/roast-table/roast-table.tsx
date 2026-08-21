@@ -133,10 +133,15 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
   return (
     <div>
       <PageHeader eyebrow="Production log · 2026" title="Roast log">
+        {/* Mobile gets the count here and the action at the foot of the list,
+            where the thumb already is; desktop gets the action here. */}
+        <span className="font-mono text-11 text-muted lg:hidden">
+          {connection?.unfilteredCount ?? 0} total
+        </span>
         <button
           type="button"
           onClick={quickEntry.request}
-          className="cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass"
+          className="hidden cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass lg:block"
         >
           Log roast
         </button>
@@ -356,6 +361,14 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
           </button>
         </div>
       ) : null}
+
+      <button
+        type="button"
+        onClick={quickEntry.request}
+        className="w-full cursor-pointer bg-ink px-5 py-4.5 text-12 font-semibold tracking-label-lg uppercase text-paper lg:hidden"
+      >
+        + Log roast
+      </button>
       </div>
 
       {/* `self-start` opts the pane out of stretching so it can stick; the
