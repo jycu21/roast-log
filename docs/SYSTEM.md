@@ -1,248 +1,312 @@
 # Roast Log — system context
 
 A single-file briefing on what this system is, how it is built, and what state
-it is in. Written to be pasted into a fresh conversation as context.
+it is in. Written to stand alone: paste it into a fresh conversation that has no
+access to the repository.
 
-**As of:** 2026-08-21 · branch `design-port-24-28` · 106 tests passing, lint /
-`depcruise` / `tsc -b` / `build` all clean.
+**As of:** 2026-08-22 · branch `design-port-24-28` · 215 tests passing, lint /
+`depcruise` / `tsc -b` / `codegen:check` / `build` all clean.
 
 ---
 
 ## 1. What it is
 
-A personal coffee-roasting logbook for one user. The job it does: stand at the
-roaster with a phone, log a batch mid-roast in a few seconds, then come back
-later to fill in the numbers and cup it.
+A coffee-roasting logbook for one person and one machine (a Kaleido M10). The
+job it does: **turn a photo of a roast curve into a decision about the next
+roast.** Everything else is bookkeeping in service of that.
 
-The domain has four surfaces, which are also the four tabs:
+The loop:
+
+```
+green lot → plan the roast → roast + photo → fill in details → rest → cup
+          → one change → next roast
+```
+
+The system never predicts flavour. It compares what was planned against what
+happened and applies a named rule to suggest exactly one change.
+
+Four surfaces, which are also the four tabs:
 
 | Tab | What it holds |
 |---|---|
-| **Today** (worklist) | Server-decided list of what needs attention, grouped by action: cup now / add details / wait |
-| **Roast log** | The table of batches, with token filters, sort, and a detail pane |
-| **Green lots** | The coffees — origin, producer, process, and per-lot score stats |
+| **Todo** | What needs attention, grouped by action, plus two "the filing looks wrong" panels |
+| **Roast log** | The table of batches, with token filters, sort, and a live detail pane |
+| **Green lots** | The coffees — origin, measured properties, and per-lot score stats |
 | **Roasters** | The machines |
 
-Central object is a **Roast** (a batch): a green lot, a machine, a date, a set of
-raw measurements taken off the roast curve, an optional photo of that curve, and
-eventually an SCA cupping score. Status moves `DRAFT → RESTING → READY → CUPPED`.
-
-Roast curves are captured as **photographs** today, not as data. That is
-deliberate and interim — it is why there is no hard deadline on the backend.
+Roast curves are captured as **photographs**, not as data. That is deliberate
+and interim, and it is why there is no hard deadline on the backend.
 
 ---
 
-## 2. Stack
+## 2. Vocabulary
 
-Frontend only, at present. There is no backend; MSW mocks the API in dev and in
-tests.
+These words changed during the design's life. Earlier drafts — and an
+out-of-date context document in the design project — use different ones. **The
+design markup is authoritative; the terms below are current.**
+
+| Current | Means | Superseded |
+|---|---|---|
+| **Heat tolerance** | How much charge heat a coffee takes: High / Medium / Low | "bean hardness" Hard/Standard/Soft; "family A/B/C" |
+| **Phase targets** | The planned range for each roast phase | "corridors" |
+| **Reference roast** | A past roast used as a starting profile | "anchor" |
+| **Execution** | Roast OK or Roast stalled — did the machine do its job | "mechanical", "faulted" |
+| **Cupping verdict** | not tasted yet / worth repeating / not worth repeating | "sensory-validated" |
+| **Outcome** | The structured result of a cupping | — |
+| **Advisor** | The one-change suggestion card | — |
+
+Heat tolerance always carries its charge consequence on the option itself:
+**High · 213°C · Medium · 211°C · Low · 209°C.** Dense, fresh, washed coffees
+are usually High; wet-hulled, older or low-density are Low; unsure is Medium.
+
+---
+
+## 3. Stack
+
+Frontend only. There is no backend; MSW mocks the API in dev and in tests.
 
 - **React 19** + **TypeScript 6** + **Vite 8**
 - **TanStack Router** — file-based routes, validated search params
-- **Apollo Client 4** — note React bindings live at `@apollo/client/react`
-- **GraphQL** (pinned to v16 — MSW bundles v16 types and v17 conflicts structurally)
+- **Apollo Client 4** — React bindings live at `@apollo/client/react`
+- **GraphQL** pinned to v16 (MSW bundles v16 types; v17 conflicts structurally)
 - **graphql-codegen** client preset → `src/gql/` (generated, committed, never edited)
-- **Tailwind v4** with a closed token set in `src/index.css`
-- **react-hook-form** + **Zod 4** for forms and URL state
-- **Vitest** + Testing Library + **MSW**
-- **dependency-cruiser** enforcing layer boundaries; **oxlint**
+- **Tailwind v4**, closed token set in `src/index.css`
+- **react-hook-form** + **Zod 4**
+- **Vitest** + Testing Library + **MSW**; **dependency-cruiser**; **oxlint**
 
-Scripts: `pnpm dev` (:5173, MSW-backed, 14 seeded roasts) · `pnpm verify`
-(lint → deps:check → typecheck → test → codegen:check → build). Note the verify
-script is `verify`, not `ci` — `ci` collides with pnpm's own builtin.
+`pnpm dev` (:5173, MSW-backed, 14 seeded roasts) · `pnpm verify`
+(lint → deps:check → typecheck → test → codegen:check → build). The script is
+`verify`, not `ci` — `ci` collides with pnpm's own builtin.
 
 ---
 
-## 3. Architecture
+## 4. Architecture
 
-Feature-sliced, with boundaries mechanically enforced:
+Feature-sliced, boundaries mechanically enforced:
 
 ```
 src/
-  routes/      TanStack file routes — the four tabs + modal routes
+  routes/      TanStack file routes — four tabs + modal routes
   features/    roasts · cupping · green-lots · roasters · worklist
-               each: components/ graphql/ hooks/ lib/ schemas/
-  entities/    roast (score, status) · measurement (duration, quantity)
+  entities/    roast (status, score, cup-goal, outcome, execution)
+               green-lot (heat-tolerance) · measurement (duration, quantity, range)
   shared/      apollo/ config/ errors/ filters/ nav/ ui/ lib/
-  gql/         GENERATED by codegen — committed, never hand-edited
-  test/        MSW handlers, in-memory db, seed data, render helpers
+  gql/         GENERATED — committed, never hand-edited
+  test/        MSW handlers, in-memory db, seed, render helpers
 ```
 
-**Import rules** (CI fails on violation):
+**Import rules** (CI fails on violation): `routes/` → features, entities,
+shared · `features/` → entities, shared, **never another feature** ·
+`entities/` → shared only (plus a documented entity→entity exception for
+`measurement/`) · `shared/` → nothing above · only `features/*/graphql/` may
+touch `src/gql/`.
 
-- `routes/` → may import features, entities, shared
-- `features/` → entities, shared. **Never another feature**, no exceptions
-- `entities/` → shared only (plus entity → entity, a documented exception:
-  `measurement/` is shared vocabulary)
-- `shared/` → imports nothing above it
-- only `features/*/graphql/` may touch `src/gql/`
-
-The no-cross-feature rule has real consequences. `shared/nav/quick-entry-intent.ts`
-exists purely because the "Log roast" button appears in two features and the thing
-it opens is state, not a route.
-
-### Four load-bearing decisions
+### Load-bearing decisions
 
 **1. The API owns derivation.** Raw measurements are stored; `weightLossPct`,
-`developmentSeconds`, `dtrPct` are resolver fields. The client never recomputes
-a *saved* roast. `features/roasts/lib/roast-metrics.ts` exists only for live
-preview of unsaved form input. Fixtures are shared between API and frontend tests
-so drift shows up as a failing test. Persisting both inputs and derived values is
-explicitly rejected — correcting a charge weight would silently stale the
-derivations and the batch comparison would quietly lie.
+`developmentSeconds`, `dtrPct`, `deltaBtC` and a plan's `firstCrackProjected`
+are resolver fields. The client never recomputes a *saved* roast. The one
+exception is live preview of unsaved form input, which is why the comparison
+strip runs against the edit form's draft rather than the saved record.
 
-**2. Mutation payloads return every entity the mutation touched.** Logging a
-roast changes four surfaces at once (worklist item disappears and another
-appears, new row in the log, lot weight drops, roaster `lastUsedAt` updates).
-Those are reconciled through Apollo cache writes and optimistic responses, not by
-refetching four queries. Optimistic prediction is provisional and is *replaced*
-by the server value on success.
+**2. Mutation payloads return every entity touched.** Logging a roast changes
+four surfaces at once (worklist, log, lot weight, roaster `lastUsedAt`), all
+reconciled through Apollo cache writes and optimistic responses rather than four
+refetches. Optimistic prediction is provisional and is *replaced* by the server
+value.
 
-**3. Filter and sort state lives in validated URL search params**, nothing else
-owns it. The schema is defined on the parent `/roasts` route, not the index —
-children inherit a parent's search params, so filters stay valid and active while
-a detail modal is open over the table.
+**3. Filter and sort state lives in validated URL search params.** The schema
+sits on the parent `/roasts` route, not the index — children inherit search
+params, so filters survive a detail modal opening over the table.
 
-**4. Modals are routes** (`/roasts/$roastId`, `/roasts/$roastId/cupping`)
-rendered over the table via `<Outlet/>` in the layout route. Exception: quick
-entry is a local-state overlay, per the design.
+**4. Modals are routes** (`/roasts/$roastId/edit`, `…/cupping`) rendered over
+the table via `<Outlet/>`. Exceptions: quick entry is a local-state overlay, and
+the run sheet is local state over whatever opened it.
 
----
-
-## 4. Data model
-
-`schema.graphql` at the repo root is the contract. Authored by hand; codegen
-reads it; when a real API exists it becomes the thing you diff against.
-
-**Entities:** `Roaster`, `GreenLot` (+ embedded `GreenLotStats`), `Roast`,
-`CuppingScore` (embedded in its parent Roast — no identity of its own),
-`WorkItem`.
-
-**Roast** carries raw measurements (`greenInGrams`, `roastedOutGrams`,
-`chargeTempC`, `turningPointSeconds/TempC`, `dryEndSeconds`,
-`firstCrackSeconds/TempC`, `dropSeconds/TempC`) and derived resolver fields
-(`weightLossPct`, `developmentSeconds`, `totalSeconds`, `dtrPct`).
-
-**CuppingScore** is the SCA 100-point sheet: seven judged attributes in 0.25
-steps, plus a fixed 30 for uniformity + clean cup + sweetness.
-
-**Lists** use cursor pagination (`RoastConnection` with `edges`/`pageInfo`), and
-carry both `totalCount` (matching the filter) and `unfilteredCount` — the
-denominator in "9 / 14 roasts shown".
-
-**Filters** are AND-ed across fields, OR-ed within a field, and reference slugs
-and IDs only, never display names.
-
-**Mutations:** `logRoast`, `updateRoast`, `recordCupping`, `createGreenLot`,
-`updateGreenLot`, `createRoaster`, `updateRoaster`, `deleteRoaster`.
+**5. Mobile is responsive, not a second tree.** The design draws two frames
+because it is a canvas; the app changes layout at `lg`.
 
 ---
 
-## 5. Design system
+## 5. Data model
 
-Swiss-minimalist: Müller-Brockmann grid, 1/2/3px rules, brass accent, IBM Plex
-Mono for anything numeric. Ground is `#f2f1ee` paper, text is `#111110` ink,
-accent is `#9c7c33` brass, and `#ffe01b` signal yellow marks score panels and
-active cupping affordances.
+`schema.graphql` at the repo root is the contract. Hand-authored; codegen reads
+it; it becomes the diff target once a real API exists.
 
-The type scale and palette are **closed sets** — Tailwind's defaults are cleared
-(`--color-*: initial`, `--text-*: initial`) so a stray `text-base` or
-`text-gray-500` fails loudly instead of drifting off the grid. Type steps are
-px-named (`text-13`, `text-26`) to map 1:1 to the design source, which makes
+**GreenLot** — identity and provenance, plus measured properties:
+`densityGramsPerLitre`, `moisturePct`, `heatTolerance`, `toleranceConfidence`.
+No inventory weights (deliberately deferred).
+
+**Roast** — raw measurements (`chargeTempC`, `turningPointSeconds`,
+`dryEndSeconds`, `firstCrackSeconds/TempC`, `dropSeconds/TempC`, green in /
+roasted out) and derived resolver fields (`weightLossPct`,
+`developmentSeconds`, `totalSeconds`, `dtrPct`, `deltaBtC`). Status moves
+`DRAFT → RESTING → READY → CUPPED`. Also carries `plan`, `execution`,
+`cuppingVerdict`, `isReference` and `advisor`.
+
+**ΔBT is a plain difference** — `dropTempC − firstCrackTempC`, in °C. Not a
+per-minute rate. (The design project's context doc says otherwise; it is wrong.)
+
+**RoastPlan** — optional, captured before roasting. Two independent sources
+feed it: **heat tolerance sets charge and drying**, **cup goal sets Maillard,
+development and ΔBT**. Every range is then editable. `firstCrackProjected` is
+derived as drying + Maillard and never stored. A plan is a *snapshot*: it
+carries its own tolerance, so re-filing the lot later does not rewrite it. May
+name a `referenceRoast`.
+
+| Tolerance | Charge | Drying |   | Cup goal | Maillard | Development | ΔBT |
+|---|---|---|---|---|---|---|---|
+| High | 212–214 | 5:00–5:20 |   | Clarity | 2:45–3:05 | 1:05–1:15 | 4–5 |
+| Medium | 210–212 | 5:15–5:35 |   | Fruity black | 3:00–3:15 | 1:10–1:25 | 5–6 |
+| Low | 208–210 | 5:30–5:50 |   | Omni | 3:05–3:25 | 1:15–1:30 | 6–7 |
+|  |  |  |   | Body black | 3:15–3:30 | 1:15–1:30 | 6–7 |
+|  |  |  |   | Milk | 3:20–3:40 | 1:25–1:35 | 7–8 |
+
+**CuppingScore** — SCA 100-point: seven judged attributes in 0.25 steps plus a
+fixed 30. Carries a **primary outcome** (required on input, nullable on read —
+batches cupped before outcomes existed have none), an optional secondary, and
+`versusPrevious`.
+
+**Outcomes** (eleven, alphabetical): Ashy · Baked · Bitter finish · Flat ·
+Grassy · Harsh acidity · Muted sweetness · Roasty · Sweet & clear · Thin body ·
+Underdeveloped.
+
+**Execution and verdict are independent axes.** Execution is `CLEAN` or
+`STALLED` and is **set by hand, never derived** from the drying miss — a roast
+can leave its window for reasons that are not mechanical. They read as one line:
+"Roast OK · not tasted yet".
+
+**Mutations:** `logRoast`, `updateRoast`, `recordCupping`, `saveRoastPlan`,
+`clearRoastPlan`, `setRoastExecution`, `setAdvisorState`, plus lot and roaster
+CRUD.
+
+---
+
+## 6. The derived surfaces
+
+**Comparison strip** — a ledger row on roast details under the derived metrics,
+2px rule above. Four cells: **Drying Δ** (against the *midpoint* of the target;
+±30 s is the threshold), **First crack** (inside or outside the projected
+window), **ΔBT** (against the goal's range), **Weight loss**. Brass when good,
+flag red when out. **Weight loss is never flagged** — it is a cross-check, an
+outcome of the whole roast rather than a target anyone set. A roast with no plan
+still gets a strip, run against the lot's defaults, and the hint says
+"· lot default" rather than "· planned".
+
+**Advisor** — appears once a cupping has recorded an outcome. A lookup table
+keyed on the primary outcome, eleven rules `R-00`–`R-11`, and every card's
+footer reads "Rules-based, not a prediction". A **stalled** roast gets the
+mechanical variant instead (`R-M1`, "fix the mechanics"): if the machine failed,
+the cup cannot judge the profile. **Accepting is load-bearing** — it is what
+makes the next roast of that lot ask Better / Same / Worse.
+
+**Run sheet** — the plan turned into seventeen stages from preheat to drop, each
+with a condition to wait for, an ETA and the M10's heat / air / drum settings.
+The cue is the point: *change controls when the condition arrives, not when the
+clock does.* With a reference roast the windows collapse to that roast's
+actuals.
+
+**Attention band** — two panels under the Today board: **Cup this reference
+roast** (references not yet cupped) and **Re-check heat tolerance** (lots whose
+drying leaves its window). Both are the server's judgement; a filtered roast list
+cannot count them.
+
+---
+
+## 7. Design system
+
+Swiss / Müller-Brockmann: strict grid, 1px hairlines and 2px section rules, no
+rounded corners, no gradients, no icons beyond a circled (i).
+
+| Role | Value |
+|---|---|
+| Paper | `#F2F1EE` |
+| Ink | `#111110` |
+| Brass — accent, "good", keep | `#9C7C33` |
+| Signal — score panels, active cupping | `#FFE01B` |
+| Flag — out of range | `#E8140C` |
+| Muted `#6E6C64` · hairline `#DDDAD1` · surface `#E9E7E0` |
+
+Helvetica Neue for UI, **IBM Plex Mono for every number** — times, temps,
+weights, scores, deltas, rule ids. Labels are 9–11px uppercase at 0.18–0.22em.
+The palette and type scale are **closed sets**: Tailwind's defaults are cleared
+(`--color-*: initial`, `--text-*: initial`) so a stray `text-base` fails loudly.
+Type steps are px-named (`text-13`) to map 1:1 to the design source, which makes
 porting verifiable by grep.
 
-The design source is `docs/design/roast-log.dc.html` (1,788 lines). It is
-**read-only source material to be ported, not redesigned.** The standing
-instruction from the user, given twice:
+Tooltips are **click-to-open panels, one at a time** (`shared/ui/tip.tsx`),
+never native `title` attributes.
 
-> "port all design choices, then only fit architectural decisions in, DO NOT
-> change the original design" … "please follow EXACTLY the design"
-
-Where design and spec conflict, raise it rather than resolving it silently.
-Audit against the markup, not against screenshots — eyeballing a screenshot
-missed six deviations in a single table.
+The design source is `docs/design/roast-log.dc.html` (2,799 lines), refreshed
+from the remote canvas on 2026-08-21. It is **read-only material to be ported,
+not redesigned.** Audit against the markup, not screenshots.
 
 ---
 
-## 6. Current state
+## 8. Current state
 
-**Done:** the whole frontend scaffold, plus design-port tasks 24 (quick entry as
-an overlay), 25 (filters, sort, labels), 26 (green lots table + lot sheet) and
-28 (worklist and roasters markup audit).
+The design port is **complete**: tasks 24, 25, 26, 28 and 27 (mobile) are all
+done, plus the domain rewrite the canvas introduced.
 
-**Outstanding — one item: task 27, the mobile 390×844 frame.** Never started,
-and the largest of the five. It needs: Roast/Notes tabs on the detail page with a
-3px ink underline; a bottom tab bar hidden on entry/edit/cup/lot screens; a Today
-board grouped by action rather than status with zero-padded counts and per-item
-notes; and entry, edit, cupping and lot as full pages rather than overlays. Some
-of it already works responsively — the roast pane becomes a full-screen sheet
-below `lg`.
+**Next: the backend.**
+`docs/superpowers/specs/2026-08-05-roast-log-api-design.md` is approved and
+reviewed. Cloudflare Workers + D1, GraphQL Yoga, Drizzle for schema and
+migrations with hand-written SQL for the roast connection query, Cloudflare
+Access for auth, R2 presigned PUTs for photos. Sequencing starts by moving
+`src/` → `apps/web/` (pure churn; the tests are the safety net), then the API
+skeleton, then **auth before any real data exists**.
 
-**Then: the backend.** `docs/superpowers/specs/2026-08-05-roast-log-api-design.md`
-is approved and has been through one external review round. Cloudflare Workers +
-D1, GraphQL Yoga, Drizzle for schema and migrations with hand-written SQL for the
-roast connection query, Cloudflare Access for auth, R2 with presigned PUTs for
-photos. Sequencing starts with moving `src/` → `apps/web/` (pure churn, the tests
-are the safety net), then the API skeleton, then **auth before any real data
-exists** — deliberately, so nothing points at real records until authorization is
-enforced server-side.
+That spec predates the domain rewrite and does not know about plans, outcomes,
+the advisor or heat tolerance. Its resolver list and table design need
+revisiting against the current `schema.graphql`.
 
-Open questions in that spec: whether a custom domain exists (a prerequisite for
-the Access topology, ~$10, blocks a milestone); real roaster and lot records for
-the seed; row-value comparison on D1 unverified (safe fallback documented); FTS5
-documented but unexercised and deliberately deferred until `LIKE` search is a
-measured problem.
+Open questions from the spec: whether a custom domain exists (prerequisite for
+the Access topology); real roaster and lot records for the seed; row-value
+comparison on D1 unverified; FTS5 deferred.
 
 ---
 
-## 7. Settled decisions — do not re-open
+## 9. Conventions
 
-| Decision | Why |
-|---|---|
-| Filters are **multi-select**, though the design draws radio buttons | User overrode the design explicitly on functional grounds |
-| Quick entry is a **local-state overlay**, not a route | Follows the design |
-| `/roasters/$roasterId` **deleted** | The design has no per-machine page; design fidelity beat the scaffold spec |
-| Lot form has **no stock field**; `logRoast` does not decrement stock | Deferred until actually needed |
-| Roast log is the design's **two-pane layout**, split beginning at the table header row | Restored after being wrongly ported as a centred modal |
-| Pane is **resizable** (360–760px, default 460, persisted to localStorage) and sticky | User request, beyond the design |
-| Row links use `resetScroll={false}` | Selecting a row must not jump to the top |
-| **`avgLabel` not added** | It is dead code in the design canvas — rendering it would be inventing UI |
-| Saving quick entry with an empty box files under **"Untitled lot"** | Ported as drawn rather than quietly improved |
+- Sortable columns cycle default → ascending → descending → default.
+- Tasting notes, processes and outcomes are alphabetical.
+- Modals size to content with pinned action bars; below `sm` they are full pages.
+- A cupping cannot be saved without a primary outcome.
+- Planning is optional — **Skip is a first-class action**, equal to Save.
 
 ---
 
-## 8. Gotchas that have already cost time
+## 10. Gotchas that have cost time
 
 - **Tailwind v4 scans source text.** `lg:${COLUMNS}` produces a class the
-  compiler never sees and the style silently never applies. Write variants out
-  in full.
-- **Apollo's store field name is `roasts:{}`**, not `roasts({})`. Matching a
-  literal breaks on upgrade.
-- **The codegen client preset strips `__typename`** from result types, but Apollo
-  needs it at runtime to normalise an optimistic write. Without it
-  `cache.identify` returns undefined and the update callback silently does
-  nothing. Hence one documented cast in `quick-entry.tsx`.
-- **Mutation promises must go through `onSaved()`** (`shared/lib/on-saved.ts`).
-  Apollo rejects `mutate()` on a GraphQL error and an unhandled rejection crashes
-  the test run.
-- **`Query.nextBatch` is a field the frontend added** to `schema.graphql` for the
-  quick-entry badge. It is not yet in the API spec's resolver list.
-- **`env.ts` rejects a relative GraphQL URL** — it validates
-  `z.url({ protocol: /^https?$/ })`, but same-origin deployment wants `/graphql`,
-  a path. The app will fail to boot. Small fix, but it surfaces at the deploy step
-  where it is expensive to diagnose.
-- **`src/gql/` and `src/routeTree.gen.ts` are generated but committed**, because
-  CI typechecks before it builds and `tsc` cannot produce either.
-- **Re-run `npx msw init public/` after upgrading msw** — the service worker is
-  committed in `public/` and `pnpm-workspace.yaml` disables msw's build script.
+  compiler never sees. Write variants out in full.
+- **Ranges are stored as text, parsed once at save.** A controlled input backed
+  by parsed bounds reformats itself between keystrokes — typing "3" into a
+  Maillard box turns it into "3–3" before the second character lands.
+- **Both responsive layouts render in jsdom**, since the breakpoint is CSS.
+  Unscoped queries match twice; the alternates carry `data-layout`.
+- **Apollo's store field name is `roasts:{}`**, not `roasts({})`.
+- **The codegen preset strips `__typename`** from result types, but Apollo needs
+  it at runtime to normalise an optimistic write. Hence one documented cast.
+- **Mutation promises must go through `onSaved()`** — Apollo rejects `mutate()`
+  on a GraphQL error and an unhandled rejection crashes the test run.
+- **`env.ts` rejects a relative GraphQL URL**, but same-origin deployment wants
+  `/graphql`. The app will fail to boot; small fix, expensive to diagnose at the
+  deploy step.
+- **`src/gql/` and `src/routeTree.gen.ts` are generated but committed** — CI
+  typechecks before it builds and `tsc` cannot produce either.
+- **Re-run `npx msw init public/` after upgrading msw.**
+- **`main.tsx` awaits the MSW worker before rendering.** Headless Chrome under
+  `--virtual-time-budget` never activates it, so the page screenshots blank.
+  This is a harness limitation, not a bug in the app.
 
 ---
 
-## 9. Reading order, if you have the repo
+## 11. Reading order, with the repo
 
-1. `scaffold.md` — the authoritative frontend spec. Written as instructions to an
-   agent, not as documentation. `§N` references throughout the codebase point here.
+1. `scaffold.md` — the authoritative frontend spec. `§N` references across the
+   codebase point here.
 2. `docs/design/roast-log.dc.html` — the design. Read-only.
-3. `docs/superpowers/specs/2026-08-05-roast-log-api-design.md` — the API design.
-4. `schema.graphql` — the contract.
-5. `docs/HANDOFF.md` — session-to-session state, task list, decision log.
+3. `schema.graphql` — the contract.
+4. `docs/superpowers/specs/2026-08-05-roast-log-api-design.md` — the API design.
+5. `docs/HANDOFF.md` — session-to-session state and the decision log.
