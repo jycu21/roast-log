@@ -12,6 +12,7 @@ import {
   formatWeekdayDate,
 } from "../../../shared/lib/format";
 import { scoreColorClass, KEEP_THRESHOLD } from "../../../entities/roast/score";
+import { AttentionBand } from "./attention-band";
 
 /**
  * The Todo tab, ported from the design's three-column board plus the two
@@ -153,6 +154,27 @@ export function Worklist() {
           Everything is cupped. Go roast something.
         </p>
       ) : null}
+
+      <AttentionBand
+        cupReferenceRoasts={(data?.attention.cupReferenceRoasts ?? []).map(
+          (roast) => ({
+            id: roast.id,
+            batch: roast.batch,
+            lotName: roast.greenLot.name,
+            roastDate: roast.roastDate,
+            dtrPct: roast.dtrPct,
+            execution: roast.execution,
+            cuppingVerdict: roast.cuppingVerdict,
+          }),
+        )}
+        recheckTolerance={(data?.attention.recheckTolerance ?? []).map((row) => ({
+          lotId: row.greenLot.id,
+          lotName: row.greenLot.name,
+          heatTolerance: row.greenLot.heatTolerance,
+          missedCount: row.missedCount,
+          worstDryDeltaSeconds: row.worstDryDeltaSeconds,
+        }))}
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2">
         <section

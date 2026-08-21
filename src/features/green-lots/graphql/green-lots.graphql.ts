@@ -17,6 +17,14 @@ export const GreenLotFieldsFragment = graphql(`
     process
     processSlug
     remainingGrams
+    densityGramsPerLitre
+    moisturePct
+    heatTolerance
+    toleranceConfidence
+    densityGramsPerLitre
+    moisturePct
+    heatTolerance
+    toleranceConfidence
     stats {
       roastCount
       scoredCount

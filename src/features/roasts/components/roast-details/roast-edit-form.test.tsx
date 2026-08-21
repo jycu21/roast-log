@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderApp } from "../../../../test/render";
+import { queryRoast } from "../../../../test/db";
+
+/**
+ * The comparison strip and the advisor, against the design's seeded state.
+ *
+ * Batch 10 is the good case — a saved Fruity black plan, drying at −4 s, first
+ * crack inside its window, and a "Sweet & clear" cupping so the advisor shows
+ * R-00. Batch 09 is the stalled case: drying +42 s and marked STALLED by hand,
+ * so the advisor swaps to its mechanical variant.
+ */
+const openEdit = async (roastId: string) => {
+  renderApp(`/roasts/${roastId}/edit`);
+  return screen.findByRole("dialog");
+};
+
+describe("the comparison strip", () => {
+  it("reads batch 10 against its saved plan", async () => {
+    const dialog = await openEdit("roast-10");
+
+    expect(within(dialog).getByText("−4 s")).toBeInTheDocument();
+    expect(within(dialog).getByText("within expected")).toBeInTheDocument();
+    // Fruity black: drying 5:00–5:20 + Maillard 3:00–3:15 = 8:00–8:35.
+    expect(within(dialog).getByText("within 8:00–8:35")).toBeInTheDocument();
+  });
+
+  it("says the targets were planned, not defaulted, when a plan exists", async () => {
+    const dialog = await openEdit("roast-10");
+    expect(
+      within(dialog).getByText("High heat tolerance · fruity black · planned"),
+    ).toBeInTheDocument();
+  });
+
+  it("falls back to the lot's defaults and says so", async () => {
+    // Batch 09 has no saved plan; Guatemala Huehue is filed High.
+    const dialog = await openEdit("roast-09");
+    expect(
+      within(dialog).getByText("High heat tolerance · omni · lot default"),
+    ).toBeInTheDocument();
+  });
+
+  it("flags batch 09's drying past the ±30 s threshold", async () => {
+    const dialog = await openEdit("roast-09");
+    expect(within(dialog).getByText("+42 s")).toBeInTheDocument();
+    expect(within(dialog).getByText("past ±30 s")).toBeInTheDocument();
+  });
+
+  it("never flags weight loss, which is a cross-check", async () => {
+    const dialog = await openEdit("roast-09");
+    expect(within(dialog).getByText("cross-check")).toBeInTheDocument();
+  });
+
+  it("moves as the dry end is edited, before anything is saved", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-10");
+
+    const dryEnd = within(dialog).getByLabelText(/Dry end/);
+    await user.clear(dryEnd);
+    await user.type(dryEnd, "6:00");
+
+    // 360 s against a 5:10 midpoint is +50, well past the threshold.
+    expect(await within(dialog).findByText("+50 s")).toBeInTheDocument();
+    expect(within(dialog).getByText("past ±30 s")).toBeInTheDocument();
+  });
+});
+
+describe("the advisor", () => {
+  it("shows the rule for the primary outcome", async () => {
+    const dialog = await openEdit("roast-10");
+
+    expect(
+      within(dialog).getByText("Next roast — one change"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Rule R-00")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Repeat this roast unchanged/),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("R-00 · Rules-based, not a prediction"),
+    ).toBeInTheDocument();
+  });
+
+  it("swaps to the mechanical variant on a stalled roast", async () => {
+    const dialog = await openEdit("roast-09");
+
+    expect(
+      within(dialog).getByText("Next roast — fix the mechanics"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Mechanical")).toBeInTheDocument();
+    // Batch 09's outcome is Underdeveloped (R-03); the taste rule must not show.
+    expect(
+      within(dialog).queryByText(/Push development 20 s longer/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not appear on a roast with no cupping outcome", async () => {
+    // Batch 12 is READY and unscored.
+    const dialog = await openEdit("roast-12");
+    expect(
+      within(dialog).queryByText(/Next roast/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("records an accepted suggestion", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-10");
+
+    await user.click(within(dialog).getByRole("button", { name: "Accept" }));
+
+    await waitFor(() =>
+      expect(queryRoast("roast-10")?.advisor?.state).toBe("ACCEPTED"),
+    );
+    expect(
+      await within(dialog).findByText(/Accepted · carried into the next roast/),
+    ).toBeInTheDocument();
+  });
+
+  it("replaces the actions once settled", async () => {
+    // Batch 03's suggestion was accepted in the seed.
+    const dialog = await openEdit("roast-03");
+    expect(
+      within(dialog).queryByRole("button", { name: "Accept" }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/Accepted ·/)).toBeInTheDocument();
+  });
+});
+
+describe("roast execution", () => {
+  it("is a manual call, not derived from the drying miss", async () => {
+    const user = userEvent.setup();
+    // Batch 04 also misses drying (+34 s) but was never marked stalled.
+    const dialog = await openEdit("roast-04");
+    expect(within(dialog).getByText("+34 s")).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText("Next roast — fix the mechanics"),
+    ).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Stalled" }));
+    await waitFor(() =>
+      expect(queryRoast("roast-04")?.execution).toBe("STALLED"),
+    );
+  });
+});

@@ -7,6 +7,29 @@ import { graphql } from "../../../gql";
  */
 export const WorkListQuery = graphql(`
   query WorkList {
+    attention {
+      cupReferenceRoasts {
+        id
+        batch
+        roastDate
+        dtrPct
+        execution
+        cuppingVerdict
+        greenLot {
+          id
+          name
+        }
+      }
+      recheckTolerance {
+        missedCount
+        worstDryDeltaSeconds
+        greenLot {
+          id
+          name
+          heatTolerance
+        }
+      }
+    }
     workItems {
       id
       kind

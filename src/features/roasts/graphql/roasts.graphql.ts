@@ -61,6 +61,7 @@ export const RoastRowFragment = graphql(`
       origin
       process
       processSlug
+      heatTolerance
     }
     roaster {
       id
@@ -89,6 +90,27 @@ export const RoastDetailFragment = graphql(`
     turningPointTempC
     firstCrackTempC
     dropTempC
+    deltaBtC
+    execution
+    cuppingVerdict
+    isReference
+    plan {
+      heatTolerance
+      cupGoal
+      chargeTempC { low high display }
+      drying { low high display }
+      maillard { low high display }
+      firstCrackProjected { low high display }
+      development { low high display }
+      deltaBtC { low high display }
+    }
+    advisor {
+      ruleId
+      header
+      text
+      tag
+      state
+    }
     curvePhotoUrl
     notes
     tastingNotes
@@ -104,6 +126,9 @@ export const RoastDetailFragment = graphql(`
       baseScore
       total
       cuppedAt
+      primaryOutcome
+      secondaryOutcome
+      versusPrevious
     }
   }
 `);
@@ -222,6 +247,8 @@ export const RoastEntryOptionsQuery = graphql(`
       origin
       process
       remainingGrams
+      heatTolerance
+      toleranceConfidence
     }
   }
 `);
@@ -310,6 +337,91 @@ export const UpdateRoastMutation = graphql(`
         note
         roast {
           ...RoastRow
+        }
+      }
+    }
+  }
+`);
+
+/**
+ * Execution and advisor state are their own mutations rather than fields on
+ * updateRoast: they are single-value judgements the user makes from the detail
+ * pane without opening the form, and folding them into the form's save would
+ * mean a stray keystroke in a temperature box could ride along with them.
+ */
+export const SetRoastExecutionMutation = graphql(`
+  mutation SetRoastExecution($input: SetRoastExecutionInput!) {
+    setRoastExecution(input: $input) {
+      roast {
+        id
+        execution
+        advisor {
+          ruleId
+          header
+          text
+          tag
+          state
+        }
+      }
+    }
+  }
+`);
+
+export const SetAdvisorStateMutation = graphql(`
+  mutation SetAdvisorState($input: SetAdvisorStateInput!) {
+    setAdvisorState(input: $input) {
+      roast {
+        id
+        advisor {
+          ruleId
+          header
+          text
+          tag
+          state
+        }
+      }
+    }
+  }
+`);
+
+export const SaveRoastPlanMutation = graphql(`
+  mutation SaveRoastPlan($input: RoastPlanInput!) {
+    saveRoastPlan(input: $input) {
+      roast {
+        id
+        plan {
+          heatTolerance
+          cupGoal
+          chargeTempC { low high display }
+          drying { low high display }
+          maillard { low high display }
+          firstCrackProjected { low high display }
+          development { low high display }
+          deltaBtC { low high display }
+        }
+      }
+    }
+  }
+`);
+
+/** Reference roasts offered as a starting profile on the plan step. */
+export const ReferenceRoastsQuery = graphql(`
+  query ReferenceRoasts {
+    roasts(first: 50) {
+      edges {
+        node {
+          id
+          batch
+          isReference
+          execution
+          cuppingVerdict
+          dryEndSeconds
+          firstCrackSeconds
+          dropSeconds
+          greenLot {
+            id
+            name
+          }
         }
       }
     }

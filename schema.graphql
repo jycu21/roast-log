@@ -362,19 +362,16 @@ WorkItem.roast nullable for every consumer.
 type Attention {
   "Reference roasts not yet cupped. Action opens the cupping sheet."
   cupReferenceRoasts: [Roast!]!
-  "Lots whose drying repeatedly misses target. Action opens the lot editor."
+  "Lots whose drying misses its expected range. Action opens the lot editor."
   recheckTolerance: [ToleranceRecheck!]!
 }
 
 type ToleranceRecheck {
   greenLot: GreenLot!
-  """
-  Why it is flagged, e.g. 'Drying ran long on 3 of 3 roasts'. The server owns
-  the judgement; the client does not recount from a filtered roast list.
-  """
-  note: String!
-  "Signed median drying miss in seconds, e.g. +38."
-  medianDryDeltaSeconds: Int!
+  "How many of the lot's roasts missed their drying target by more than ±30 s."
+  missedCount: Int!
+  "The largest signed miss among them, e.g. +42."
+  worstDryDeltaSeconds: Int!
 }
 
 type WorkItem {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../test/render";
+import { queryGreenLot } from "../../../test/db";
 
 /**
  * The lot sheet's process field.
@@ -86,5 +87,74 @@ describe("the lot sheet", () => {
     await user.clear(within(dialog).getByDisplayValue("Kenya Kiambu AA"));
 
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+});
+
+/**
+ * Measured properties and the heat-tolerance filing.
+ *
+ * Kenya Kiambu AA is seeded at 842 g/L, 10.4 % and High tolerance at High
+ * confidence, so these read straight off the design's own lot table.
+ */
+describe("the lot sheet's measured properties", () => {
+  it("opens with the lot's density, moisture and tolerance", async () => {
+    const user = userEvent.setup();
+    await openLotSheet(user);
+
+    expect(screen.getByLabelText(/Density/)).toHaveValue("842");
+    expect(screen.getByLabelText(/Moisture/)).toHaveValue("10.4");
+    expect(
+      screen.getByRole("button", { name: "High · 213°C" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows the charge consequence on every tolerance option", async () => {
+    const user = userEvent.setup();
+    await openLotSheet(user);
+
+    // The temperature is the reason the choice matters, so it is never hidden.
+    for (const label of ["High · 213°C", "Medium · 211°C", "Low · 209°C"]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+  });
+
+  it("re-files the tolerance and saves it as a number, not a string", async () => {
+    const user = userEvent.setup();
+    await openLotSheet(user);
+
+    await user.click(screen.getByRole("button", { name: "Low · 209°C" }));
+    const density = screen.getByLabelText(/Density/);
+    await user.clear(density);
+    await user.type(density, "790");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      const lot = queryGreenLot("lot-kenya-kiambu-aa");
+      expect(lot?.heatTolerance).toBe("LOW");
+      expect(lot?.densityGramsPerLitre).toBe(790);
+    });
+  });
+
+  it("keeps an unmeasured lot unmeasured rather than recording a zero", async () => {
+    const user = userEvent.setup();
+    await openLotSheet(user);
+
+    await user.clear(screen.getByLabelText(/Moisture/));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(queryGreenLot("lot-kenya-kiambu-aa")?.moisturePct).toBeNull();
+    });
+  });
+
+  it("opens the heat-tolerance explanation on click, not on hover", async () => {
+    const user = userEvent.setup();
+    await openLotSheet(user);
+
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "About heat tolerance" }));
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      /Dense, fresh, washed = High/,
+    );
   });
 });

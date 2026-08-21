@@ -91,6 +91,10 @@
   --tracking-caps-lg: 0.2em;
   --tracking-caps-xl: 0.22em;
 
+  /* The one shadow in the system — a hard offset block, no blur, under the
+     click-to-open (i) panels. Not a soft drop shadow; the grid has no depth. */
+  --shadow-panel: 6px 6px 0 rgb(17 17 16 / 0.12);
+
   /* -- Rules -------------------------------------------------------------- */
   /* Pinned as tokens rather than ad-hoc border-2: the grid falls apart fast
      when rule weights drift. Consumed by the @utility block below. */

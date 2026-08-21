@@ -4,8 +4,15 @@ import {
   RoastDetailQuery,
   RoastEditOptionsQuery,
   UpdateRoastMutation,
+  SetRoastExecutionMutation,
+  SetAdvisorStateMutation,
 } from "../../graphql/roasts.graphql";
 import { dtrPct, developmentSeconds, weightLossPct } from "../../lib/roast-metrics";
+import { comparisonStrip } from "../../lib/comparison-strip";
+import { resolvePlan } from "../../lib/roast-plan";
+import { advisorCard } from "../../lib/advisor";
+import { ComparisonStripPanel } from "./comparison-strip-panel";
+import { AdvisorPanel } from "./advisor-card";
 import { Modal } from "../../../../shared/ui/modal";
 import { RouteNotFound, RoutePending } from "../../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
@@ -79,6 +86,8 @@ export function RoastEditForm({
   });
   const options = useQuery(RoastEditOptionsQuery);
   const [updateRoast, saveState] = useMutation(UpdateRoastMutation);
+  const [setExecution, executionState] = useMutation(SetRoastExecutionMutation);
+  const [setAdvisor, advisorState] = useMutation(SetAdvisorStateMutation);
 
   const roast = data?.roast;
 
@@ -130,6 +139,10 @@ export function RoastEditForm({
     roastedOutGrams: valueOf("roastedOutGrams") ?? null,
     firstCrackSeconds: valueOf("firstCrackSeconds") ?? null,
     dropSeconds: valueOf("dropSeconds") ?? null,
+    // Read by the comparison strip only; the ledger above does not use them.
+    dryEndSeconds: valueOf("dryEndSeconds") ?? null,
+    firstCrackTempC: valueOf("firstCrackTempC") ?? null,
+    dropTempC: valueOf("dropTempC") ?? null,
   };
 
   const currentStatus = status ?? (roast.status as RoastStatusValue);
@@ -147,6 +160,29 @@ export function RoastEditForm({
       onDismiss(),
     );
   };
+
+  // The strip runs against the PREVIEW, not the saved roast, so correcting a
+  // dry end moves the drying delta while you are still typing. That is the one
+  // place §6 allows client-side derivation — nothing here is persisted.
+  const plan = resolvePlan(roast.plan, roast.greenLot.heatTolerance);
+  const strip = comparisonStrip(
+    {
+      dryEndSeconds: preview.dryEndSeconds,
+      firstCrackSeconds: preview.firstCrackSeconds,
+      firstCrackTempC: preview.firstCrackTempC,
+      dropTempC: preview.dropTempC,
+      greenInGrams: preview.greenInGrams,
+      roastedOutGrams: preview.roastedOutGrams,
+      execution: roast.execution,
+    },
+    plan,
+  );
+
+  const advisor = advisorCard({
+    primaryOutcome: roast.cupping?.primaryOutcome,
+    stalled: roast.execution === "STALLED",
+    state: roast.advisor?.state ?? "PENDING",
+  });
 
   const derived: { label: string; value: string }[] = [
     {
@@ -283,6 +319,19 @@ export function RoastEditForm({
         ))}
       </dl>
 
+      <ComparisonStripPanel
+        strip={strip}
+        execution={roast.execution}
+        onExecution={(value) =>
+          onSaved(
+            setExecution({
+              variables: { input: { roastId: roast.id, execution: value } },
+            }),
+            () => undefined,
+          )
+        }
+      />
+
       <div className="flex flex-col gap-3 rule-b-ink px-6 py-5 sm:px-8">
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           Status
@@ -303,9 +352,35 @@ export function RoastEditForm({
         </div>
       </div>
 
-      {saveState.error ? (
+      {advisor ? (
+        <AdvisorPanel
+          advisor={advisor}
+          busy={advisorState.loading}
+          onAccept={() =>
+            onSaved(
+              setAdvisor({
+                variables: { input: { roastId: roast.id, state: "ACCEPTED" } },
+              }),
+              () => undefined,
+            )
+          }
+          onDismiss={() =>
+            onSaved(
+              setAdvisor({
+                variables: { input: { roastId: roast.id, state: "DISMISSED" } },
+              }),
+              () => undefined,
+            )
+          }
+        />
+      ) : null}
+
+      {saveState.error ?? executionState.error ?? advisorState.error ? (
         <p className="px-6 py-3 font-mono text-12 text-status-resting sm:px-8">
-          {saveState.error.message}
+          {
+            (saveState.error ?? executionState.error ?? advisorState.error)
+              ?.message
+          }
         </p>
       ) : null}
 

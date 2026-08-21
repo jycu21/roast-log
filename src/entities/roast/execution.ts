@@ -26,18 +26,18 @@ export const CUPPING_VERDICTS = [
 export type CuppingVerdictValue = (typeof CUPPING_VERDICTS)[number];
 
 export const EXECUTION_LABEL: Record<RoastExecutionValue, string> = {
-  CLEAN: "Clean roast",
-  STALLED: "Stalled",
+  CLEAN: "Roast OK",
+  STALLED: "Roast stalled",
 };
 
 export const VERDICT_LABEL: Record<CuppingVerdictValue, string> = {
-  NOT_YET_CUPPED: "not yet cupped",
-  APPROVED: "approved",
-  REJECTED: "rejected",
+  NOT_YET_CUPPED: "not tasted yet",
+  APPROVED: "worth repeating",
+  REJECTED: "not worth repeating",
 };
 
 /**
- * The two axes read as one line in a table row: "Clean roast · not yet cupped".
+ * The two axes read as one line in a table row: "Roast OK · not tasted yet".
  */
 export const formatReferenceStatus = (
   execution: RoastExecutionValue,

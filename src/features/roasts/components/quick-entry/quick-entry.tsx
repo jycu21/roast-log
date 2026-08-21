@@ -1,13 +1,24 @@
 import { useId, useState } from "react";
-import { useQuery } from "@apollo/client/react";
+import { useMutation, useQuery } from "@apollo/client/react";
 import {
   RoastEntryOptionsQuery,
+  ReferenceRoastsQuery,
+  SaveRoastPlanMutation,
   type LogRoastData,
 } from "../../graphql/roasts.graphql";
 import { useLogRoast } from "../../hooks/use-log-roast";
 import { photoRejection, uploadCurvePhoto } from "../../lib/curve-photo";
 import { useModalShell } from "../../../../shared/ui/use-modal-shell";
 import { onSaved } from "../../../../shared/lib/on-saved";
+import { EMPTY } from "../../../../shared/lib/format";
+import { formatClock } from "../../../../entities/measurement";
+import { formatReferenceStatus } from "../../../../entities/roast/execution";
+import { PlanStep, type ReferenceOption } from "./plan-step";
+import {
+  draftToPlan,
+  newPlanDraft,
+  type PlanDraft,
+} from "../../lib/plan-draft";
 
 /**
  * Quick entry, ported from the design's `addOpen` overlay.
@@ -73,6 +84,30 @@ export function QuickEntry({
 
   const isNewLot = typed !== "" && matched === undefined;
 
+  // The plan is a second STEP of the same overlay, not a route: the design
+  // draws one dialog that swaps its body, and the draft has to survive the
+  // move without a round trip.
+  const [plan, setPlan] = useState<PlanDraft | null>(null);
+  const [savePlan] = useMutation(SaveRoastPlanMutation);
+  const referenceQuery = useQuery(ReferenceRoastsQuery, { skip: plan === null });
+
+  const lotTolerance = matched?.heatTolerance ?? "MEDIUM";
+
+  const references: ReferenceOption[] = (
+    referenceQuery.data?.roasts.edges ?? []
+  )
+    .map((edge) => edge.node)
+    .filter((node) => node.isReference)
+    .map((node) => ({
+      id: node.id,
+      batch: node.batch,
+      lotName: node.greenLot.name,
+      actuals: [node.dryEndSeconds, node.firstCrackSeconds, node.dropSeconds]
+        .map((seconds) => (seconds == null ? EMPTY : formatClock(seconds)))
+        .join(" · "),
+      status: formatReferenceStatus(node.execution, node.cuppingVerdict),
+    }));
+
   const attach = (file: File | undefined) => {
     if (!file) return;
     const rejection = photoRejection(file);
@@ -80,7 +115,7 @@ export function QuickEntry({
     setPhoto(rejection ? null : file);
   };
 
-  const submit = async () => {
+  const submit = async (attach: PlanDraft | null = null) => {
     // Uploading before the mutation, not after: `curvePhotoUrl` is part of the
     // roast, and a save that succeeds without its photo is the one failure
     // this screen cannot afford.
@@ -125,6 +160,7 @@ export function QuickEntry({
                 origin: matched?.origin ?? null,
                 process: matched?.process ?? null,
                 processSlug: null,
+                heatTolerance: matched?.heatTolerance ?? "MEDIUM",
               },
               roaster: null,
               greenInGrams: null,
@@ -141,6 +177,15 @@ export function QuickEntry({
               developmentSeconds: null,
               totalSeconds: null,
               dtrPct: null,
+              deltaBtC: null,
+              // A roast logged mid-roast has no plan, has not stalled, has not
+              // been cupped and is nobody's reference yet. All four are the
+              // server's to change later; none is a guess.
+              plan: null,
+              execution: "CLEAN",
+              cuppingVerdict: "NOT_YET_CUPPED",
+              isReference: false,
+              advisor: null,
               curvePhotoUrl,
               notes: null,
               tastingNotes: [],
@@ -170,7 +215,26 @@ export function QuickEntry({
           },
         } as LogRoastData,
       }),
-      () => {
+      (result) => {
+        const saved = result?.data?.logRoast.roast;
+        // The plan can only be written once the roast has an id, so this is a
+        // second round trip rather than part of logRoast. Failing here must not
+        // lose the roast — it is already saved — so the plan write is awaited
+        // separately and the overlay closes either way.
+        if (attach && saved) {
+          onSaved(
+            savePlan({
+              variables: {
+                input: {
+                  roastId: saved.id,
+                  ...draftToPlan(attach),
+                  referenceRoastId: attach.referenceRoastId,
+                },
+              },
+            }),
+            () => undefined,
+          );
+        }
         onLogged?.();
         onDismiss();
       },
@@ -196,13 +260,37 @@ export function QuickEntry({
       >
         <div className="flex items-baseline justify-between">
           <span id={titleId} className="text-32 font-bold tracking-heading">
-            Quick <span className="font-light">entry</span>
+            {plan ? (
+              <>
+                Plan the <span className="font-light">roast</span>
+              </>
+            ) : (
+              <>
+                Quick <span className="font-light">entry</span>
+              </>
+            )}
           </span>
           <span className="bg-signal px-2 py-1 text-11 font-semibold tracking-label-lg uppercase">
             Batch {data?.nextBatch ?? "··"}
           </span>
         </div>
 
+        {plan ? (
+          <PlanStep
+            draft={plan}
+            onChange={setPlan}
+            lotName={matched?.name ?? (typed || "Untitled lot")}
+            lotTolerance={lotTolerance}
+            lotConfidence={matched?.toleranceConfidence ?? "LOW"}
+            references={references}
+            nextBatch={data?.nextBatch ?? "··"}
+            onBack={() => setPlan(null)}
+            onSkip={() => void submit(null)}
+            onSave={() => void submit(plan)}
+            saving={saving}
+          />
+        ) : (
+          <>
         <div className="flex flex-col gap-2.5">
           <label
             htmlFor={`${titleId}-bean`}
@@ -287,8 +375,11 @@ export function QuickEntry({
             {error.message}
           </p>
         ) : null}
+          </>
+        )}
 
-        <div className="flex justify-end gap-2.5">
+        {plan ? null : (
+        <div className="flex flex-wrap justify-end gap-2.5">
           <button
             type="button"
             onClick={onDismiss}
@@ -299,11 +390,22 @@ export function QuickEntry({
           <button
             type="submit"
             disabled={saving}
-            className="cursor-pointer bg-ink px-6 py-3.25 text-11 font-semibold tracking-label-md uppercase text-paper disabled:opacity-40"
+            className="cursor-pointer rule-ink bg-transparent px-5 py-3.25 text-11 font-semibold tracking-label-md uppercase disabled:opacity-40"
           >
             {saving ? "Saving…" : "Save draft"}
           </button>
+          {/* The third action. Planning is optional, so this sits BESIDE Save
+              draft rather than replacing it. */}
+          <button
+            type="button"
+            onClick={() => setPlan(newPlanDraft(lotTolerance))}
+            disabled={saving}
+            className="cursor-pointer bg-ink px-6 py-3.25 text-11 font-semibold tracking-label-md uppercase text-paper disabled:opacity-40"
+          >
+            Plan the roast →
+          </button>
         </div>
+        )}
       </form>
     </div>
   );

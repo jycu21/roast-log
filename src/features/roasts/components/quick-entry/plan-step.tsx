@@ -1,0 +1,339 @@
+import {
+  addClockRanges,
+  formatRange,
+  parseRange,
+  toRange,
+} from "../../../../entities/measurement";
+import {
+  CONFIDENCE_LABEL,
+  HEAT_TOLERANCES,
+  HEAT_TOLERANCE_META,
+  HEAT_TOLERANCE_TIP,
+  type ConfidenceValue,
+  type HeatToleranceValue,
+} from "../../../../entities/green-lot/heat-tolerance";
+import { CUP_GOALS, CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
+import { EMPTY } from "../../../../shared/lib/format";
+import { Tip } from "../../../../shared/ui/tip";
+import type { PlanDraft } from "../../lib/plan-draft";
+
+/**
+ * The plan step — quick entry's optional second screen.
+ *
+ * OPTIONAL IS THE POINT. "Skip the plan" sits beside "Save plan" as an equal
+ * button, not as a link or an X, because the whole reason quick entry exists is
+ * to log a roast in seconds while it is still in the drum. A plan that has to
+ * be filled in to get out of the form would defeat the screen it is attached
+ * to.
+ *
+ * Two independent halves feed the targets:
+ *   the tolerance chips reset charge and drying
+ *   the cup goal chips reset Maillard, development and ΔBT
+ * Both then stay editable. Changing either intentionally DISCARDS hand edits to
+ * the fields it owns — picking "Milk" after typing a Maillard range means you
+ * want Milk's Maillard, and silently keeping the old number would leave a plan
+ * that matches neither.
+ *
+ * First crack and ΔBT are read-only: FC is drying + Maillard, and ΔBT belongs
+ * to the goal. Neither is stored.
+ */
+
+export interface ReferenceOption {
+  id: string;
+  batch: string;
+  lotName: string;
+  /** "5:06 · 8:31 · 9:43" — what the roast actually did. */
+  actuals: string;
+  status: string;
+}
+
+export function PlanStep({
+  draft,
+  onChange,
+  lotName,
+  lotTolerance,
+  lotConfidence,
+  references,
+  nextBatch,
+  onBack,
+  onSkip,
+  onSave,
+  saving,
+}: {
+  draft: PlanDraft;
+  onChange: (next: PlanDraft) => void;
+  lotName: string;
+  lotTolerance: HeatToleranceValue;
+  lotConfidence: ConfidenceValue;
+  references: readonly ReferenceOption[];
+  nextBatch: string;
+  onBack: () => void;
+  onSkip: () => void;
+  onSave: () => void;
+  saving: boolean;
+}) {
+  // Derived from whatever is currently typed, so the window tracks the boxes.
+  const drying = parseRange(draft.drying);
+  const maillard = parseRange(draft.maillard);
+  const firstCrack =
+    drying && maillard ? addClockRanges(drying, maillard) : undefined;
+
+  return (
+    <div className="flex flex-col">
+      <div className="flex flex-wrap items-baseline justify-between gap-3 rule-b px-6 py-4 sm:px-8">
+        <span className="text-12 text-muted">
+          {lotName} · {HEAT_TOLERANCE_META[lotTolerance].label} from the lot ·
+          confidence {CONFIDENCE_LABEL[lotConfidence].toLowerCase()}
+        </span>
+        <span className="bg-signal px-2.5 py-1.25 text-11 font-semibold tracking-label-lg uppercase">
+          Batch {nextBatch}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-3 rule-b-ink px-6 py-5 sm:px-8">
+        <span className="flex items-center gap-2 text-9 font-semibold tracking-caps-md uppercase text-muted">
+          First charge — pick the nearest, drying time will correct it
+          <Tip text={HEAT_TOLERANCE_TIP} label="About heat tolerance" />
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {HEAT_TOLERANCES.map((value) => {
+            const on = draft.heatTolerance === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={on}
+                onClick={() =>
+                  onChange({
+                    ...draft,
+                    heatTolerance: value,
+                    chargeTempC: formatRange(
+                      toRange(HEAT_TOLERANCE_META[value].chargeRange),
+                    ),
+                    drying: formatRange(
+                      toRange(HEAT_TOLERANCE_META[value].dryingRange),
+                    ),
+                  })
+                }
+                className={`cursor-pointer border-2 px-4.5 py-2.75 text-11 font-semibold tracking-label-md uppercase whitespace-nowrap ${
+                  on
+                    ? "border-brass bg-white text-brass"
+                    : "border-hair bg-transparent text-dim"
+                }`}
+              >
+                {HEAT_TOLERANCE_META[value].planChip}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col">
+        <div className="grid grid-cols-[1fr_auto] items-baseline gap-4 px-6 pt-5 pb-2.5 sm:px-8">
+          <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+            Expected milestones
+          </span>
+          {/* Brass, and always present. The plan is a guess until the log has
+              enough roasts to argue with it, and the design says so out loud. */}
+          <span className="font-mono text-11 text-brass">
+            low confidence until more roasts are logged
+          </span>
+        </div>
+
+        <div className="grid grid-cols-[1fr_220px] gap-4 rule-b-ink px-6 pb-2 sm:px-8">
+          <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+            Phase
+          </span>
+          <span className="text-right text-9 font-semibold tracking-caps-md uppercase text-muted">
+            Expected
+          </span>
+        </div>
+
+        <PhaseRow
+          label="Charge"
+          unit="°C"
+          value={draft.chargeTempC}
+          onChange={(next) => onChange({ ...draft, chargeTempC: next })}
+        />
+        <PhaseRow
+          label="Drying"
+          unit="min"
+          value={draft.drying}
+          onChange={(next) => onChange({ ...draft, drying: next })}
+        />
+        <PhaseRow
+          label="Maillard"
+          unit="min"
+          value={draft.maillard}
+          onChange={(next) => onChange({ ...draft, maillard: next })}
+        />
+        <PhaseRow
+          label="First crack (projected)"
+          unit="min"
+          value={firstCrack ? formatRange(firstCrack) : EMPTY}
+        />
+        <PhaseRow
+          label="Development"
+          unit="min"
+          value={draft.development}
+          onChange={(next) => onChange({ ...draft, development: next })}
+        />
+        <PhaseRow label="ΔBT" unit="°C" value={`+${draft.deltaBtC}`} />
+      </div>
+
+      <div className="flex flex-col gap-3 rule-b-ink px-6 py-5 sm:px-8">
+        <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+          Cup goal
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {CUP_GOALS.map((goal) => {
+            const on = draft.cupGoal === goal;
+            return (
+              <button
+                key={goal}
+                type="button"
+                aria-pressed={on}
+                onClick={() =>
+                  onChange({
+                    ...draft,
+                    cupGoal: goal,
+                    maillard: formatRange(
+                      toRange(CUP_GOAL_META[goal].maillardRange),
+                    ),
+                    development: formatRange(
+                      toRange(CUP_GOAL_META[goal].developmentRange),
+                    ),
+                    deltaBtC: formatRange(
+                      toRange(CUP_GOAL_META[goal].deltaBtRange),
+                    ),
+                  })
+                }
+                className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap ${
+                  on ? "bg-ink text-paper" : "bg-transparent"
+                }`}
+              >
+                {CUP_GOAL_META[goal].label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {references.length > 0 ? (
+        <div className="flex flex-col">
+          <div className="px-6 pt-5 pb-3 sm:px-8">
+            <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+              Or copy a past roast
+            </span>
+          </div>
+          {references.map((reference) => {
+            const on = draft.referenceRoastId === reference.id;
+            return (
+              <button
+                key={reference.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() =>
+                  onChange({
+                    ...draft,
+                    referenceRoastId: on ? null : reference.id,
+                  })
+                }
+                className={`grid cursor-pointer grid-cols-[14px_40px_1fr_auto] items-center gap-3.5 rule-t px-6 py-3 text-left hover:bg-surface sm:px-8 ${
+                  on ? "bg-surface" : ""
+                }`}
+              >
+                <span
+                  className={`block h-3 w-3 rule-ink ${on ? "bg-ink" : ""}`}
+                />
+                <span className="font-mono text-12 text-muted">
+                  {reference.batch}
+                </span>
+                <span className="flex flex-col gap-1">
+                  <span className="text-14 font-semibold">
+                    {reference.lotName}
+                  </span>
+                  <span className="font-mono text-11 text-muted">
+                    {reference.actuals}
+                  </span>
+                </span>
+                <span className="border border-brass px-2.5 py-1.25 text-9 font-semibold tracking-label-md uppercase whitespace-nowrap text-brass">
+                  Reference
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2.5 rule-t-heavy px-6 py-4.5 sm:px-8">
+        <button
+          type="button"
+          onClick={onBack}
+          className="cursor-pointer rule-soft bg-transparent px-5 py-3.5 text-11 font-semibold tracking-label-md uppercase text-muted"
+        >
+          ← Bean
+        </button>
+        <span className="flex-1" />
+        <button
+          type="button"
+          onClick={onSkip}
+          disabled={saving}
+          className="cursor-pointer rule-ink bg-transparent px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase disabled:opacity-50"
+        >
+          Skip the plan
+        </button>
+        <button
+          type="button"
+          onClick={onSave}
+          disabled={saving}
+          className="cursor-pointer bg-ink px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase text-paper disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save plan · open details →"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * One row of the phase table. A row without `onChange` is derived and renders
+ * as muted text rather than a disabled input — a greyed-out box invites a click
+ * that will never do anything.
+ */
+function PhaseRow({
+  label,
+  unit,
+  value,
+  onChange,
+}: {
+  label: string;
+  unit: string;
+  value: string;
+  onChange?: (next: string) => void;
+}) {
+  const body = onChange ? (
+    <input
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      aria-label={label}
+      className="w-full rule-b-ink bg-transparent py-1.5 text-right font-mono text-17 outline-none"
+    />
+  ) : (
+    <span className="py-1.5 text-right font-mono text-17 text-muted">
+      {value}
+    </span>
+  );
+
+  return (
+    <div className="grid grid-cols-[1fr_220px] items-center gap-4 rule-b px-6 py-2.25 sm:px-8">
+      <span className="text-15 font-semibold tracking-slight">
+        {label}{" "}
+        <span className="text-9 font-semibold tracking-label-lg uppercase text-faint">
+          {unit}
+        </span>
+      </span>
+      {body}
+    </div>
+  );
+}

@@ -524,29 +524,35 @@ export function queryAttention() {
 
   const recheckTolerance = [];
   for (const lot of data.greenLots) {
-    const deltas = data.roasts
+    // Every miss counts, not just a repeated one: the design flags a lot the
+    // first time its drying leaves the window, because one bad batch is
+    // exactly when re-checking the filing is cheapest.
+    const misses = data.roasts
       .filter((r) => r.greenLotId === lot.id)
       .map((r) =>
         dryDeltaSeconds(r.dryEndSeconds, resolvePlan(r.plan, lot.heatTolerance)),
       )
-      .filter((d): d is number => d !== null);
+      .filter(
+        (d): d is number => d !== null && Math.abs(d) > DRY_TOLERANCE_SECONDS,
+      );
 
-    const missed = deltas.filter(
-      (d) => Math.abs(d) > DRY_TOLERANCE_SECONDS,
-    ).length;
-    // "Repeatedly" — one bad roast is a bad roast, two is a filing error.
-    if (missed < 2) continue;
+    if (misses.length === 0) continue;
 
-    const sorted = [...deltas].sort((a, b) => a - b);
-    const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+    const worst = misses.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a));
 
     recheckTolerance.push({
       __typename: "ToleranceRecheck" as const,
       greenLot: shapeGreenLot(lot),
-      note: `Drying ran ${median > 0 ? "long" : "short"} on ${missed} of ${deltas.length} roasts`,
-      medianDryDeltaSeconds: median,
+      missedCount: misses.length,
+      worstDryDeltaSeconds: worst,
     });
   }
+  // Alphabetical by lot name, as the design sorts it.
+  recheckTolerance.sort((a, b) =>
+    a.greenLot.name.localeCompare(b.greenLot.name, undefined, {
+      sensitivity: "base",
+    }),
+  );
 
   return {
     __typename: "Attention" as const,
@@ -967,6 +973,19 @@ export function updateGreenLot(id: string, input: GreenLotInputArgs) {
   record.process = input.process ?? null;
   record.processSlug = input.process ? slugify(input.process) : null;
   if (input.remainingGrams != null) record.remainingGrams = input.remainingGrams;
+
+  // Density and moisture are nullable measurements: an explicit null clears
+  // the reading, which is why these assign rather than guarding on != null.
+  record.densityGramsPerLitre = input.densityGramsPerLitre ?? null;
+  record.moisturePct = input.moisturePct ?? null;
+
+  // Tolerance and confidence are non-null on the record, so absent means
+  // "leave what the server holds" — a partial update cannot silently re-file
+  // a lot's tolerance.
+  if (input.heatTolerance != null) record.heatTolerance = input.heatTolerance;
+  if (input.toleranceConfidence != null) {
+    record.toleranceConfidence = input.toleranceConfidence;
+  }
 
   // Renaming a lot changes what every roast under it displays. Return them so
   // the cache can patch in place instead of refetching the log.
