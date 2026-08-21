@@ -144,3 +144,69 @@ describe("roast execution", () => {
     );
   });
 });
+
+describe("the run sheet", () => {
+  it("opens from roast details", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-10");
+
+    await user.click(within(dialog).getByRole("button", { name: "Run sheet" }));
+
+    const sheet = await screen.findByRole("dialog", { name: "Kenya Kiambu AA" });
+    expect(within(sheet).getByText("Preheat")).toBeInTheDocument();
+    expect(within(sheet).getByText("Drop")).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(
+        "Change controls when the condition arrives, not when the clock does.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names the batch and reads off the saved plan", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-10");
+    await user.click(within(dialog).getByRole("button", { name: "Run sheet" }));
+
+    const sheet = await screen.findByRole("dialog", { name: "Kenya Kiambu AA" });
+    // Batch 10's plan is High tolerance, Fruity black.
+    expect(
+      within(sheet).getByText("Batch 10 · High heat tolerance · fruity black"),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(/Derived from the plan/),
+    ).toBeInTheDocument();
+  });
+
+  it("says so when the roast has no plan", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-09");
+    await user.click(within(dialog).getByRole("button", { name: "Run sheet" }));
+
+    const sheet = await screen.findByRole("dialog", {
+      name: "Guatemala Huehue",
+    });
+    expect(within(sheet).getByText(/no plan saved/)).toBeInTheDocument();
+  });
+
+  it("carries the while-roasting rules", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-10");
+    await user.click(within(dialog).getByRole("button", { name: "Run sheet" }));
+
+    const rules = await screen.findByRole("region", { name: "While roasting" });
+    expect(within(rules).getAllByRole("listitem")).toHaveLength(6);
+  });
+
+  it("closes back to the form", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-10");
+    await user.click(within(dialog).getByRole("button", { name: "Run sheet" }));
+
+    const sheet = await screen.findByRole("dialog", { name: "Kenya Kiambu AA" });
+    await user.click(within(sheet).getByRole("button", { name: "Close" }));
+
+    expect(
+      screen.queryByRole("dialog", { name: "Kenya Kiambu AA" }),
+    ).not.toBeInTheDocument();
+  });
+});

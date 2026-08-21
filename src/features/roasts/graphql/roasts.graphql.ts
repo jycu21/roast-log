@@ -103,6 +103,21 @@ export const RoastDetailFragment = graphql(`
       firstCrackProjected { low high display }
       development { low high display }
       deltaBtC { low high display }
+      referenceRoast {
+        id
+        batch
+        turningPointSeconds
+        dryEndSeconds
+        firstCrackSeconds
+        dropSeconds
+        chargeTempC
+        firstCrackTempC
+        dropTempC
+        greenLot {
+          id
+          name
+        }
+      }
     }
     advisor {
       ruleId
@@ -398,6 +413,14 @@ export const SaveRoastPlanMutation = graphql(`
           firstCrackProjected { low high display }
           development { low high display }
           deltaBtC { low high display }
+          referenceRoast {
+            id
+            batch
+            greenLot {
+              id
+              name
+            }
+          }
         }
       }
     }

@@ -58,6 +58,7 @@ export function PlanStep({
   onBack,
   onSkip,
   onSave,
+  onRunSheet,
   saving,
 }: {
   draft: PlanDraft;
@@ -70,6 +71,7 @@ export function PlanStep({
   onBack: () => void;
   onSkip: () => void;
   onSave: () => void;
+  onRunSheet: () => void;
   saving: boolean;
 }) {
   // Derived from whatever is currently typed, so the window tracks the boxes.
@@ -282,6 +284,13 @@ export function PlanStep({
           className="cursor-pointer rule-ink bg-transparent px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase disabled:opacity-50"
         >
           Skip the plan
+        </button>
+        <button
+          type="button"
+          onClick={onRunSheet}
+          className="cursor-pointer rule-ink bg-transparent px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase"
+        >
+          Run sheet
         </button>
         <button
           type="button"

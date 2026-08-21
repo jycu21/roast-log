@@ -164,9 +164,10 @@ const LOT_META: Record<
  * to its lot's tolerance defaults, which is what exercises the strip's
  * "· lot default" hint.
  */
-const SEED_PLANS: Record<string, SavedPlanFields> = {
+const SEED_PLANS: Record<string, StoredPlan> = {
   "10": {
     ...planDefaults("HIGH", "FRUITY_BLACK"),
+    referenceRoastId: null,
   },
 };
 
@@ -237,6 +238,16 @@ export interface CuppingRecord extends CupValues {
   versusPrevious: "BETTER" | "SAME" | "WORSE" | null;
 }
 
+/**
+ * A plan as stored: the targets plus which past roast it was copied from.
+ *
+ * The reference is held as an id rather than as targets, so re-reading a plan
+ * shows the roast it came from even after that roast is corrected.
+ */
+export interface StoredPlan extends SavedPlanFields {
+  referenceRoastId: string | null;
+}
+
 export interface RoastRecord {
   id: string;
   batch: string;
@@ -258,7 +269,7 @@ export interface RoastRecord {
   notes: string | null;
   tastingNotes: string[];
   cupping: CuppingRecord | null;
-  plan: SavedPlanFields | null;
+  plan: StoredPlan | null;
   execution: RoastExecutionValue;
   cuppingVerdict: CuppingVerdictValue;
   isReference: boolean;

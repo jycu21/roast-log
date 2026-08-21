@@ -25,10 +25,12 @@ export function ComparisonStripPanel({
   strip,
   execution,
   onExecution,
+  onRunSheet,
 }: {
   strip: ComparisonStrip;
   execution: RoastExecutionValue;
   onExecution: (value: RoastExecutionValue) => void;
+  onRunSheet: () => void;
 }) {
   return (
     <div className="flex flex-col rule-t-heavy">
@@ -51,6 +53,13 @@ export function ComparisonStripPanel({
             </button>
           ))}
           <Tip text={EXECUTION_TIP} label="About roast execution" />
+          <button
+            type="button"
+            onClick={onRunSheet}
+            className="cursor-pointer border border-brass bg-transparent px-2.5 py-1 text-9 font-semibold tracking-label-md uppercase text-brass"
+          >
+            Run sheet
+          </button>
         </span>
         <span className="font-mono text-11 text-muted">{strip.hint}</span>
       </div>

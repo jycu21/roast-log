@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../../test/render";
-import { db } from "../../../../test/db";
+import { db, queryRoast } from "../../../../test/db";
 
 /**
  * The plan step — quick entry's optional second screen.
@@ -155,5 +155,74 @@ describe("the plan step", () => {
     expect(
       within(dialog).getByLabelText(/Bean \/ lot/),
     ).toHaveValue("Kenya Kiambu AA");
+  });
+});
+
+describe("the reference roast", () => {
+  it("offers the lot's reference roasts", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    // 01, 04, 08 and 10 are the seeded references.
+    const references = within(dialog).getAllByRole("button", {
+      name: /Reference/,
+    });
+    expect(references.length).toBeGreaterThan(0);
+  });
+
+  it("saves which roast the plan was copied from", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    const reference = within(dialog).getAllByRole("button", {
+      name: /Reference/,
+    })[0]!;
+    await user.click(reference);
+    expect(reference).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(within(dialog).getByRole("button", { name: /Save plan/ }));
+
+    await waitFor(() => {
+      const logged = db.roasts.find((r) => r.batch === "15");
+      expect(logged?.plan?.referenceRoastId).not.toBeNull();
+    });
+  });
+
+  it("resolves the reference back out, not as a bare id", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    await user.click(
+      within(dialog).getAllByRole("button", { name: /Reference/ })[0]!,
+    );
+    await user.click(within(dialog).getByRole("button", { name: /Save plan/ }));
+
+    await waitFor(() => {
+      const logged = db.roasts.find((r) => r.batch === "15");
+      expect(logged?.plan?.referenceRoastId).not.toBeNull();
+    });
+
+    const logged = db.roasts.find((r) => r.batch === "15")!;
+    const shaped = queryRoast(logged.id);
+    expect(shaped?.plan?.referenceRoast?.batch).toBeTruthy();
+    // The chain is cut at one level so a reference cannot walk forever.
+    expect(shaped?.plan?.referenceRoast?.plan).toBeNull();
+  });
+
+  it("does not let a plan reference its own roast", async () => {
+    const { saveRoastPlan } = await import("../../../../test/db");
+    const target = db.roasts[0]!;
+    const payload = saveRoastPlan({
+      roastId: target.id,
+      heatTolerance: "HIGH",
+      cupGoal: "OMNI",
+      chargeTempC: { low: "212", high: "214" },
+      drying: { low: "5:00", high: "5:20" },
+      maillard: { low: "3:05", high: "3:25" },
+      development: { low: "1:15", high: "1:30" },
+      deltaBtC: { low: "6", high: "7" },
+      referenceRoastId: target.id,
+    });
+    expect(payload.roast.plan?.referenceRoast).toBeNull();
   });
 });

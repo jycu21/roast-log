@@ -14,6 +14,9 @@ import { EMPTY } from "../../../../shared/lib/format";
 import { formatClock } from "../../../../entities/measurement";
 import { formatReferenceStatus } from "../../../../entities/roast/execution";
 import { PlanStep, type ReferenceOption } from "./plan-step";
+import { RunSheetView } from "../run-sheet/run-sheet";
+import { buildRunSheet } from "../../lib/run-sheet";
+import { resolvePlan } from "../../lib/roast-plan";
 import {
   draftToPlan,
   newPlanDraft,
@@ -88,6 +91,7 @@ export function QuickEntry({
   // draws one dialog that swaps its body, and the draft has to survive the
   // move without a round trip.
   const [plan, setPlan] = useState<PlanDraft | null>(null);
+  const [runSheetOpen, setRunSheetOpen] = useState(false);
   const [savePlan] = useMutation(SaveRoastPlanMutation);
   const referenceQuery = useQuery(ReferenceRoastsQuery, { skip: plan === null });
 
@@ -241,6 +245,33 @@ export function QuickEntry({
     );
   };
 
+  // Built from the DRAFT, so the sheet reflects what is on screen rather than
+  // anything saved — the whole point is to read it before the roast exists.
+  const runSheet =
+    plan && runSheetOpen
+      ? buildRunSheet({
+          plan: resolvePlan(draftToPlan(plan), lotTolerance),
+          lotName: matched?.name ?? (typed || "Untitled lot"),
+          reference: (() => {
+            const picked = referenceQuery.data?.roasts.edges.find(
+              (edge) => edge.node.id === plan.referenceRoastId,
+            )?.node;
+            if (!picked) return null;
+            return {
+              batch: picked.batch,
+              lotName: picked.greenLot.name,
+              turningPointSeconds: null,
+              dryEndSeconds: picked.dryEndSeconds,
+              firstCrackSeconds: picked.firstCrackSeconds,
+              dropSeconds: picked.dropSeconds,
+              chargeTempC: null,
+              firstCrackTempC: null,
+              dropTempC: null,
+            };
+          })(),
+        })
+      : null;
+
   return (
     <div
       // Full page below `sm`, centred card above it — the same rule the Modal
@@ -291,6 +322,7 @@ export function QuickEntry({
             onBack={() => setPlan(null)}
             onSkip={() => void submit(null)}
             onSave={() => void submit(plan)}
+            onRunSheet={() => setRunSheetOpen(true)}
             saving={saving}
           />
         ) : (
@@ -411,6 +443,12 @@ export function QuickEntry({
         </div>
         )}
       </form>
+      {runSheet ? (
+        <RunSheetView
+          sheet={runSheet}
+          onDismiss={() => setRunSheetOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

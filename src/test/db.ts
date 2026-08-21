@@ -119,6 +119,10 @@ function shapePlan(record: RoastRecord) {
   if (!record.plan) return null;
   const lot = lotById(record.greenLotId);
   const resolved = resolvePlan(record.plan, lot?.heatTolerance ?? "MEDIUM");
+  const referenceId = record.plan.referenceRoastId;
+  const reference = referenceId
+    ? data.roasts.find((r) => r.id === referenceId)
+    : undefined;
   return {
     __typename: "RoastPlan" as const,
     heatTolerance: resolved.heatTolerance,
@@ -129,7 +133,7 @@ function shapePlan(record: RoastRecord) {
     firstCrackProjected: shapeRange(resolved.firstCrackProjected),
     development: shapeRange(resolved.development),
     deltaBtC: shapeRange(resolved.deltaBtC),
-    referenceRoast: null,
+    referenceRoast: reference ? shapeReferenceRoast(reference) : null,
   };
 }
 
@@ -241,7 +245,16 @@ export function shapeGreenLot(record: GreenLotRecord) {
   };
 }
 
-export function shapeRoast(record: RoastRecord) {
+/**
+ * Everything about a roast that does not point at another roast.
+ *
+ * Split out so `shapePlan` can resolve a reference without the two functions
+ * calling each other: shapeRoast → shapePlan → shapeReferenceRoast → core is a
+ * chain, not a cycle. TypeScript cannot infer a return type through mutual
+ * recursion, and the alternative — annotating both by hand — means two large
+ * shapes to keep in step.
+ */
+function shapeRoastCore(record: RoastRecord) {
   const lot = lotById(record.greenLotId);
   const roaster = roasterById(record.roasterId);
   if (!lot) throw new Error(`Roast ${record.id} references a missing lot`);
@@ -289,10 +302,26 @@ export function shapeRoast(record: RoastRecord) {
           versusPrevious: cupping.versusPrevious,
         }
       : null,
-    plan: shapePlan(record),
     execution: record.execution,
     cuppingVerdict: record.cuppingVerdict,
     isReference: record.isReference,
+  };
+}
+
+/**
+ * A reference roast as seen from inside a plan: the roast, with its own plan
+ * and advisor cut off. One level is what "copied from batch 10" needs, and a
+ * real resolver would impose the same depth limit rather than let a query walk
+ * the reference chain forever.
+ */
+function shapeReferenceRoast(record: RoastRecord) {
+  return { ...shapeRoastCore(record), plan: null, advisor: null };
+}
+
+export function shapeRoast(record: RoastRecord) {
+  return {
+    ...shapeRoastCore(record),
+    plan: shapePlan(record),
     advisor: shapeAdvisor(record),
   };
 }
@@ -578,6 +607,7 @@ export function saveRoastPlan(input: {
   maillard: TargetRange;
   development: TargetRange;
   deltaBtC: TargetRange;
+  referenceRoastId?: string | null;
 }) {
   const record = roastById(input.roastId);
   // Stored as a snapshot: re-filing the lot later must not rewrite this.
@@ -589,6 +619,12 @@ export function saveRoastPlan(input: {
     maillard: input.maillard,
     development: input.development,
     deltaBtC: input.deltaBtC,
+    // A plan may not reference itself; the picker cannot offer it, but a
+    // hand-written mutation could.
+    referenceRoastId:
+      input.referenceRoastId && input.referenceRoastId !== input.roastId
+        ? input.referenceRoastId
+        : null,
   };
   return { __typename: "RoastPlanPayload" as const, roast: shapeRoast(record) };
 }
