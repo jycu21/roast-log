@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@apollo/client/react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -34,7 +35,16 @@ import { KEEP_THRESHOLD, MISS_THRESHOLD } from "../../../../entities/roast/score
  * Every derived number is read from the API (§6); nothing here recomputes a
  * saved roast.
  */
+/**
+ * Below `lg` the pane splits into two tabs, because a phone cannot show nine
+ * metrics and a paragraph of tasting notes at once without one of them being
+ * a scroll away from the thing it explains. Above `lg` both are simply
+ * stacked and the tab bar is not rendered at all.
+ */
+type DetailTab = "roast" | "notes";
+
 export function RoastDetails({ roastId }: { roastId: string }) {
+  const [tab, setTab] = useState<DetailTab>("roast");
   const { data, loading, error } = useQuery(RoastDetailQuery, {
     variables: { id: roastId },
   });
@@ -156,7 +166,37 @@ export function RoastDetails({ roastId }: { roastId: string }) {
         </div>
       </div>
 
-      <dl className="grid grid-cols-3 gap-x-3 gap-y-3.5 rule-b-ink px-6 pt-4 pb-4.5 lg:pr-10 lg:pl-6.5">
+      <div
+        role="tablist"
+        aria-label="Roast detail"
+        className="grid grid-cols-2 rule-b-ink lg:hidden"
+      >
+        {(
+          [
+            ["roast", "Roast metrics"],
+            ["notes", "Tasting notes"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`cursor-pointer rule-r-soft bg-transparent px-2 pt-3.25 pb-2.75 text-10 font-semibold tracking-label-lg uppercase last:border-r-0 ${
+              tab === key ? "rule-b-tab text-ink" : "rule-b-tab-off text-muted"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <dl
+        className={`grid-cols-3 gap-x-3 gap-y-3.5 rule-b-ink px-6 pt-4 pb-4.5 lg:grid lg:pr-10 lg:pl-6.5 ${
+          tab === "roast" ? "grid" : "hidden"
+        }`}
+      >
         {metrics.map((metric) => (
           <div key={metric.label} className="flex flex-col gap-0.5">
             <dt className="text-8 font-semibold tracking-caps uppercase text-muted">
@@ -225,7 +265,11 @@ export function RoastDetails({ roastId }: { roastId: string }) {
             ))}
           </div>
 
-          <div className="flex flex-col gap-3 px-6 pt-5 pb-7 lg:pr-10 lg:pl-6.5">
+          <div
+            className={`flex-col gap-3 px-6 pt-5 pb-7 lg:flex lg:pr-10 lg:pl-6.5 ${
+              tab === "notes" ? "flex" : "hidden"
+            }`}
+          >
             {roast.notes ? (
               <span className="text-13 leading-[1.5] text-pretty">
                 {roast.notes}

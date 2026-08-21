@@ -90,9 +90,15 @@ describe("application states", () => {
 
     // One draft, one resting, one ready in the seed. The bean also appears in
     // the "average score by lot" panel below the board, so this asserts the
-    // card rather than the name.
+    // card rather than the name — and scopes to the desktop tree, because the
+    // mobile board renders the same items alongside it (the breakpoint is CSS,
+    // which jsdom does not apply).
+    const board = document.querySelector('[data-layout="board-desktop"]');
+    expect(board).not.toBeNull();
     expect(
-      await screen.findByRole("link", { name: /14\s*Kenya Kiambu AA/ }),
+      within(board as HTMLElement).getByRole("link", {
+        name: /14\s*Kenya Kiambu AA/,
+      }),
     ).toBeInTheDocument();
   });
 

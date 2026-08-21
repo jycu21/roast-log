@@ -9,9 +9,15 @@ import { renderApp } from "../../../test/render";
  * are approved). Guatemala Huehue is the standing tolerance case: filed High
  * at Low confidence, drying long on batches 09 (+42 s) and 04 (+34 s).
  */
+/**
+ * Both layouts render — the breakpoint is CSS, which jsdom does not apply — so
+ * every query has to say which tree it means.
+ */
 const findPanel = async (name: string) => {
-  await screen.findByText("Cup this reference roast");
-  return screen.getByLabelText(name);
+  await screen.findAllByLabelText(name);
+  const desktop = document.querySelector('[data-layout="attention-desktop"]');
+  if (!desktop) throw new Error("desktop layout not rendered");
+  return within(desktop as HTMLElement).getByLabelText(name);
 };
 
 describe("the attention band", () => {

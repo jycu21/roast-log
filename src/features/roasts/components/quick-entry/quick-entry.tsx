@@ -243,7 +243,11 @@ export function QuickEntry({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[rgba(17,17,16,0.55)] p-4"
+      // Full page below `sm`, centred card above it — the same rule the Modal
+      // shell follows. Quick entry does not use that shell because it is opened
+      // from state rather than a route (a settled decision), so the behaviour
+      // is repeated here rather than shared.
+      className="fixed inset-0 z-50 flex items-stretch justify-center overflow-y-auto bg-paper p-0 sm:items-center sm:bg-[rgba(17,17,16,0.55)] sm:p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onDismiss();
       }}
@@ -256,7 +260,7 @@ export function QuickEntry({
           event.preventDefault();
           void submit();
         }}
-        className="flex w-full max-w-[560px] flex-col gap-5.5 rule-heavy bg-paper p-8.5"
+        className="flex min-h-full w-full flex-col gap-5.5 bg-paper p-6 sm:min-h-0 sm:max-w-[560px] sm:rule-heavy sm:p-8.5"
       >
         <div className="flex items-baseline justify-between">
           <span id={titleId} className="text-32 font-bold tracking-heading">

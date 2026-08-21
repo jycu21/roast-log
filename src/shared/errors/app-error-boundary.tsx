@@ -19,11 +19,11 @@ export function AppErrorBoundary({
     : error.message;
 
   return (
-    <div className="flex min-h-[60vh] flex-col items-start justify-center gap-5 px-10 py-16">
+    <div className="flex min-h-[60vh] flex-col items-start justify-center gap-5 px-6 py-16 sm:px-10">
       <span className="text-11 font-semibold tracking-caps-xl uppercase text-brass">
         Something broke
       </span>
-      <h1 className="max-w-[18ch] text-40 leading-[0.95] font-bold tracking-title">
+      <h1 className="max-w-[18ch] text-30 leading-[0.95] font-bold tracking-title text-balance sm:text-40">
         This page could not load.
       </h1>
       <p className="max-w-[52ch] font-mono text-13 leading-relaxed text-muted">

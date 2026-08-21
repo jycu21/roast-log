@@ -13,6 +13,7 @@ import {
 } from "../../../shared/lib/format";
 import { scoreColorClass, KEEP_THRESHOLD } from "../../../entities/roast/score";
 import { AttentionBand } from "./attention-band";
+import { MobileBoard } from "./mobile-board";
 
 /**
  * The Todo tab, ported from the design's three-column board plus the two
@@ -50,6 +51,27 @@ export function Worklist() {
   if (error) return <AppErrorBoundary error={error} />;
 
   const items = data?.workItems ?? [];
+
+  // Shared by the desktop band and the mobile board, which differ in layout
+  // rather than in what they show.
+  const cupReferences = (data?.attention.cupReferenceRoasts ?? []).map(
+    (roast) => ({
+      id: roast.id,
+      batch: roast.batch,
+      lotName: roast.greenLot.name,
+      roastDate: roast.roastDate,
+      dtrPct: roast.dtrPct,
+      execution: roast.execution,
+      cuppingVerdict: roast.cuppingVerdict,
+    }),
+  );
+  const rechecks = (data?.attention.recheckTolerance ?? []).map((row) => ({
+    lotId: row.greenLot.id,
+    lotName: row.greenLot.name,
+    heatTolerance: row.greenLot.heatTolerance,
+    missedCount: row.missedCount,
+    worstDryDeltaSeconds: row.worstDryDeltaSeconds,
+  }));
   const recent = data?.roasts.edges ?? [];
   const lots = data?.greenLots ?? [];
   const today = new Date().toISOString().slice(0, 10);
@@ -71,7 +93,10 @@ export function Worklist() {
 
       {loading && !data ? <RoutePending /> : null}
 
-      <div className="grid grid-cols-1 rule-b-heavy md:grid-cols-3">
+      <div
+        data-layout="board-desktop"
+        className="hidden rule-b-heavy lg:grid lg:grid-cols-3"
+      >
         {COLUMNS.map((column) => {
           const columnItems = items.filter((item) => item.kind === column.kind);
 
@@ -155,26 +180,25 @@ export function Worklist() {
         </p>
       ) : null}
 
-      <AttentionBand
-        cupReferenceRoasts={(data?.attention.cupReferenceRoasts ?? []).map(
-          (roast) => ({
-            id: roast.id,
-            batch: roast.batch,
-            lotName: roast.greenLot.name,
-            roastDate: roast.roastDate,
-            dtrPct: roast.dtrPct,
-            execution: roast.execution,
-            cuppingVerdict: roast.cuppingVerdict,
-          }),
-        )}
-        recheckTolerance={(data?.attention.recheckTolerance ?? []).map((row) => ({
-          lotId: row.greenLot.id,
-          lotName: row.greenLot.name,
-          heatTolerance: row.greenLot.heatTolerance,
-          missedCount: row.missedCount,
-          worstDryDeltaSeconds: row.worstDryDeltaSeconds,
+      <MobileBoard
+        items={items.map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          roastId: item.roast.id,
+          batch: item.roast.batch,
+          lotName: item.roast.greenLot.name,
+          note: item.note,
         }))}
+        cupReferenceRoasts={cupReferences}
+        recheckTolerance={rechecks}
       />
+
+      <div data-layout="attention-desktop" className="hidden lg:block">
+      <AttentionBand
+        cupReferenceRoasts={cupReferences}
+        recheckTolerance={rechecks}
+      />
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2">
         <section

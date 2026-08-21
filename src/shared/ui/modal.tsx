@@ -11,6 +11,13 @@ import { useModalShell } from "./use-modal-shell";
  * Content-sized, top-aligned and scrollable — a roast with a full cupping sheet
  * is taller than a phone, and vertically centring it would strand the header
  * off-screen.
+ *
+ * BELOW `sm` IT IS NOT A MODAL AT ALL. The design's mobile frame draws entry,
+ * edit, cupping and the lot sheet as full PAGES: no backdrop inset, no border,
+ * square to the viewport edges, filling the height. A card floating on a dimmed
+ * ground is a desktop idiom that on a 390px screen just wastes the edges and
+ * leaves a strip of unusable backdrop to mis-tap. The root shell hides the
+ * bottom tab bar on exactly these routes for the same reason.
  */
 export function Modal({
   onDismiss,
@@ -28,7 +35,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[rgba(17,17,16,0.5)] p-0 sm:p-10"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-paper p-0 sm:bg-[rgba(17,17,16,0.5)] sm:p-10"
       onClick={(event) => {
         if (event.target === event.currentTarget) onDismiss();
       }}
@@ -37,7 +44,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}
-        className={`flex w-full flex-col bg-paper sm:rule-heavy ${width}`}
+        className={`flex min-h-full w-full flex-col bg-paper sm:min-h-0 sm:rule-heavy ${width}`}
       >
         {children}
       </div>
