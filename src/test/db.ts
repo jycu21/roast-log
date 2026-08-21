@@ -9,6 +9,25 @@ import {
 } from "./seed";
 import { slugify } from "../shared/lib/slug";
 import type { RoastStatusValue } from "../entities/roast/status";
+import type {
+  ConfidenceValue,
+  HeatToleranceValue,
+} from "../entities/green-lot/heat-tolerance";
+import { approvesOnSave, type OutcomeValue } from "../entities/roast/outcome";
+import {
+  formatRange,
+  type TargetRange,
+} from "../entities/measurement";
+import { resolvePlan } from "../features/roasts/lib/roast-plan";
+import { advisorCard } from "../features/roasts/lib/advisor";
+import {
+  deltaBtC,
+  dryDeltaSeconds,
+  DRY_TOLERANCE_SECONDS,
+} from "../features/roasts/lib/comparison-strip";
+import type { CupGoalValue } from "../entities/roast/cup-goal";
+import type { RoastExecutionValue } from "../entities/roast/execution";
+import type { AdvisorStateValue } from "../features/roasts/lib/advisor";
 import {
   BASE_SCORE,
   CUP_ATTRIBUTES,
@@ -71,11 +90,66 @@ function derived(roast: RoastRecord) {
       ? (developmentSeconds / totalSeconds) * 100
       : null;
 
-  return { weightLossPct, developmentSeconds, totalSeconds, dtrPct };
+  return {
+    weightLossPct,
+    developmentSeconds,
+    totalSeconds,
+    dtrPct,
+    // Plain bead-temperature difference, not a per-minute rate.
+    deltaBtC: deltaBtC(roast.firstCrackTempC, roast.dropTempC) ?? null,
+  };
 }
 
 const cuppingTotal = (values: CupValues): number =>
   BASE_SCORE + CUP_ATTRIBUTES.reduce((sum, key) => sum + values[key], 0);
+
+/** A TargetRange, with the joined display form the schema promises. */
+const shapeRange = (range: TargetRange) => ({
+  __typename: "TargetRange" as const,
+  low: range.low,
+  high: range.high,
+  display: formatRange(range),
+});
+
+/**
+ * The plan as the schema exposes it. `firstCrackProjected` is derived here on
+ * read (drying + Maillard) and never stored — same rule as weight loss and DTR.
+ */
+function shapePlan(record: RoastRecord) {
+  if (!record.plan) return null;
+  const lot = lotById(record.greenLotId);
+  const resolved = resolvePlan(record.plan, lot?.heatTolerance ?? "MEDIUM");
+  return {
+    __typename: "RoastPlan" as const,
+    heatTolerance: resolved.heatTolerance,
+    cupGoal: resolved.cupGoal,
+    chargeTempC: shapeRange(resolved.chargeTempC),
+    drying: shapeRange(resolved.drying),
+    maillard: shapeRange(resolved.maillard),
+    firstCrackProjected: shapeRange(resolved.firstCrackProjected),
+    development: shapeRange(resolved.development),
+    deltaBtC: shapeRange(resolved.deltaBtC),
+    referenceRoast: null,
+  };
+}
+
+/** The advisor card, or null when no cupping has recorded an outcome yet. */
+function shapeAdvisor(record: RoastRecord) {
+  const card = advisorCard({
+    primaryOutcome: record.cupping?.primaryOutcome,
+    stalled: record.execution === "STALLED",
+    state: record.advisorState ?? "PENDING",
+  });
+  if (!card) return null;
+  return {
+    __typename: "Advisor" as const,
+    ruleId: card.ruleId,
+    header: card.header,
+    text: card.text,
+    tag: card.tag,
+    state: card.state,
+  };
+}
 
 /* -- Shaping into GraphQL objects ------------------------------------------ */
 
@@ -150,6 +224,10 @@ export function shapeGreenLot(record: GreenLotRecord) {
     process: record.process,
     processSlug: record.processSlug,
     remainingGrams: record.remainingGrams,
+    densityGramsPerLitre: record.densityGramsPerLitre,
+    moisturePct: record.moisturePct,
+    heatTolerance: record.heatTolerance,
+    toleranceConfidence: record.toleranceConfidence,
     stats: {
       __typename: "GreenLotStats" as const,
       roastCount: roasts.length,
@@ -206,8 +284,16 @@ export function shapeRoast(record: RoastRecord) {
           baseScore: BASE_SCORE,
           total: cuppingTotal(cupping),
           cuppedAt: cupping.cuppedAt,
+          primaryOutcome: cupping.primaryOutcome,
+          secondaryOutcome: cupping.secondaryOutcome,
+          versusPrevious: cupping.versusPrevious,
         }
       : null,
+    plan: shapePlan(record),
+    execution: record.execution,
+    cuppingVerdict: record.cuppingVerdict,
+    isReference: record.isReference,
+    advisor: shapeAdvisor(record),
   };
 }
 
@@ -424,6 +510,107 @@ export function queryWorkItems() {
   return items;
 }
 
+/**
+ * The attention band under the Today board.
+ *
+ * Both panels are the server's judgement, not the client's: a filtered roast
+ * list has no way to count how often a lot has missed its drying target, which
+ * is exactly the §6/§7 reason these arrive pre-decided.
+ */
+export function queryAttention() {
+  const cupReferenceRoasts = data.roasts
+    .filter((r) => r.isReference && r.cuppingVerdict === "NOT_YET_CUPPED")
+    .map((r) => shapeRoast(r));
+
+  const recheckTolerance = [];
+  for (const lot of data.greenLots) {
+    const deltas = data.roasts
+      .filter((r) => r.greenLotId === lot.id)
+      .map((r) =>
+        dryDeltaSeconds(r.dryEndSeconds, resolvePlan(r.plan, lot.heatTolerance)),
+      )
+      .filter((d): d is number => d !== null);
+
+    const missed = deltas.filter(
+      (d) => Math.abs(d) > DRY_TOLERANCE_SECONDS,
+    ).length;
+    // "Repeatedly" — one bad roast is a bad roast, two is a filing error.
+    if (missed < 2) continue;
+
+    const sorted = [...deltas].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+
+    recheckTolerance.push({
+      __typename: "ToleranceRecheck" as const,
+      greenLot: shapeGreenLot(lot),
+      note: `Drying ran ${median > 0 ? "long" : "short"} on ${missed} of ${deltas.length} roasts`,
+      medianDryDeltaSeconds: median,
+    });
+  }
+
+  return {
+    __typename: "Attention" as const,
+    cupReferenceRoasts,
+    recheckTolerance,
+  };
+}
+
+/* -- Plan, execution and advisor mutations --------------------------------- */
+
+const roastById = (id: string): RoastRecord => {
+  const record = data.roasts.find((r) => r.id === id);
+  if (!record) throw new Error(`No roast ${id}`);
+  return record;
+};
+
+export function saveRoastPlan(input: {
+  roastId: string;
+  heatTolerance: HeatToleranceValue;
+  cupGoal: CupGoalValue;
+  chargeTempC: TargetRange;
+  drying: TargetRange;
+  maillard: TargetRange;
+  development: TargetRange;
+  deltaBtC: TargetRange;
+}) {
+  const record = roastById(input.roastId);
+  // Stored as a snapshot: re-filing the lot later must not rewrite this.
+  record.plan = {
+    heatTolerance: input.heatTolerance,
+    cupGoal: input.cupGoal,
+    chargeTempC: input.chargeTempC,
+    drying: input.drying,
+    maillard: input.maillard,
+    development: input.development,
+    deltaBtC: input.deltaBtC,
+  };
+  return { __typename: "RoastPlanPayload" as const, roast: shapeRoast(record) };
+}
+
+export function clearRoastPlan(roastId: string) {
+  const record = roastById(roastId);
+  record.plan = null;
+  return { __typename: "RoastPlanPayload" as const, roast: shapeRoast(record) };
+}
+
+export function setRoastExecution(input: {
+  roastId: string;
+  execution: RoastExecutionValue;
+}) {
+  const record = roastById(input.roastId);
+  record.execution = input.execution;
+  return { __typename: "RoastPayload" as const, roast: shapeRoast(record) };
+}
+
+export function setAdvisorState(input: {
+  roastId: string;
+  state: AdvisorStateValue;
+}) {
+  const record = roastById(input.roastId);
+  record.advisorState = input.state;
+  return { __typename: "RoastPayload" as const, roast: shapeRoast(record) };
+}
+
 function workItemFor(roast: RoastRecord) {
   const shaped = () => shapeRoast(roast);
   switch (roast.status) {
@@ -578,6 +765,11 @@ export function logRoast(input: {
         process: null,
         processSlug: null,
         remainingGrams: 0,
+        densityGramsPerLitre: null,
+        moisturePct: null,
+        // Nothing measured yet, so the tolerance is a guess and says so.
+        heatTolerance: "MEDIUM",
+        toleranceConfidence: "LOW",
       };
       data.greenLots.push(lot);
     }
@@ -606,6 +798,13 @@ export function logRoast(input: {
     notes: null,
     tastingNotes: [],
     cupping: null,
+    // Planning is optional and Skip is a first-class action, so a freshly
+    // logged roast legitimately has no plan.
+    plan: null,
+    execution: "CLEAN",
+    cuppingVerdict: "NOT_YET_CUPPED",
+    isReference: false,
+    advisorState: null,
   };
 
   data.roasts.unshift(record);
@@ -675,12 +874,28 @@ export function recordCupping(input: {
   score: CupValues;
   notes?: string | null;
   tastingNotes?: string[] | null;
+  primaryOutcome: OutcomeValue;
+  secondaryOutcome?: OutcomeValue | null;
+  versusPrevious?: "BETTER" | "SAME" | "WORSE" | null;
 }) {
   const record = data.roasts.find((r) => r.id === input.roastId);
   if (!record) throw new Error(`No roast ${input.roastId}`);
 
-  record.cupping = { ...input.score, cuppedAt: new Date().toISOString() };
+  record.cupping = {
+    ...input.score,
+    cuppedAt: new Date().toISOString(),
+    primaryOutcome: input.primaryOutcome,
+    secondaryOutcome: input.secondaryOutcome ?? null,
+    versusPrevious: input.versusPrevious ?? null,
+  };
   record.status = "CUPPED";
+  // A primary outcome of "Sweet & clear" approves the batch as worth
+  // repeating; anything else rejects it. Only meaningful on a reference roast.
+  if (record.isReference) {
+    record.cuppingVerdict = approvesOnSave(input.primaryOutcome)
+      ? "APPROVED"
+      : "REJECTED";
+  }
   if (input.notes !== undefined && input.notes !== null) record.notes = input.notes;
   if (input.tastingNotes) record.tastingNotes = [...input.tastingNotes];
 
@@ -704,6 +919,10 @@ export interface GreenLotInputArgs {
   arrivalDate?: string | null;
   process?: string | null;
   remainingGrams?: number | null;
+  densityGramsPerLitre?: number | null;
+  moisturePct?: number | null;
+  heatTolerance?: HeatToleranceValue | null;
+  toleranceConfidence?: ConfidenceValue | null;
 }
 
 export function createGreenLot(input: GreenLotInputArgs) {
@@ -719,6 +938,10 @@ export function createGreenLot(input: GreenLotInputArgs) {
     process: input.process ?? null,
     processSlug: input.process ? slugify(input.process) : null,
     remainingGrams: input.remainingGrams ?? 0,
+    densityGramsPerLitre: input.densityGramsPerLitre ?? null,
+    moisturePct: input.moisturePct ?? null,
+    heatTolerance: input.heatTolerance ?? "MEDIUM",
+    toleranceConfidence: input.toleranceConfidence ?? "LOW",
   };
   data.greenLots.push(record);
   return {

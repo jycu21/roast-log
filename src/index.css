@@ -27,6 +27,7 @@
   --color-faint: #b4b0a6; /* placeholder units, unscored */
   --color-bar: #b9b4a6; /* idle score bar fill */
   --color-ring: #b8b4a9; /* radio ring, unselected */
+  --color-flag: #e8140c; /* out of range: comparison strip, stalled roasts */
 
   --color-hair: #dddad1; /* 1px row separators */
   --color-soft: #cfccc2; /* 1px input underlines, nav dividers */

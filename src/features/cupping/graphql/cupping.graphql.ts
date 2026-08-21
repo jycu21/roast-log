@@ -34,6 +34,9 @@ export const CuppingSheetQuery = graphql(`
         baseScore
         total
         cuppedAt
+        primaryOutcome
+        secondaryOutcome
+        versusPrevious
       }
     }
     tastingNoteVocabulary
@@ -60,6 +63,17 @@ export const RecordCuppingMutation = graphql(`
           baseScore
           total
           cuppedAt
+          primaryOutcome
+          secondaryOutcome
+          versusPrevious
+        }
+        cuppingVerdict
+        advisor {
+          ruleId
+          header
+          text
+          tag
+          state
         }
       }
       greenLot {

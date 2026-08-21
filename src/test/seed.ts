@@ -1,6 +1,20 @@
 import { slugify } from "../shared/lib/slug";
 import { parseClock } from "../entities/measurement";
 import type { RoastStatusValue } from "../entities/roast/status";
+import type {
+  ConfidenceValue,
+  HeatToleranceValue,
+} from "../entities/green-lot/heat-tolerance";
+import type { OutcomeValue } from "../entities/roast/outcome";
+import type {
+  CuppingVerdictValue,
+  RoastExecutionValue,
+} from "../entities/roast/execution";
+import type { AdvisorStateValue } from "../features/roasts/lib/advisor";
+import {
+  planDefaults,
+  type SavedPlanFields,
+} from "../features/roasts/lib/roast-plan";
 import {
   BASE_SCORE,
   CUP_ATTRIBUTES,
@@ -77,6 +91,9 @@ interface SeedRoast {
   dry: string;
   fc: string;
   drop: string;
+  /** Bead temperatures at first crack and drop. ΔBT is their difference. */
+  fcTemp: number;
+  dropTemp: number;
   status: RoastStatusValue;
   score: number | null;
   notes: string;
@@ -84,20 +101,20 @@ interface SeedRoast {
 }
 
 const SEED_ROASTS: SeedRoast[] = [
-  { batch: "14", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 198, tp: "1:04", dry: "4:52", fc: "8:06", drop: "9:44", status: "DRAFT", score: null, notes: "Not filled in yet — logged mid-roast from the machine.", tags: [] },
-  { batch: "13", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 192, tp: "1:11", dry: "5:10", fc: "8:40", drop: "10:22", status: "RESTING", score: null, notes: "Rest 4 more days before cupping.", tags: [] },
-  { batch: "12", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 196, tp: "1:02", dry: "4:40", fc: "7:58", drop: "9:36", status: "READY", score: null, notes: "Rested 6 days. On the table Monday.", tags: [] },
-  { batch: "11", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 202, tp: "1:00", dry: "4:28", fc: "7:34", drop: "9:20", status: "CUPPED", score: 86.5, notes: "Blueberry compote, jasmine top note, syrupy. Slightly baked finish — dry phase ran long.", tags: ["Blueberry", "Jasmine", "Syrupy"] },
-  { batch: "10", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 198, tp: "1:06", dry: "4:46", fc: "8:12", drop: "9:58", status: "CUPPED", score: 87.25, notes: "Blackcurrant, tomato leaf, hard candy sweetness. Best of the three so far.", tags: ["Blackcurrant", "Tomato leaf", "Juicy"] },
-  { batch: "09", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 194, tp: "1:08", dry: "5:02", fc: "8:30", drop: "10:06", status: "CUPPED", score: 84.0, notes: "Milk chocolate, green apple acidity, thin body. Underdeveloped — push DTR to 19%.", tags: ["Cocoa", "Apple", "Thin"] },
-  { batch: "08", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 190, tp: "1:14", dry: "5:18", fc: "8:52", drop: "10:44", status: "CUPPED", score: 88.0, notes: "Lychee, rose, candied ginger. Ferment is loud but clean. Keep this profile.", tags: ["Lychee", "Rose", "Ferment"] },
-  { batch: "07", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 200, tp: "0:58", dry: "4:20", fc: "7:26", drop: "9:04", status: "CUPPED", score: 83.5, notes: "Peanut, cane sugar, low acidity. Fine for the espresso blend base.", tags: ["Peanut", "Cane sugar"] },
-  { batch: "06", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 204, tp: "0:56", dry: "4:14", fc: "7:20", drop: "8:48", status: "CUPPED", score: 85.0, notes: "Strawberry, faint ash on the finish. Charge too hot.", tags: ["Strawberry", "Ashy"] },
-  { batch: "05", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 196, tp: "1:07", dry: "4:50", fc: "8:18", drop: "10:12", status: "CUPPED", score: 86.0, notes: "Grapefruit, brown sugar, big body. A touch roasty at the end of the cup.", tags: ["Grapefruit", "Brown sugar"] },
-  { batch: "04", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 192, tp: "1:10", dry: "5:06", fc: "8:34", drop: "10:26", status: "CUPPED", score: 85.5, notes: "Caramel, red apple, almond. Rounder than batch 09 — the longer dev fixed it.", tags: ["Caramel", "Almond"] },
-  { batch: "03", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 198, tp: "1:01", dry: "4:26", fc: "7:38", drop: "9:16", status: "CUPPED", score: 82.75, notes: "Flat. Green coffee is tired — last of this lot.", tags: ["Flat", "Woody"] },
-  { batch: "02", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 194, tp: "1:12", dry: "5:14", fc: "8:46", drop: "10:30", status: "CUPPED", score: 86.75, notes: "Tropical, boozy, sweet. Slightly under — ferment reads muddled.", tags: ["Tropical", "Boozy"] },
-  { batch: "01", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 200, tp: "0:59", dry: "4:32", fc: "7:44", drop: "9:28", status: "CUPPED", score: 87.0, notes: "Benchmark roast. Blueberry, dark chocolate, dense sweetness.", tags: ["Blueberry", "Chocolate", "Dense"] },
+  { batch: "14", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 213, tp: "1:04", dry: "5:08", fc: "8:22", drop: "9:38", fcTemp: 195, dropTemp: 201, status: "DRAFT", score: null, notes: "Not filled in yet — logged mid-roast from the machine.", tags: [] },
+  { batch: "13", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 209, tp: "1:11", dry: "5:34", fc: "8:52", drop: "10:14", fcTemp: 194, dropTemp: 200, status: "RESTING", score: null, notes: "Rest 4 more days before cupping.", tags: [] },
+  { batch: "12", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 208, tp: "1:02", dry: "5:36", fc: "8:58", drop: "10:20", fcTemp: 196, dropTemp: 202, status: "READY", score: null, notes: "Rested 6 days. On the table Monday.", tags: [] },
+  { batch: "11", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 209, tp: "1:00", dry: "5:41", fc: "9:04", drop: "10:26", fcTemp: 195, dropTemp: 202, status: "CUPPED", score: 86.5, notes: "Blueberry compote, jasmine top note, syrupy. Slightly baked finish — drying ran long.", tags: ["Blueberry", "Jasmine", "Syrupy"] },
+  { batch: "10", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 214, tp: "1:06", dry: "5:06", fc: "8:31", drop: "9:43", fcTemp: 196, dropTemp: 201, status: "CUPPED", score: 87.25, notes: "Blackcurrant, tomato leaf, hard candy sweetness. The one to copy.", tags: ["Blackcurrant", "Tomato leaf", "Juicy"] },
+  { batch: "09", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 212, tp: "1:08", dry: "5:52", fc: "9:12", drop: "10:28", fcTemp: 193, dropTemp: 197, status: "CUPPED", score: 84.0, notes: "Milk chocolate, green apple acidity, thin body. Stalled before first crack — marked by hand.", tags: ["Cocoa", "Apple", "Thin"] },
+  { batch: "08", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 210, tp: "1:14", dry: "5:22", fc: "8:44", drop: "10:02", fcTemp: 195, dropTemp: 201, status: "CUPPED", score: 88.0, notes: "Lychee, rose, candied ginger. Ferment is loud but clean. Keep this profile.", tags: ["Lychee", "Rose", "Ferment"] },
+  { batch: "07", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 211, tp: "0:58", dry: "5:20", fc: "8:40", drop: "10:06", fcTemp: 196, dropTemp: 203, status: "CUPPED", score: 83.5, notes: "Peanut, cane sugar, low acidity. Fine for the espresso blend base.", tags: ["Peanut", "Cane sugar"] },
+  { batch: "06", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 210, tp: "0:56", dry: "5:14", fc: "8:26", drop: "9:36", fcTemp: 197, dropTemp: 204, status: "CUPPED", score: 85.0, notes: "Strawberry, faint ash on the finish. Charge too hot for this lot.", tags: ["Strawberry", "Ashy"] },
+  { batch: "05", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 213, tp: "1:07", dry: "5:12", fc: "8:34", drop: "9:52", fcTemp: 196, dropTemp: 202, status: "CUPPED", score: 86.0, notes: "Grapefruit, brown sugar, big body. A touch roasty at the end of the cup.", tags: ["Grapefruit", "Brown sugar"] },
+  { batch: "04", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 211, tp: "1:10", dry: "5:44", fc: "9:06", drop: "10:22", fcTemp: 194, dropTemp: 200, status: "CUPPED", score: 85.5, notes: "Caramel, red apple, almond. Rounder than batch 09 — the longer dev fixed it.", tags: ["Caramel", "Almond"] },
+  { batch: "03", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 212, tp: "1:01", dry: "5:18", fc: "8:36", drop: "9:58", fcTemp: 195, dropTemp: 202, status: "CUPPED", score: 82.75, notes: "Flat. Green coffee is tired — last of this lot.", tags: ["Flat", "Woody"] },
+  { batch: "02", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 209, tp: "1:12", dry: "5:30", fc: "8:48", drop: "10:12", fcTemp: 194, dropTemp: 201, status: "CUPPED", score: 86.75, notes: "Tropical, boozy, sweet. Slightly under — ferment reads muddled.", tags: ["Tropical", "Boozy"] },
+  { batch: "01", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 207, tp: "0:59", dry: "5:46", fc: "9:10", drop: "10:24", fcTemp: 196, dropTemp: 202, status: "CUPPED", score: 87.0, notes: "Benchmark roast. Blueberry, dark chocolate, dense sweetness.", tags: ["Blueberry", "Chocolate", "Dense"] },
 ];
 
 const SEED_ROASTERS = [
@@ -117,6 +134,70 @@ const LOT_DETAIL: Record<
   "Guatemala Huehue": { producer: "Finca La Bolsa", variety: "Bourbon / Caturra", altitude: "1600 masl", arrivalDate: "2026-07-02" },
   "Brazil Fazenda Rainha": { producer: "Fazenda Rainha", variety: "Yellow Bourbon", altitude: "1150 masl", arrivalDate: "2026-04-11" },
 };
+
+/**
+ * Measured properties and the filed heat tolerance, per lot.
+ *
+ * Guatemala Huehue is filed HIGH at LOW confidence and its drying runs long on
+ * every batch (09 at +42 s, 04 at +34 s against a 5:10 midpoint) — that pair is
+ * the standing "Re-check bean hardness" case on the Today board, and the seed
+ * exists to make it appear without anyone having to log a roast first.
+ */
+const LOT_META: Record<
+  string,
+  {
+    density: number;
+    moisture: number;
+    tolerance: HeatToleranceValue;
+    confidence: ConfidenceValue;
+  }
+> = {
+  "Kenya Kiambu AA": { density: 842, moisture: 10.4, tolerance: "HIGH", confidence: "HIGH" },
+  "Colombia El Paraiso": { density: 781, moisture: 11.2, tolerance: "LOW", confidence: "MEDIUM" },
+  "Ethiopia Guji Uraga": { density: 724, moisture: 10.9, tolerance: "LOW", confidence: "MEDIUM" },
+  "Guatemala Huehue": { density: 806, moisture: 10.6, tolerance: "HIGH", confidence: "LOW" },
+  "Brazil Fazenda Rainha": { density: 758, moisture: 10.1, tolerance: "MEDIUM", confidence: "HIGH" },
+};
+
+/**
+ * Saved plans, by batch. Only batch 10 has one — every other roast falls back
+ * to its lot's tolerance defaults, which is what exercises the strip's
+ * "· lot default" hint.
+ */
+const SEED_PLANS: Record<string, SavedPlanFields> = {
+  "10": {
+    ...planDefaults("HIGH", "FRUITY_BLACK"),
+  },
+};
+
+/** Structured cupping outcomes, by batch. */
+const SEED_OUTCOMES: Record<
+  string,
+  { primary: OutcomeValue; secondary?: OutcomeValue }
+> = {
+  "03": { primary: "FLAT" },
+  "06": { primary: "ASHY", secondary: "THIN_BODY" },
+  "09": { primary: "UNDERDEVELOPED" },
+  "10": { primary: "SWEET_AND_CLEAR" },
+  "11": { primary: "BAKED" },
+};
+
+/**
+ * Batch 03's suggestion was accepted, which is what makes cupping batch 07 —
+ * the next Brazil Fazenda Rainha roast — ask Better / Same / Worse.
+ */
+const SEED_ADVISOR: Record<string, AdvisorStateValue> = { "03": "ACCEPTED" };
+
+/** Reference roasts and their verdicts. Batch 04 is filed but not yet cupped. */
+const SEED_REFERENCES: Record<string, CuppingVerdictValue> = {
+  "01": "APPROVED",
+  "08": "APPROVED",
+  "10": "APPROVED",
+  "04": "NOT_YET_CUPPED",
+};
+
+/** Execution is a human judgement, never derived. Only batch 09 stalled. */
+const SEED_STALLED = new Set(["09"]);
 
 /** Green stock on hand, in grams, before any of the seed roasts are logged. */
 const OPENING_STOCK = 15_000;
@@ -142,10 +223,18 @@ export interface GreenLotRecord {
   process: string | null;
   processSlug: string | null;
   remainingGrams: number;
+  densityGramsPerLitre: number | null;
+  moisturePct: number | null;
+  heatTolerance: HeatToleranceValue;
+  toleranceConfidence: ConfidenceValue;
 }
 
 export interface CuppingRecord extends CupValues {
   cuppedAt: string | null;
+  /** Required on a real save; null only for seed rows cupped before outcomes. */
+  primaryOutcome: OutcomeValue | null;
+  secondaryOutcome: OutcomeValue | null;
+  versusPrevious: "BETTER" | "SAME" | "WORSE" | null;
 }
 
 export interface RoastRecord {
@@ -169,6 +258,11 @@ export interface RoastRecord {
   notes: string | null;
   tastingNotes: string[];
   cupping: CuppingRecord | null;
+  plan: SavedPlanFields | null;
+  execution: RoastExecutionValue;
+  cuppingVerdict: CuppingVerdictValue;
+  isReference: boolean;
+  advisorState: AdvisorStateValue | null;
 }
 
 export interface SeedData {
@@ -190,6 +284,7 @@ export function buildSeed(): SeedData {
   for (const seed of SEED_ROASTS) {
     if (lotsByName.has(seed.bean)) continue;
     const detail = LOT_DETAIL[seed.bean] ?? {};
+    const meta = LOT_META[seed.bean];
     lotsByName.set(seed.bean, {
       id: `lot-${slugify(seed.bean)}`,
       name: seed.bean,
@@ -202,6 +297,12 @@ export function buildSeed(): SeedData {
       process: seed.process,
       processSlug: slugify(seed.process),
       remainingGrams: OPENING_STOCK,
+      densityGramsPerLitre: meta?.density ?? null,
+      moisturePct: meta?.moisture ?? null,
+      // A lot with nothing measured still has to answer the tolerance question;
+      // MEDIUM at LOW confidence is the "unsure" default the design describes.
+      heatTolerance: meta?.tolerance ?? "MEDIUM",
+      toleranceConfidence: meta?.confidence ?? "LOW",
     });
   }
 
@@ -229,16 +330,27 @@ export function buildSeed(): SeedData {
       turningPointTempC: null,
       dryEndSeconds: parseClock(seed.dry) ?? null,
       firstCrackSeconds: parseClock(seed.fc) ?? null,
-      firstCrackTempC: null,
+      firstCrackTempC: seed.fcTemp,
       dropSeconds: parseClock(seed.drop) ?? null,
-      dropTempC: null,
+      dropTempC: seed.dropTemp,
       curvePhotoUrl: null,
       notes: seed.notes,
       tastingNotes: [...seed.tags],
       cupping:
         seed.score === null
           ? null
-          : { ...deriveCup(seed.score), cuppedAt: `${isoDate(seed.date)}T09:00:00.000Z` },
+          : {
+              ...deriveCup(seed.score),
+              cuppedAt: `${isoDate(seed.date)}T09:00:00.000Z`,
+              primaryOutcome: SEED_OUTCOMES[seed.batch]?.primary ?? null,
+              secondaryOutcome: SEED_OUTCOMES[seed.batch]?.secondary ?? null,
+              versusPrevious: null,
+            },
+      plan: SEED_PLANS[seed.batch] ? { ...SEED_PLANS[seed.batch]! } : null,
+      execution: SEED_STALLED.has(seed.batch) ? "STALLED" : "CLEAN",
+      cuppingVerdict: SEED_REFERENCES[seed.batch] ?? "NOT_YET_CUPPED",
+      isReference: seed.batch in SEED_REFERENCES,
+      advisorState: SEED_ADVISOR[seed.batch] ?? null,
     };
   });
 

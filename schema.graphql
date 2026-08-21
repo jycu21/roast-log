@@ -54,7 +54,42 @@ type GreenLot {
   processSlug: String
   "Authoritative remaining green weight. Decremented server-side by logRoast."
   remainingGrams: Int!
+
+  # -- Measured properties. Drive the roast plan's defaults. ----------------
+  "Bean density in g/L, as measured. Mono-spaced everywhere it is shown."
+  densityGramsPerLitre: Int
+  "Moisture content as a percentage, e.g. 10.4."
+  moisturePct: Float
+
+  """
+  How much charge heat this coffee takes.
+
+  Dense, fresh, washed coffees are usually HIGH; wet-hulled, older or
+  low-density coffees are LOW; unsure means MEDIUM. Sets the charge and drying
+  half of a roast plan — see RoastPlan.
+  """
+  heatTolerance: HeatTolerance!
+  "How sure the heat-tolerance call is. Shown beside it, never inferred."
+  toleranceConfidence: Confidence!
+
   stats: GreenLotStats!
+}
+
+"""
+Heat tolerance bands. The names are the display labels; each carries a charge
+temperature consequence that is always shown on the option itself
+(HIGH 213°C · MEDIUM 211°C · LOW 209°C).
+"""
+enum HeatTolerance {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum Confidence {
+  HIGH
+  MEDIUM
+  LOW
 }
 
 """
@@ -95,6 +130,22 @@ type CuppingScore {
   "judgedTotal + baseScore. The number shown on the score panel."
   total: Float!
   cuppedAt: DateTime
+
+  """
+  Drives the advisor's rule lookup.
+
+  Nullable on read but REQUIRED on input (see RecordCuppingInput): a cupping
+  recorded from now on cannot be saved without one, but batches cupped before
+  structured outcomes existed genuinely have none, and the advisor simply does
+  not appear for them.
+  """
+  primaryOutcome: Outcome
+  secondaryOutcome: Outcome
+  """
+  Only asked when cupping a repeat roast of a lot whose previous roast had an
+  ACCEPTED advisor suggestion. Null otherwise.
+  """
+  versusPrevious: VersusPrevious
 }
 
 type Roast {
@@ -132,11 +183,163 @@ type Roast {
   totalSeconds: Int
   "developmentSeconds / totalSeconds as a percentage. Null when underivable."
   dtrPct: Float
+  """
+  Bead temperature rise across development: dropTempC − firstCrackTempC.
+
+  A plain difference in °C, NOT a per-minute rate. Null when either bead
+  temperature is missing.
+  """
+  deltaBtC: Float
+
+  """
+  The plan captured before roasting, if there was one. Planning is optional —
+  Skip is a first-class action in quick entry — so a roast with no plan is
+  normal, and the comparison strip falls back to the lot's tolerance defaults.
+  """
+  plan: RoastPlan
+
+  """
+  Whether the machine did its job. Set BY HAND, never derived: a stall is a
+  judgement about what happened in the drum, and a roast can miss its drying
+  target for reasons that are not mechanical.
+  """
+  execution: RoastExecution!
+
+  "Whether this exact batch was cupped and judged worth repeating."
+  cuppingVerdict: CuppingVerdict!
+
+  """
+  True when this roast is a reference profile for its lot — the one to copy.
+  Carries the brass Reference badge in the tables.
+  """
+  isReference: Boolean!
 
   curvePhotoUrl: String
   notes: String
   tastingNotes: [String!]!
   cupping: CuppingScore
+  "Present once a cupping with a structured outcome has been saved."
+  advisor: Advisor
+}
+
+"""
+Roast execution — did the machine do its job.
+
+STALLED means a major energy failure, e.g. the roast stalled before first
+crack. Its cup cannot be used to judge the profile, so the advisor switches to
+its fix-the-mechanics variant rather than suggesting a taste change.
+"""
+enum RoastExecution {
+  CLEAN
+  STALLED
+}
+
+enum CuppingVerdict {
+  NOT_YET_CUPPED
+  APPROVED
+  REJECTED
+}
+
+"""
+What the roast is being aimed at. Sets the Maillard, development and ΔBT
+targets; heat tolerance sets charge and drying. The two halves are independent
+on purpose — the coffee decides how much heat it takes, the roaster decides
+what to do with it.
+"""
+enum CupGoal {
+  CLARITY
+  FRUITY_BLACK
+  OMNI
+  BODY_BLACK
+  MILK
+}
+
+"""
+An inclusive range, held as text in the design's own m:ss or degree form
+("5:00–5:20", "212–214", "6–7").
+
+Stored as authored rather than as a pair of numbers because the ranges are
+edited directly as text in the phase-targets table, and round-tripping through
+seconds would quietly reformat what the user typed.
+"""
+type TargetRange {
+  low: String!
+  high: String!
+  "The two bounds joined with an en dash, ready to render."
+  display: String!
+}
+
+"""
+A roast plan — the phase targets captured before roasting.
+
+Defaults come from the lot's heat tolerance (charge, drying) and the chosen cup
+goal (Maillard, development, ΔBT); every range is then editable. The first
+crack target is DERIVED as drying + Maillard and is never stored.
+"""
+type RoastPlan {
+  "Snapshot of the lot's tolerance at planning time — the lot may change later."
+  heatTolerance: HeatTolerance!
+  cupGoal: CupGoal!
+
+  chargeTempC: TargetRange!
+  drying: TargetRange!
+  maillard: TargetRange!
+  "Derived: drying + Maillard. Present so the client does not re-add the ranges."
+  firstCrackProjected: TargetRange!
+  development: TargetRange!
+  deltaBtC: TargetRange!
+
+  "A past roast of a similar coffee, by measured density, used as a start point."
+  referenceRoast: Roast
+}
+
+"""
+The structured result of a cupping. A primary outcome is REQUIRED to save;
+the secondary is optional. Both come from the same eleven-value vocabulary.
+"""
+enum Outcome {
+  ASHY
+  BAKED
+  BITTER_FINISH
+  FLAT
+  GRASSY
+  HARSH_ACIDITY
+  MUTED_SWEETNESS
+  ROASTY
+  SWEET_AND_CLEAR
+  THIN_BODY
+  UNDERDEVELOPED
+}
+
+"How this roast compared with the previous one of the same lot."
+enum VersusPrevious {
+  BETTER
+  SAME
+  WORSE
+}
+
+enum AdvisorState {
+  PENDING
+  ACCEPTED
+  DISMISSED
+}
+
+"""
+The one-change suggestion shown on roast details once a cupping with a
+structured outcome has been saved.
+
+Rules-based, not a prediction — a lookup keyed on the primary outcome, and the
+card says so on every render. Accepting is what makes the NEXT roast of the
+same lot ask the Better / Same / Worse question.
+"""
+type Advisor {
+  "Rule id, e.g. 'R-07'. 'R-M1' for the stalled-roast variant."
+  ruleId: String!
+  header: String!
+  text: String!
+  "'Rule R-07', or 'Mechanical' when the roast stalled."
+  tag: String!
+  state: AdvisorState!
 }
 
 enum WorkItemKind {
@@ -146,6 +349,32 @@ enum WorkItemKind {
   WAIT
   "Rested and ready for the cupping table."
   CUP_NOW
+}
+
+"""
+The attention band under the Today board — two panels, side by side.
+
+Deliberately NOT more WorkItemKind values: these are a different shape (one is
+keyed on a lot, not a roast) and the design draws them as their own two-column
+region below the three status columns. Folding them into workItems would force
+WorkItem.roast nullable for every consumer.
+"""
+type Attention {
+  "Reference roasts not yet cupped. Action opens the cupping sheet."
+  cupReferenceRoasts: [Roast!]!
+  "Lots whose drying repeatedly misses target. Action opens the lot editor."
+  recheckTolerance: [ToleranceRecheck!]!
+}
+
+type ToleranceRecheck {
+  greenLot: GreenLot!
+  """
+  Why it is flagged, e.g. 'Drying ran long on 3 of 3 roasts'. The server owns
+  the judgement; the client does not recount from a filtered roast list.
+  """
+  note: String!
+  "Signed median drying miss in seconds, e.g. +38."
+  medianDryDeltaSeconds: Int!
 }
 
 type WorkItem {
@@ -251,6 +480,9 @@ type Query {
   "The worklist tab. Server decides what needs attention and why."
   workItems: [WorkItem!]!
 
+  "The two-panel attention band under the Today board."
+  attention: Attention!
+
   "Distinct values for the filter popover's value pane."
   roastFilterFacets: RoastFilterFacets!
 
@@ -353,6 +585,54 @@ type UpdateRoastPayload {
   createdWorkItem: WorkItem
 }
 
+"A range as authored, e.g. low '5:00' high '5:20'."
+input TargetRangeInput {
+  low: String!
+  high: String!
+}
+
+"""
+Saving a plan. Every range is sent explicitly even when unchanged from the
+tolerance/goal defaults — the plan is a snapshot, and a later edit to the lot's
+heat tolerance must not retroactively rewrite what was planned.
+
+firstCrackProjected is absent on purpose: it is derived as drying + Maillard.
+"""
+input RoastPlanInput {
+  roastId: ID!
+  heatTolerance: HeatTolerance!
+  cupGoal: CupGoal!
+  chargeTempC: TargetRangeInput!
+  drying: TargetRangeInput!
+  maillard: TargetRangeInput!
+  development: TargetRangeInput!
+  deltaBtC: TargetRangeInput!
+  referenceRoastId: ID
+}
+
+type RoastPlanPayload {
+  roast: Roast!
+}
+
+input SetRoastExecutionInput {
+  roastId: ID!
+  execution: RoastExecution!
+}
+
+input SetAdvisorStateInput {
+  roastId: ID!
+  "PENDING is not accepted here — the card starts pending and moves once."
+  state: AdvisorState!
+}
+
+"""
+Returns the roast so the advisor card and the reference badge re-render from
+one authoritative payload (§7).
+"""
+type RoastPayload {
+  roast: Roast!
+}
+
 input CuppingScoreInput {
   fragranceAroma: Float!
   flavour: Float!
@@ -368,10 +648,22 @@ input RecordCuppingInput {
   score: CuppingScoreInput!
   notes: String
   tastingNotes: [String!]
+  "Required — a cupping cannot be saved without a primary outcome."
+  primaryOutcome: Outcome!
+  secondaryOutcome: Outcome
+  """
+  Only sent when the previous roast of this lot had an ACCEPTED suggestion.
+  The server ignores it otherwise rather than storing an unanswerable comparison.
+  """
+  versusPrevious: VersusPrevious
 }
 
 type RecordCuppingPayload {
-  "Status flips to CUPPED; greenLot.stats recalculates."
+  """
+  Status flips to CUPPED; greenLot.stats recalculates; cuppingVerdict is set
+  from the primary outcome (SWEET_AND_CLEAR approves, anything else rejects);
+  advisor becomes present and PENDING.
+  """
   roast: Roast!
   greenLot: GreenLot!
   removedWorkItemId: ID
@@ -386,6 +678,15 @@ input GreenLotInput {
   arrivalDate: Date
   process: String
   remainingGrams: Int
+  densityGramsPerLitre: Int
+  moisturePct: Float
+  """
+  Optional so a partial update cannot silently re-file a lot's tolerance.
+  Absent means "leave what the server holds" — the same rule remainingGrams
+  already follows.
+  """
+  heatTolerance: HeatTolerance
+  toleranceConfidence: Confidence
 }
 
 type GreenLotPayload {
@@ -415,6 +716,16 @@ type Mutation {
   logRoast(input: LogRoastInput!): LogRoastPayload!
   updateRoast(input: UpdateRoastInput!): UpdateRoastPayload!
   recordCupping(input: RecordCuppingInput!): RecordCuppingPayload!
+
+  "Create or replace a roast's plan. Planning is optional; this is never forced."
+  saveRoastPlan(input: RoastPlanInput!): RoastPlanPayload!
+  "Clear a plan without deleting the roast. The strip falls back to lot defaults."
+  clearRoastPlan(roastId: ID!): RoastPlanPayload!
+
+  "Mark a roast CLEAN or STALLED. Always a human judgement — never derived."
+  setRoastExecution(input: SetRoastExecutionInput!): RoastPayload!
+  "Accept or dismiss the advisor's suggestion."
+  setAdvisorState(input: SetAdvisorStateInput!): RoastPayload!
 
   createGreenLot(input: GreenLotInput!): GreenLotPayload!
   updateGreenLot(id: ID!, input: GreenLotInput!): GreenLotPayload!

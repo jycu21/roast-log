@@ -19,6 +19,8 @@ import { RouteNotFound, RoutePending } from "../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../shared/errors/app-error-boundary";
 import { formatDayMonth, formatScore } from "../../../shared/lib/format";
 import { onSaved } from "../../../shared/lib/on-saved";
+import { OutcomePicker } from "./outcome-picker";
+import type { OutcomeSelection } from "../lib/outcome-selection";
 
 /**
  * The SCA cupping sheet, ported from the design.
@@ -51,6 +53,9 @@ export function CuppingSheet({
   const [notes, setNotes] = useState<string | null>(null);
   const [tags, setTags] = useState<string[] | null>(null);
   const [tagQuery, setTagQuery] = useState("");
+  const [outcomeDraft, setOutcomeDraft] = useState<OutcomeSelection | null>(
+    null,
+  );
 
   if (error) {
     return (
@@ -82,6 +87,12 @@ export function CuppingSheet({
   const values = draft ?? savedValues ?? newCupValues();
   const currentNotes = notes ?? roast.notes ?? "";
   const currentTags = tags ?? roast.tastingNotes;
+  // A re-opened sheet shows what was saved; a fresh one starts empty.
+  const outcome: OutcomeSelection = outcomeDraft ?? {
+    primary: saved?.primaryOutcome ?? null,
+    secondary: saved?.secondaryOutcome ?? null,
+    versusPrevious: saved?.versusPrevious ?? null,
+  };
 
   const vocabulary = data.tastingNoteVocabulary;
   const query = tagQuery.trim();
@@ -107,15 +118,22 @@ export function CuppingSheet({
     );
 
   const save = () => {
+    // The button is disabled without a primary, but the guard is here too: the
+    // schema rejects the mutation and an unhandled rejection would crash the
+    // test run (see shared/lib/on-saved).
+    if (!outcome.primary) return;
     onSaved(
       recordCupping({
-      variables: {
-        input: {
-          roastId: roast.id,
-          score: values,
-          notes: currentNotes,
-          tastingNotes: currentTags,
-        },
+        variables: {
+          input: {
+            roastId: roast.id,
+            score: values,
+            notes: currentNotes,
+            tastingNotes: currentTags,
+            primaryOutcome: outcome.primary,
+            secondaryOutcome: outcome.secondary,
+            versusPrevious: outcome.versusPrevious,
+          },
         },
       }),
       () => onDismiss(),
@@ -264,6 +282,12 @@ export function CuppingSheet({
         </p>
       ) : null}
 
+      <OutcomePicker
+        selection={outcome}
+        onChange={setOutcomeDraft}
+        previousBatch={null}
+      />
+
       {/* Not sticky. The scroll container is the overlay, not this panel, so
           `sticky bottom-0` pins the bar to the viewport and lifts it into the
           middle of the sheet — above the fields it is meant to sit under. */}
@@ -278,7 +302,7 @@ export function CuppingSheet({
         <button
           type="button"
           onClick={save}
-          disabled={saveState.loading}
+          disabled={saveState.loading || !outcome.primary}
           className="cursor-pointer bg-ink py-4 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brass disabled:opacity-50"
         >
           {saveState.loading ? "Saving…" : "Save cupping"}

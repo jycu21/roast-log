@@ -1,0 +1,125 @@
+/**
+ * Cupping outcomes and the advisor's rule table.
+ *
+ * Eleven outcomes, held in ALPHABETICAL order by label because that is the
+ * order the picker renders them in (§7 of the design's conventions: tasting
+ * notes, processes and lot suggestions are all alphabetical). The enum order
+ * here IS the display order — do not re-sort at the component.
+ *
+ * The rule table is a lookup, not a model. Every advisor card says so in its
+ * footer, and that wording is part of the design rather than a disclaimer we
+ * added.
+ */
+
+export const OUTCOMES = [
+  "ASHY",
+  "BAKED",
+  "BITTER_FINISH",
+  "FLAT",
+  "GRASSY",
+  "HARSH_ACIDITY",
+  "MUTED_SWEETNESS",
+  "ROASTY",
+  "SWEET_AND_CLEAR",
+  "THIN_BODY",
+  "UNDERDEVELOPED",
+] as const;
+
+export type OutcomeValue = (typeof OUTCOMES)[number];
+
+export const OUTCOME_LABEL: Record<OutcomeValue, string> = {
+  ASHY: "Ashy",
+  BAKED: "Baked",
+  BITTER_FINISH: "Bitter finish",
+  FLAT: "Flat",
+  GRASSY: "Grassy",
+  HARSH_ACIDITY: "Harsh acidity",
+  MUTED_SWEETNESS: "Muted sweetness",
+  ROASTY: "Roasty",
+  SWEET_AND_CLEAR: "Sweet & clear",
+  THIN_BODY: "Thin body",
+  UNDERDEVELOPED: "Underdeveloped",
+};
+
+export interface AdvisorRule {
+  id: string;
+  /** One sentence, one change. Rendered verbatim. */
+  text: string;
+}
+
+export const ADVISOR_RULES: Record<OutcomeValue, AdvisorRule> = {
+  ASHY: {
+    id: "R-07",
+    text: "Drop 3°C earlier — the finish is picking up scorch, not roast.",
+  },
+  BAKED: {
+    id: "R-02",
+    text: "Raise charge 2°C next roast — the front half is starving.",
+  },
+  BITTER_FINISH: {
+    id: "R-09",
+    text: "Shorten development by 10 s and leave the drop temperature alone.",
+  },
+  FLAT: {
+    id: "R-11",
+    text: "Hold charge and stretch Maillard by 15 s — sweetness is arriving too late.",
+  },
+  GRASSY: {
+    id: "R-01",
+    text: "Extend development by 15 s; the bean is leaving the drum under-cooked.",
+  },
+  HARSH_ACIDITY: { id: "R-05", text: "Add 12 s to Maillard." },
+  MUTED_SWEETNESS: {
+    id: "R-04",
+    text: "Hold full heat 15 s longer early — bring the dry end forward with energy, not the clock.",
+  },
+  ROASTY: { id: "R-08", text: "Drop 2°C earlier." },
+  SWEET_AND_CLEAR: {
+    id: "R-00",
+    text: "Repeat this roast unchanged and log it as the reference roast for this lot.",
+  },
+  THIN_BODY: { id: "R-06", text: "Add 10 s of development." },
+  UNDERDEVELOPED: {
+    id: "R-03",
+    text: "Push development 20 s longer, keeping first crack in the same window.",
+  },
+};
+
+/**
+ * The stalled-roast variant. Replaces the taste suggestion entirely: if the
+ * machine failed, the cup cannot be used to judge the profile, so the only
+ * useful advice is to roast it properly first.
+ */
+export const MECHANICAL_RULE = {
+  id: "R-M1",
+  header: "Next roast — fix the mechanics",
+  text: "Momentum lost during the roast — repeat this plan inside the corridor before changing anything for taste.",
+  tag: "Mechanical",
+} as const;
+
+export const ADVISOR_HEADER = "Next roast — one change";
+export const ADVISOR_DISCLAIMER = "Rules-based, not a prediction";
+
+/**
+ * A cupping's primary outcome decides the verdict on save: "Sweet & clear"
+ * approves the batch as worth repeating, anything else rejects it.
+ */
+export const approvesOnSave = (primary: OutcomeValue): boolean =>
+  primary === "SWEET_AND_CLEAR";
+
+/**
+ * How this roast compared with the previous one of the same lot.
+ *
+ * Lives here rather than beside the advisor because two features render it —
+ * the cupping sheet asks the question, roast details shows the answer — and
+ * features may never import each other (§2).
+ */
+export const VERSUS_PREVIOUS = ["BETTER", "SAME", "WORSE"] as const;
+
+export type VersusPreviousValue = (typeof VERSUS_PREVIOUS)[number];
+
+export const VERSUS_PREVIOUS_LABEL: Record<VersusPreviousValue, string> = {
+  BETTER: "Better",
+  SAME: "Same",
+  WORSE: "Worse",
+};

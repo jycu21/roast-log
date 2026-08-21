@@ -79,11 +79,11 @@ describe("mock API", () => {
       }
     ).roasts.edges[0]?.node;
 
-    // Batch 01: first crack 7:44 (464s), drop 9:28 (568s), 600 g in / 512 g out.
+    // Batch 01: first crack 9:10 (550s), drop 10:24 (624s), 600 g in / 512 g out.
     expect(node?.batch).toBe("01");
-    expect(node?.developmentSeconds).toBe(104);
-    expect(node?.totalSeconds).toBe(568);
-    expect(node?.dtrPct).toBeCloseTo(18.31, 2);
+    expect(node?.developmentSeconds).toBe(74);
+    expect(node?.totalSeconds).toBe(624);
+    expect(node?.dtrPct).toBeCloseTo(11.86, 2);
     expect(node?.weightLossPct).toBeCloseTo(14.67, 2);
   });
 

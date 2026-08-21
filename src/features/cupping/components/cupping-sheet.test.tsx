@@ -48,6 +48,8 @@ describe("cupping sheet", () => {
     await screen.findByText("65.00");
 
     await user.click(screen.getByRole("button", { name: "Increase Flavour" }));
+    // A primary outcome is required before the sheet can be saved.
+    await user.click(screen.getByRole("button", { name: /Sweet & clear/ }));
     await user.click(screen.getByRole("button", { name: "Save cupping" }));
 
     await waitFor(() => {
@@ -67,6 +69,7 @@ describe("cupping sheet", () => {
       "Kumquat",
     );
     await user.click(screen.getByRole("button", { name: /Create/ }));
+    await user.click(screen.getByRole("button", { name: /Muted sweetness/ }));
     await user.click(screen.getByRole("button", { name: "Save cupping" }));
 
     await waitFor(() =>
