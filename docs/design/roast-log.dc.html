@@ -103,6 +103,33 @@
         </div>
       </div>
 
+      <div style="display: grid; grid-template-columns: 1fr 1fr; border-bottom: 2px solid #111110;">
+        <sc-for list="{{ d.attention }}" as="g" hint-placeholder-count="2">
+          <div style="border-right: 1px solid #111110; display: flex; flex-direction: column;">
+            <div style="padding: 18px 24px 14px 40px; display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: baseline;">
+              <span style="display: flex; flex-direction: column; gap: 5px;">
+                <span style="font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 600;">{{ g.action }}</span>
+                <span style="font-size: 11px; color: #6E6C64;">{{ g.why }}</span>
+              </span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 22px; font-weight: 600;">{{ g.n }}</span>
+            </div>
+            <sc-if value="{{ g.none }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 0 24px 18px 40px;"><span style="font-size: 12px; color: #9A968A;">Nothing pending.</span></div>
+            </sc-if>
+            <sc-for list="{{ g.items }}" as="i" hint-placeholder-count="2">
+              <div onClick="{{ i.onClick }}" style="display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 12px 24px 12px 40px; border-top: 1px solid #DDDAD1; cursor: pointer;" style-hover="background: #E9E7E0;">
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64;">{{ i.tag }}</span>
+                <span style="display: flex; flex-direction: column; gap: 3px;">
+                  <span style="font-size: 14px; font-weight: 600;">{{ i.title }}</span>
+                  <span style="font-size: 11px; color: #6E6C64;">{{ i.note }}</span>
+                </span>
+                <button onClick="{{ i.onAction }}" style="border: 1px solid #111110; background: transparent; color: #111110; padding: 8px 12px; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;" style-hover="background: #111110; color: #F2F1EE;">{{ i.actionLabel }}</button>
+              </div>
+            </sc-for>
+          </div>
+        </sc-for>
+      </div>
+
       <div style="display: grid; grid-template-columns: 1fr 1fr;">
         <div style="border-right: 1px solid #111110; padding: 24px 24px 30px 40px; display: flex; flex-direction: column; gap: 14px;">
           <span style="font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Recently cupped</span>
@@ -324,6 +351,7 @@
 
       <sc-if value="{{ c.addOpen }}" hint-placeholder-val="{{ false }}">
         <div style="position: absolute; inset: 0; background: rgba(17,17,16,0.55); display: flex; align-items: center; justify-content: center;">
+          <sc-if value="{{ c.stepBean }}" hint-placeholder-val="{{ true }}">
           <div style="width: 560px; background: #F2F1EE; border: 2px solid #111110; padding: 34px; display: flex; flex-direction: column; gap: 22px;">
             <div style="display: flex; justify-content: space-between; align-items: baseline;">
               <span style="font-size: 32px; font-weight: 700; letter-spacing: -0.025em;">Quick <span style="font-weight: 300;">entry</span></span>
@@ -350,9 +378,122 @@
             </div>
             <div style="display: flex; gap: 10px; justify-content: flex-end;">
               <button onClick="{{ c.closeAdd }}" style="border: 1px solid #111110; background: transparent; padding: 13px 20px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
-              <button onClick="{{ c.saveAdd }}" style="border: none; background: #111110; color: #F2F1EE; padding: 13px 24px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save draft</button>
+              <button onClick="{{ c.saveAdd }}" style="border: 1px solid #111110; background: transparent; color: #111110; padding: 13px 20px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save draft</button>
+              <button onClick="{{ c.toPlan }}" style="border: none; background: #111110; color: #F2F1EE; padding: 13px 24px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Plan the roast →</button>
             </div>
           </div>
+          </sc-if>
+
+          <sc-if value="{{ c.stepPlan }}" hint-placeholder-val="{{ false }}">
+          <div style="width: 800px; max-height: 88%; overflow-y: auto; background: #F2F1EE; border: 2px solid #111110; display: flex; flex-direction: column;">
+            <div style="display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 20px; padding: 26px 32px 20px 32px; border-bottom: 2px solid #111110;">
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #9C7C33; font-weight: 600;">Expected milestones — low confidence until more roasts are logged</span>
+                <span style="font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Pre-roast plan</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ plan.lotLabel }}</span>
+              </div>
+              <span style="background: #FFE01B; padding: 5px 9px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600;">Batch {{ c.nextBatch }}</span>
+            </div>
+
+            <div style="padding: 22px 32px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 12px;">
+              <span style="display: flex; align-items: center; gap: 8px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">First charge — pick the nearest, drying time will correct it
+                <span style="position: relative; display: inline-flex; align-items: center;">
+                  <button onClick="{{ tips.hardPlan.toggle }}" style="border: 1px solid #B4B0A6; background: transparent; color: #6E6C64; width: 16px; height: 16px; padding: 0; font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; line-height: 1; text-transform: none; letter-spacing: 0; cursor: pointer;">i</button>
+                  <sc-if value="{{ tips.hardPlan.open }}" hint-placeholder-val="{{ false }}">
+                    <span style="position: absolute; top: 22px; left: -8px; z-index: 60; width: 300px; background: #FFFFFF; border: 1px solid #111110; box-shadow: 6px 6px 0 rgba(17,17,16,0.12); padding: 13px 15px; font-size: 12px; line-height: 1.5; font-weight: 400; letter-spacing: 0; text-transform: none; color: #111110; text-wrap: pretty;">{{ tips.hardPlan.text }}</span>
+                  </sc-if>
+                </span>
+              </span>
+              <div style="display: flex; gap: 8px;">
+                <sc-for list="{{ plan.familyChips }}" as="f" hint-placeholder-count="3">
+                  <button onClick="{{ f.onClick }}" style="border: 2px solid {{ f.bd }}; background: {{ f.bg }}; color: {{ f.fg }}; padding: 11px 18px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ f.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column;">
+              <div style="padding: 22px 32px 10px 32px; display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: baseline;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Expected milestones</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #9C7C33;">{{ plan.note }}</span>
+              </div>
+              <div style="display: grid; grid-template-columns: 1fr 220px; gap: 16px; padding: 0 32px 8px 32px; border-bottom: 1px solid #111110;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Phase</span>
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600; text-align: right;">Expected</span>
+              </div>
+              <sc-for list="{{ plan.phases }}" as="p" hint-placeholder-count="5">
+                <div style="display: grid; grid-template-columns: 1fr 220px; gap: 16px; align-items: center; padding: 9px 32px; border-bottom: 1px solid #DDDAD1;">
+                  <span style="font-size: 15px; font-weight: 600; letter-spacing: -0.01em;">{{ p.k }} <span style="font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #B4B0A6; font-weight: 600;">{{ p.unit }}</span></span>
+                  <sc-if value="{{ p.editable }}" hint-placeholder-val="{{ true }}">
+                    <input value="{{ p.value }}" onChange="{{ p.onChange }}" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 6px 0; font-family: 'IBM Plex Mono', monospace; font-size: 17px; outline: none; width: 100%; text-align: right; color: #111110;">
+                  </sc-if>
+                  <sc-if value="{{ p.derived }}" hint-placeholder-val="{{ false }}">
+                    <span style="padding: 6px 0; font-family: 'IBM Plex Mono', monospace; font-size: 17px; text-align: right; color: #6E6C64;">{{ p.value }}</span>
+                  </sc-if>
+                </div>
+              </sc-for>
+            </div>
+
+            <div style="padding: 20px 32px 22px 32px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 12px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Cup goal</span>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                <sc-for list="{{ plan.goals }}" as="g" hint-placeholder-count="5">
+                  <button onClick="{{ g.onClick }}" style="border: 1px solid #111110; background: {{ g.bg }}; color: {{ g.fg }}; padding: 9px 15px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ g.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column;">
+              <div style="padding: 22px 32px 12px 32px; display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center;">
+                <span style="display: flex; align-items: center; gap: 8px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Or copy a past roast
+                  <span style="position: relative; display: inline-flex; align-items: center;">
+                    <button onClick="{{ tips.refDesk.toggle }}" style="border: 1px solid #B4B0A6; background: transparent; color: #6E6C64; width: 16px; height: 16px; padding: 0; font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; line-height: 1; text-transform: none; letter-spacing: 0; cursor: pointer;">i</button>
+                    <sc-if value="{{ tips.refDesk.open }}" hint-placeholder-val="{{ false }}">
+                      <span style="position: absolute; top: 22px; left: -8px; z-index: 60; width: 300px; background: #FFFFFF; border: 1px solid #111110; box-shadow: 6px 6px 0 rgba(17,17,16,0.12); padding: 13px 15px; font-size: 12px; line-height: 1.5; font-weight: 400; letter-spacing: 0; text-transform: none; color: #111110; text-wrap: pretty;">{{ tips.refDesk.text }}</span>
+                    </sc-if>
+                  </span>
+                </span>
+                <span style="display: flex; align-items: center; gap: 14px;">
+                  <span style="display: flex; align-items: center; gap: 6px; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Roast
+                    <span style="position: relative; display: inline-flex; align-items: center;">
+                      <button onClick="{{ tips.exec.toggle }}" style="border: 1px solid #B4B0A6; background: transparent; color: #6E6C64; width: 16px; height: 16px; padding: 0; font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; line-height: 1; text-transform: none; letter-spacing: 0; cursor: pointer;">i</button>
+                      <sc-if value="{{ tips.exec.open }}" hint-placeholder-val="{{ false }}">
+                        <span style="position: absolute; top: 22px; right: -8px; z-index: 60; width: 300px; background: #FFFFFF; border: 1px solid #111110; box-shadow: 6px 6px 0 rgba(17,17,16,0.12); padding: 13px 15px; font-size: 12px; line-height: 1.5; font-weight: 400; letter-spacing: 0; text-transform: none; color: #111110; text-wrap: pretty;">{{ tips.exec.text }}</span>
+                      </sc-if>
+                    </span>
+                  </span>
+                  <span style="display: flex; align-items: center; gap: 6px; font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Worth repeating?
+                    <span style="position: relative; display: inline-flex; align-items: center;">
+                      <button onClick="{{ tips.verdict.toggle }}" style="border: 1px solid #B4B0A6; background: transparent; color: #6E6C64; width: 16px; height: 16px; padding: 0; font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; line-height: 1; text-transform: none; letter-spacing: 0; cursor: pointer;">i</button>
+                      <sc-if value="{{ tips.verdict.open }}" hint-placeholder-val="{{ false }}">
+                        <span style="position: absolute; top: 22px; right: -8px; z-index: 60; width: 300px; background: #FFFFFF; border: 1px solid #111110; box-shadow: 6px 6px 0 rgba(17,17,16,0.12); padding: 13px 15px; font-size: 12px; line-height: 1.5; font-weight: 400; letter-spacing: 0; text-transform: none; color: #111110; text-wrap: pretty;">{{ tips.verdict.text }}</span>
+                      </sc-if>
+                    </span>
+                  </span>
+                </span>
+              </div>
+              <sc-for list="{{ plan.anchors }}" as="a" hint-placeholder-count="3">
+                <div onClick="{{ a.onClick }}" style="display: grid; grid-template-columns: 14px 40px 1fr auto auto; gap: 14px; align-items: center; padding: 12px 32px; border-top: 1px solid #DDDAD1; cursor: pointer; background: {{ a.bg }};" style-hover="background: #E9E7E0;">
+                  <span style="width: 12px; height: 12px; border: 1px solid #111110; background: {{ a.dot }}; display: block;"></span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: #6E6C64;">{{ a.batch }}</span>
+                  <span style="display: flex; flex-direction: column; gap: 4px;">
+                    <span style="font-size: 14px; font-weight: 600;">{{ a.bean }}</span>
+                    <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ a.actuals }}</span>
+                  </span>
+                  <span style="font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: {{ a.stFg }}; white-space: nowrap;">{{ a.status }}</span>
+                  <span style="border: 1px solid #9C7C33; color: #9C7C33; padding: 5px 9px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; white-space: nowrap;">Reference</span>
+                </div>
+              </sc-for>
+            </div>
+
+            <div style="border-top: 2px solid #111110; padding: 18px 32px 20px 32px; display: flex; gap: 10px; align-items: center;">
+              <button onClick="{{ plan.back }}" style="border: 1px solid #CFCCC2; background: transparent; color: #6E6C64; padding: 14px 20px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">← Bean</button>
+              <span style="flex: 1;"></span>
+              <button onClick="{{ plan.skip }}" style="border: 1px solid #111110; background: transparent; color: #111110; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Skip the plan</button>
+              <button onClick="{{ plan.runSheet }}" style="border: 1px solid #111110; background: transparent; color: #111110; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Run sheet</button>
+              <button onClick="{{ plan.save }}" style="border: none; background: #111110; color: #F2F1EE; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save plan · open details →</button>
+            </div>
+          </div>
+          </sc-if>
         </div>
       </sc-if>
     </div>
@@ -473,6 +614,39 @@
                 <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Arrival date</span>
                 <input value="{{ lot.arrival.value }}" onChange="{{ lot.arrival.onChange }}" placeholder="12 JUL" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
               </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Density <span style="color: #B4B0A6;">g/L</span></span>
+                <input value="{{ lot.density.value }}" onChange="{{ lot.density.onChange }}" placeholder="842" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-family: 'IBM Plex Mono', monospace; font-size: 17px; outline: none; width: 100%; color: #111110;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Moisture <span style="color: #B4B0A6;">%</span></span>
+                <input value="{{ lot.moisture.value }}" onChange="{{ lot.moisture.onChange }}" placeholder="10.4" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-family: 'IBM Plex Mono', monospace; font-size: 17px; outline: none; width: 100%; color: #111110;">
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr auto; gap: 28px; align-items: end; padding: 22px 32px; border-bottom: 1px solid #111110;">
+              <div style="display: flex; flex-direction: column; gap: 12px;">
+                <span style="display: flex; align-items: center; gap: 8px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Heat tolerance
+                  <span style="position: relative; display: inline-flex; align-items: center;">
+                    <button onClick="{{ tips.hardLot.toggle }}" style="border: 1px solid #B4B0A6; background: transparent; color: #6E6C64; width: 16px; height: 16px; padding: 0; font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; line-height: 1; text-transform: none; letter-spacing: 0; cursor: pointer;">i</button>
+                    <sc-if value="{{ tips.hardLot.open }}" hint-placeholder-val="{{ false }}">
+                      <span style="position: absolute; top: 22px; left: -8px; z-index: 60; width: 300px; background: #FFFFFF; border: 1px solid #111110; box-shadow: 6px 6px 0 rgba(17,17,16,0.12); padding: 13px 15px; font-size: 12px; line-height: 1.5; font-weight: 400; letter-spacing: 0; text-transform: none; color: #111110; text-wrap: pretty;">{{ tips.hardLot.text }}</span>
+                    </sc-if>
+                  </span>
+                </span>
+                <div style="display: flex; gap: 8px;">
+                  <sc-for list="{{ lot.familyChips }}" as="f" hint-placeholder-count="3">
+                    <button onClick="{{ f.onClick }}" style="border: 2px solid {{ f.bd }}; background: {{ f.bg }}; color: {{ f.fg }}; padding: 9px 15px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ f.label }}</button>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 12px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Confidence</span>
+                <div style="display: flex; gap: 8px;">
+                  <sc-for list="{{ lot.confChips }}" as="cf" hint-placeholder-count="3">
+                    <button onClick="{{ cf.onClick }}" style="border: 1px solid #111110; background: {{ cf.bg }}; color: {{ cf.fg }}; padding: 9px 15px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ cf.label }}</button>
+                  </sc-for>
+                </div>
+              </div>
             </div>
             <div style="padding: 22px 32px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 12px;">
               <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Processing — type to find, enter to add</span>
@@ -563,6 +737,30 @@
               </sc-for>
             </div>
 
+            <div style="border-top: 2px solid #111110;">
+              <div style="padding: 16px 32px 8px 32px; display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: baseline;">
+                <span style="display: flex; align-items: center; gap: 14px;">
+                  <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Predicted vs actual</span>
+                  <span style="display: flex; align-items: center; gap: 6px;">
+                    <span style="font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: #B4B0A6; font-weight: 600;">Roast</span>
+                    <button onClick="{{ form.refStatus.setOk }}" style="border: 1px solid #111110; background: {{ form.refStatus.okBg }}; color: {{ form.refStatus.okFg }}; padding: 5px 11px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">OK</button>
+                    <button onClick="{{ form.refStatus.setStalled }}" style="border: 1px solid #111110; background: {{ form.refStatus.badBg }}; color: {{ form.refStatus.badFg }}; padding: 5px 11px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Stalled</button>
+                  </span>
+                  <button onClick="{{ form.openRun }}" style="border: 1px solid #9C7C33; background: transparent; color: #9C7C33; padding: 5px 11px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Run sheet</button>
+                </span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ form.strip.hint }}</span>
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid #111110;">
+                <sc-for list="{{ form.strip.cells }}" as="s" hint-placeholder-count="4">
+                  <span style="padding: 8px 24px 18px 32px; border-right: 1px solid #DDDAD1; display: flex; flex-direction: column; gap: 5px;">
+                    <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ s.k }}</span>
+                    <span style="font-family: 'IBM Plex Mono', monospace; font-size: 22px; font-weight: 600; color: {{ s.fg }};">{{ s.v }}</span>
+                    <span style="font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: {{ s.subFg }};">{{ s.sub }}</span>
+                  </span>
+                </sc-for>
+              </div>
+            </div>
+
             <div style="padding: 20px 32px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 12px;">
               <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Status</span>
               <div style="display: flex; gap: 8px;">
@@ -572,10 +770,100 @@
               </div>
             </div>
 
+            <sc-if value="{{ form.advisor.show }}" hint-placeholder-val="{{ false }}">
+              <div style="border-top: 2px solid #111110; background: #E9E7E0; display: flex; flex-direction: column;">
+                <div style="padding: 20px 32px 10px 32px; display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: baseline;">
+                  <span style="font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 600;">{{ form.advisor.header }}</span>
+                  <span style="border: 1px solid {{ form.advisor.tagBd }}; color: {{ form.advisor.tagFg }}; padding: 5px 9px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; white-space: nowrap;">{{ form.advisor.tag }}</span>
+                </div>
+                <span style="padding: 0 32px 16px 32px; font-size: 19px; line-height: 1.35; font-weight: 500; letter-spacing: -0.01em; max-width: 640px; text-wrap: pretty;">{{ form.advisor.text }}</span>
+                <div style="padding: 0 32px 20px 32px; display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center;">
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ form.advisor.footer }}</span>
+                  <sc-if value="{{ form.advisor.pending }}" hint-placeholder-val="{{ true }}">
+                    <span style="display: flex; gap: 10px;">
+                      <button onClick="{{ form.advisor.dismiss }}" style="border: 1px solid #111110; background: transparent; color: #111110; padding: 12px 20px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Dismiss</button>
+                      <button onClick="{{ form.advisor.accept }}" style="border: none; background: #111110; color: #F2F1EE; padding: 12px 20px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Accept</button>
+                    </span>
+                  </sc-if>
+                  <sc-if value="{{ form.advisor.settled }}" hint-placeholder-val="{{ false }}">
+                    <span style="font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; color: {{ form.advisor.stateFg }};">{{ form.advisor.stateLabel }}</span>
+                  </sc-if>
+                </div>
+              </div>
+            </sc-if>
+
             <div style="border-top: 2px solid #111110; padding: 18px 32px 20px 32px; display: flex; gap: 10px; justify-content: flex-end;">
               <button onClick="{{ form.saveResting }}" style="border: 1px solid #111110; background: transparent; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save · resting</button>
               <button onClick="{{ form.saveReady }}" style="border: 1px solid #111110; background: transparent; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save · ready to cup</button>
               <button onClick="{{ form.toCupping }}" style="border: none; background: #111110; color: #F2F1EE; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save &amp; cup now →</button>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ run.openDesk }}" hint-placeholder-val="{{ false }}">
+        <div style="position: absolute; inset: 0; background: rgba(17,17,16,0.5); display: flex; align-items: flex-start; justify-content: center; padding: 40px; overflow-y: auto;">
+          <div style="width: 820px; background: #F2F1EE; border: 2px solid #111110; display: flex; flex-direction: column;">
+            <div style="display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 20px; padding: 28px 32px 22px 32px; border-bottom: 2px solid #111110;">
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #9C7C33; font-weight: 600;">Run sheet</span>
+                <span style="font-size: 34px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">{{ run.bean }}</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64;">{{ run.sub }}</span>
+              </div>
+              <span style="display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-width: 320px;">
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: {{ run.derivedFg }}; text-align: right; line-height: 1.5;">{{ run.derived }}</span>
+                <span style="font-size: 12px; color: #111110; text-align: right; line-height: 1.45; text-wrap: pretty;">{{ run.cue }}</span>
+              </span>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 132px 1fr 178px 156px; gap: 16px; padding: 12px 32px 10px 32px; border-bottom: 1px solid #111110;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Stage</span>
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Action</span>
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Condition <span style="color: #B4B0A6;">· ETA</span></span>
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600; text-align: right;">Heat · Air · Drum</span>
+            </div>
+
+            <sc-for list="{{ run.rows }}" as="r" hint-placeholder-count="17">
+              <div style="display: grid; grid-template-columns: 132px 1fr 178px 156px; gap: 16px; padding: 12px 32px; border-bottom: 1px solid #DDDAD1; align-items: start;">
+                <span style="font-size: 15px; font-weight: 600; letter-spacing: -0.01em;">{{ r.stage }}</span>
+                <span style="font-size: 13px; line-height: 1.45; color: #4A4842; text-wrap: pretty;">{{ r.action }}</span>
+                <span style="display: flex; flex-direction: column; gap: 4px;">
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 600; line-height: 1.35;">{{ r.cond }}</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #9A968A;">{{ r.eta }}</span>
+                </span>
+                <span style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
+                  <span style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px;">
+                    <span style="font-size: 7px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Heat</span>
+                    <span style="font-family: 'IBM Plex Mono', monospace; font-size: 15px; font-weight: 600; color: #111110;">{{ r.heat }}</span>
+                  </span>
+                  <span style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px;">
+                    <span style="font-size: 7px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Air</span>
+                    <span style="font-family: 'IBM Plex Mono', monospace; font-size: 15px; font-weight: 600; color: #111110;">{{ r.air }}</span>
+                  </span>
+                  <span style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px;">
+                    <span style="font-size: 7px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Drum</span>
+                    <span style="font-family: 'IBM Plex Mono', monospace; font-size: 15px; font-weight: 600; color: #111110;">{{ r.drum }}</span>
+                  </span>
+                </span>
+              </div>
+            </sc-for>
+
+            <div style="border-top: 2px solid #111110; background: #E9E7E0; padding: 22px 32px 24px 32px; display: flex; flex-direction: column; gap: 12px;">
+              <span style="font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 600;">While roasting</span>
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px 32px;">
+                <sc-for list="{{ run.rules }}" as="x" hint-placeholder-count="6">
+                  <span style="display: grid; grid-template-columns: 10px 1fr; gap: 10px; align-items: start;">
+                    <span style="width: 6px; height: 6px; background: #111110; display: block; margin-top: 7px;"></span>
+                    <span style="font-size: 13px; line-height: 1.45; text-wrap: pretty;">{{ x }}</span>
+                  </span>
+                </sc-for>
+              </div>
+            </div>
+
+            <div style="border-top: 2px solid #111110; padding: 18px 32px 20px 32px; display: flex; gap: 10px; align-items: center;">
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64; margin-right: auto;">Heat, air and drum are fixed for the M10</span>
+              <button onClick="{{ run.print }}" style="border: 1px solid #111110; background: transparent; color: #111110; height: 48px; padding: 0 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Print</button>
+              <button onClick="{{ run.close }}" style="border: none; background: #111110; color: #F2F1EE; height: 48px; padding: 0 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Close</button>
             </div>
           </div>
         </div>
@@ -611,6 +899,32 @@
               </div>
             </sc-for>
 
+            <div style="padding: 22px 32px 4px 32px; display: flex; flex-direction: column; gap: 12px;">
+              <div style="display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: baseline;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Outcome — primary required, secondary optional</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: {{ cup.outcomeHintFg }};">{{ cup.outcomeHint }}</span>
+              </div>
+              <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;">
+                <sc-for list="{{ cup.outcomes }}" as="o" hint-placeholder-count="11">
+                  <button onClick="{{ o.onClick }}" style="display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; text-align: left; border: 1px solid {{ o.bd }}; background: {{ o.bg }}; color: {{ o.fg }}; padding: 10px 11px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">
+                    <span>{{ o.label }}</span>
+                    <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: {{ o.markFg }};">{{ o.mark }}</span>
+                  </button>
+                </sc-for>
+              </div>
+            </div>
+
+            <sc-if value="{{ cup.showVsPrev }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 18px 32px 0 32px; display: flex; flex-direction: column; gap: 12px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">vs previous roast <span style="color: #9C7C33;">{{ cup.vsPrevHint }}</span></span>
+                <div style="display: flex; gap: 8px;">
+                  <sc-for list="{{ cup.vsPrev }}" as="v" hint-placeholder-count="3">
+                    <button onClick="{{ v.onClick }}" style="border: 1px solid #111110; background: {{ v.bg }}; color: {{ v.fg }}; padding: 10px 20px; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ v.label }}</button>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-if>
+
             <div style="padding: 22px 32px 16px 32px; display: flex; flex-direction: column; gap: 10px;">
               <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Overall impression</span>
               <textarea value="{{ cup.notes.value }}" onChange="{{ cup.notes.onChange }}" rows="3" placeholder="Blackcurrant, tomato leaf, hard candy sweetness…" style="border: 1px solid #111110; background: #FFFFFF; padding: 12px; font-size: 14px; line-height: 1.5; outline: none; resize: none;"></textarea>
@@ -633,7 +947,7 @@
 
             <div style="border-top: 2px solid #111110; padding: 18px 32px 20px 32px; display: flex; gap: 10px; justify-content: flex-end;">
               <button onClick="{{ cup.close }}" style="border: 1px solid #111110; background: transparent; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
-              <button onClick="{{ cup.save }}" style="border: none; background: #111110; color: #F2F1EE; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save score · mark cupped</button>
+              <button onClick="{{ cup.save }}" style="border: none; background: {{ cup.saveBg }}; color: #F2F1EE; padding: 14px 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save score · mark cupped</button>
             </div>
           </div>
         </div>
@@ -843,13 +1157,149 @@
               <span style="font-size: 12px; font-weight: 400; color: #6E6C64;">Everything else can wait until cupping.</span>
             </div>
           </div>
-          <div style="border-top: 2px solid #111110; padding: 12px 20px 20px 20px; display: flex; gap: 10px;">
-            <button onClick="{{ m.cancelEntry }}" style="width: 96px; border: 1px solid #111110; background: transparent; padding: 17px 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
-            <button onClick="{{ m.saveEntry }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 17px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save draft</button>
+          <div style="border-top: 2px solid #111110; padding: 12px 20px 20px 20px; display: flex; gap: 8px;">
+            <button onClick="{{ m.cancelEntry }}" style="width: 72px; border: 1px solid #111110; background: transparent; padding: 17px 0; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
+            <button onClick="{{ m.saveEntry }}" style="flex: 1; border: 1px solid #111110; background: transparent; color: #111110; padding: 17px 0; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save draft</button>
+            <button onClick="{{ m.planTo }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 17px 0; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Plan →</button>
           </div>
         </div>
       </sc-if>
 
+
+      <sc-if value="{{ m.isRun }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow-y: auto;">
+          <div style="padding: 14px 20px; border-bottom: 2px solid #111110; display: flex; flex-direction: column; gap: 6px;">
+            <button onClick="{{ m.runBack }}" style="align-self: flex-start; border: none; background: transparent; padding: 0; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #9C7C33; font-weight: 600; cursor: pointer; text-align: left;">← Run sheet</button>
+            <span style="font-size: 26px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05;">{{ run.bean }}</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64;">{{ run.sub }}</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: {{ run.derivedFg }}; line-height: 1.45;">{{ run.derived }}</span>
+            <span style="font-size: 12px; color: #111110; line-height: 1.45; text-wrap: pretty;">{{ run.cue }}</span>
+          </div>
+          <sc-for list="{{ run.rows }}" as="r" hint-placeholder-count="17">
+            <div style="padding: 12px 20px; border-bottom: 1px solid #DDDAD1; display: flex; flex-direction: column; gap: 7px;">
+              <div style="display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: baseline;">
+                <span style="font-size: 14px; font-weight: 600; letter-spacing: -0.01em;">{{ r.stage }}</span>
+                <span style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px;">
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600; text-align: right; line-height: 1.35;">{{ r.cond }}</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #9A968A;">{{ r.eta }}</span>
+                </span>
+              </div>
+              <span style="font-size: 12px; line-height: 1.4; color: #4A4842; text-wrap: pretty;">{{ r.action }}</span>
+              <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; align-items: baseline;">
+                <span style="display: flex; align-items: baseline; gap: 5px;">
+                  <span style="font-size: 7px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Heat</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600;">{{ r.heat }}</span>
+                </span>
+                <span style="display: flex; align-items: baseline; gap: 5px;">
+                  <span style="font-size: 7px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Air</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600;">{{ r.air }}</span>
+                </span>
+                <span style="display: flex; align-items: baseline; gap: 5px;">
+                  <span style="font-size: 7px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Drum</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 13px; font-weight: 600;">{{ r.drum }}</span>
+                </span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #9C7C33; text-align: right;">{{ r.ror }}</span>
+              </div>
+            </div>
+          </sc-for>
+          <div style="background: #E9E7E0; border-top: 2px solid #111110; padding: 16px 20px 18px 20px; display: flex; flex-direction: column; gap: 10px;">
+            <span style="font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; font-weight: 600;">While roasting</span>
+            <sc-for list="{{ run.rules }}" as="x" hint-placeholder-count="6">
+              <span style="display: grid; grid-template-columns: 9px 1fr; gap: 9px; align-items: start;">
+                <span style="width: 5px; height: 5px; background: #111110; display: block; margin-top: 6px;"></span>
+                <span style="font-size: 12px; line-height: 1.45; text-wrap: pretty;">{{ x }}</span>
+              </span>
+            </sc-for>
+          </div>
+          <div style="border-top: 2px solid #111110; padding: 12px 20px 20px 20px; display: flex; gap: 8px; margin-top: auto;">
+            <button onClick="{{ m.runBack }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 17px 0; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Done</button>
+          </div>
+        </div>
+      </sc-if>
+
+      <sc-if value="{{ m.isPlan }}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; overflow-y: auto;">
+          <div style="padding: 14px 20px 14px 20px; border-bottom: 2px solid #111110; display: flex; flex-direction: column; gap: 6px;">
+            <button onClick="{{ m.planBack }}" style="align-self: flex-start; border: none; background: transparent; padding: 0; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #9C7C33; font-weight: 600; cursor: pointer; text-align: left;">← Expected milestones — low confidence</button>
+            <span style="font-size: 30px; font-weight: 700; letter-spacing: -0.03em; line-height: 1;">Pre-roast plan</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64; line-height: 1.4;">{{ plan.lotLabel }}</span>
+          </div>
+          <div style="padding: 16px 20px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 10px;">
+            <span style="display: flex; align-items: center; gap: 8px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">First charge — pick the nearest, drying time will correct it
+              <span style="position: relative; display: inline-flex; align-items: center;">
+                <button onClick="{{ tips.hardPlanM.toggle }}" style="border: 1px solid #B4B0A6; background: transparent; color: #6E6C64; width: 16px; height: 16px; padding: 0; font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; line-height: 1; text-transform: none; letter-spacing: 0; cursor: pointer;">i</button>
+                <sc-if value="{{ tips.hardPlanM.open }}" hint-placeholder-val="{{ false }}">
+                  <span style="position: absolute; top: 22px; left: -8px; z-index: 60; width: 260px; background: #FFFFFF; border: 1px solid #111110; box-shadow: 5px 5px 0 rgba(17,17,16,0.12); padding: 12px 14px; font-size: 12px; line-height: 1.5; font-weight: 400; letter-spacing: 0; text-transform: none; color: #111110; text-wrap: pretty;">{{ tips.hardPlanM.text }}</span>
+                </sc-if>
+              </span>
+            </span>
+            <div style="display: flex; gap: 6px;">
+              <sc-for list="{{ plan.familyChips }}" as="f" hint-placeholder-count="3">
+                <button onClick="{{ f.onClick }}" style="flex: 1; border: 2px solid {{ f.bd }}; background: {{ f.bg }}; color: {{ f.fg }}; padding: 10px 2px; font-size: 8px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ f.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="display: flex; flex-direction: column;">
+            <div style="padding: 16px 20px 8px 20px; display: flex; flex-direction: column; gap: 4px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Expected milestones</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #9C7C33;">{{ plan.note }}</span>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 108px; gap: 12px; padding: 0 20px 6px 20px; border-bottom: 1px solid #111110;">
+              <span style="font-size: 8px; letter-spacing: 0.16em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Phase</span>
+              <span style="font-size: 8px; letter-spacing: 0.16em; text-transform: uppercase; color: #6E6C64; font-weight: 600; text-align: right;">Expected</span>
+            </div>
+            <sc-for list="{{ plan.phases }}" as="p" hint-placeholder-count="5">
+              <div style="display: grid; grid-template-columns: 1fr 108px; gap: 12px; align-items: center; padding: 8px 20px; border-bottom: 1px solid #DDDAD1;">
+                <span style="font-size: 13px; font-weight: 600;">{{ p.k }} <span style="font-size: 8px; letter-spacing: 0.12em; text-transform: uppercase; color: #B4B0A6; font-weight: 600;">{{ p.unit }}</span></span>
+                <sc-if value="{{ p.editable }}" hint-placeholder-val="{{ true }}">
+                  <input value="{{ p.value }}" onChange="{{ p.onChange }}" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 5px 0; font-family: 'IBM Plex Mono', monospace; font-size: 14px; outline: none; width: 100%; text-align: right; color: #111110;">
+                </sc-if>
+                <sc-if value="{{ p.derived }}" hint-placeholder-val="{{ false }}">
+                  <span style="padding: 5px 0; font-family: 'IBM Plex Mono', monospace; font-size: 14px; text-align: right; color: #6E6C64; display: block;">{{ p.value }}</span>
+                </sc-if>
+              </div>
+            </sc-for>
+          </div>
+          <div style="padding: 16px 20px; border-bottom: 1px solid #111110; display: flex; flex-direction: column; gap: 10px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Cup goal</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+              <sc-for list="{{ plan.goals }}" as="g" hint-placeholder-count="5">
+                <button onClick="{{ g.onClick }}" style="border: 1px solid #111110; background: {{ g.bg }}; color: {{ g.fg }}; padding: 9px 12px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">{{ g.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+          <div style="display: flex; flex-direction: column;">
+            <div style="padding: 16px 20px 8px 20px; display: flex; flex-direction: column; gap: 6px;">
+              <span style="display: flex; align-items: center; gap: 8px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Or copy a past roast
+                <span style="position: relative; display: inline-flex; align-items: center;">
+                  <button onClick="{{ tips.refM.toggle }}" style="border: 1px solid #B4B0A6; background: transparent; color: #6E6C64; width: 16px; height: 16px; padding: 0; font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; line-height: 1; text-transform: none; letter-spacing: 0; cursor: pointer;">i</button>
+                  <sc-if value="{{ tips.refM.open }}" hint-placeholder-val="{{ false }}">
+                    <span style="position: absolute; top: 22px; left: -8px; z-index: 60; width: 260px; background: #FFFFFF; border: 1px solid #111110; box-shadow: 5px 5px 0 rgba(17,17,16,0.12); padding: 12px 14px; font-size: 12px; line-height: 1.5; font-weight: 400; letter-spacing: 0; text-transform: none; color: #111110; text-wrap: pretty;">{{ tips.refM.text }}</span>
+                  </sc-if>
+                </span>
+              </span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64;">{{ plan.anchorHint }}</span>
+            </div>
+            <sc-for list="{{ plan.anchors }}" as="a" hint-placeholder-count="3">
+              <div onClick="{{ a.onClick }}" style="display: grid; grid-template-columns: 12px 1fr; gap: 10px; align-items: start; padding: 11px 20px; border-top: 1px solid #DDDAD1; cursor: pointer; background: {{ a.bg }};">
+                <span style="width: 11px; height: 11px; border: 1px solid #111110; background: {{ a.dot }}; display: block; margin-top: 2px;"></span>
+                <span style="display: flex; flex-direction: column; gap: 4px; min-width: 0;">
+                  <span style="display: flex; justify-content: space-between; gap: 8px; align-items: baseline;">
+                    <span style="font-size: 13px; font-weight: 600;">{{ a.bean }}</span>
+                    <span style="font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; color: {{ a.stFg }}; white-space: nowrap;">{{ a.status }}</span>
+                  </span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64;">{{ a.actuals }}</span>
+                </span>
+              </div>
+            </sc-for>
+          </div>
+          <div style="border-top: 2px solid #111110; padding: 12px 20px 20px 20px; display: flex; gap: 8px; margin-top: auto;">
+            <button onClick="{{ m.planSkip }}" style="flex: 1; border: 1px solid #111110; background: transparent; color: #111110; padding: 17px 0; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Skip the plan</button>
+            <button onClick="{{ m.runFromPlan }}" style="flex: 1; border: 1px solid #111110; background: transparent; color: #111110; padding: 17px 0; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Run sheet</button>
+            <button onClick="{{ m.planSave }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 17px 0; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save plan →</button>
+          </div>
+        </div>
+      </sc-if>
 
       <sc-if value="{{ m.isEdit }}" hint-placeholder-val="{{ false }}">
         <div style="flex: 1; display: flex; flex-direction: column; overflow: auto;">
@@ -893,6 +1343,41 @@
               </span>
             </sc-for>
           </div>
+          <div style="border-top: 2px solid #111110; padding: 12px 20px 6px 20px; display: flex; flex-direction: column; gap: 4px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Predicted vs actual</span>
+            <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center;">
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64;">{{ form.strip.hint }}</span>
+              <button onClick="{{ m.runFromEdit }}" style="border: 1px solid #9C7C33; background: transparent; color: #9C7C33; padding: 6px 11px; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer; white-space: nowrap;">Run sheet</button>
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid #111110;">
+            <sc-for list="{{ form.strip.cells }}" as="s" hint-placeholder-count="4">
+              <span style="padding: 10px 14px 12px 20px; display: flex; flex-direction: column; gap: 3px; border-top: 1px solid #DDDAD1;">
+                <span style="font-size: 8px; letter-spacing: 0.14em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">{{ s.k }}</span>
+                <span style="font-family: 'IBM Plex Mono', monospace; font-size: 17px; font-weight: 600; color: {{ s.fg }};">{{ s.v }}</span>
+                <span style="font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; color: {{ s.subFg }};">{{ s.sub }}</span>
+              </span>
+            </sc-for>
+          </div>
+          <sc-if value="{{ form.advisor.show }}" hint-placeholder-val="{{ false }}">
+            <div style="background: #E9E7E0; border-bottom: 1px solid #111110; padding: 16px 20px 18px 20px; display: flex; flex-direction: column; gap: 10px;">
+              <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: baseline;">
+                <span style="font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 600;">{{ form.advisor.header }}</span>
+                <span style="border: 1px solid {{ form.advisor.tagBd }}; color: {{ form.advisor.tagFg }}; padding: 4px 7px; font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; white-space: nowrap;">{{ form.advisor.tag }}</span>
+              </div>
+              <span style="font-size: 15px; line-height: 1.4; font-weight: 500; text-wrap: pretty;">{{ form.advisor.text }}</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: #6E6C64;">{{ form.advisor.footer }}</span>
+              <sc-if value="{{ form.advisor.pending }}" hint-placeholder-val="{{ true }}">
+                <div style="display: flex; gap: 8px;">
+                  <button onClick="{{ form.advisor.dismiss }}" style="flex: 1; border: 1px solid #111110; background: transparent; color: #111110; padding: 13px 0; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Dismiss</button>
+                  <button onClick="{{ form.advisor.accept }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 13px 0; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Accept</button>
+                </div>
+              </sc-if>
+              <sc-if value="{{ form.advisor.settled }}" hint-placeholder-val="{{ false }}">
+                <span style="font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; color: {{ form.advisor.stateFg }};">{{ form.advisor.stateLabel }}</span>
+              </sc-if>
+            </div>
+          </sc-if>
           <div style="padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;">
             <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Status</span>
             <div style="display: flex; flex-wrap: wrap; gap: 6px;">
@@ -930,6 +1415,28 @@
               </span>
             </div>
           </sc-for>
+          <div style="padding: 16px 20px 4px 20px; display: flex; flex-direction: column; gap: 10px;">
+            <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Outcome — primary required</span>
+            <span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: {{ cup.outcomeHintFg }}; margin-top: -4px;">{{ cup.outcomeHint }}</span>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 5px;">
+              <sc-for list="{{ cup.outcomes }}" as="o" hint-placeholder-count="11">
+                <button onClick="{{ o.onClick }}" style="display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; text-align: left; border: 1px solid {{ o.bd }}; background: {{ o.bg }}; color: {{ o.fg }}; padding: 10px 9px; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; cursor: pointer;">
+                  <span>{{ o.label }}</span>
+                  <span style="font-family: 'IBM Plex Mono', monospace; font-size: 9px; color: {{ o.markFg }};">{{ o.mark }}</span>
+                </button>
+              </sc-for>
+            </div>
+          </div>
+          <sc-if value="{{ cup.showVsPrev }}" hint-placeholder-val="{{ false }}">
+            <div style="padding: 14px 20px 0 20px; display: flex; flex-direction: column; gap: 8px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">vs previous roast <span style="color: #9C7C33;">{{ cup.vsPrevHint }}</span></span>
+              <div style="display: flex; gap: 6px;">
+                <sc-for list="{{ cup.vsPrev }}" as="v" hint-placeholder-count="3">
+                  <button onClick="{{ v.onClick }}" style="flex: 1; border: 1px solid #111110; background: {{ v.bg }}; color: {{ v.fg }}; padding: 11px 0; font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ v.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
           <div style="padding: 16px 20px 10px 20px; display: flex; flex-direction: column; gap: 8px;">
             <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Overall impression</span>
             <textarea value="{{ cup.notes.value }}" onChange="{{ cup.notes.onChange }}" rows="3" placeholder="Blackcurrant, tomato leaf…" style="border: 1px solid #111110; background: #FFFFFF; padding: 10px; font-size: 13px; line-height: 1.5; outline: none; resize: none;"></textarea>
@@ -948,7 +1455,7 @@
           </div>
           <div style="border-top: 2px solid #111110; padding: 12px 20px 20px 20px; display: flex; gap: 10px;">
             <button onClick="{{ m.cancelCup }}" style="width: 96px; border: 1px solid #111110; background: transparent; padding: 17px 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Cancel</button>
-            <button onClick="{{ m.doneCup }}" style="flex: 1; border: none; background: #111110; color: #F2F1EE; padding: 17px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save score · mark cupped</button>
+            <button onClick="{{ m.doneCup }}" style="flex: 1; border: none; background: {{ cup.saveBg }}; color: #F2F1EE; padding: 17px; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Save score · mark cupped</button>
           </div>
         </div>
       </sc-if>
@@ -984,6 +1491,39 @@
             <div style="display: flex; flex-direction: column; gap: 6px;">
               <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Arrival date</span>
               <input value="{{ lot.arrival.value }}" onChange="{{ lot.arrival.onChange }}" placeholder="12 JUL" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-size: 17px; outline: none; width: 100%; color: #111110;">
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Density <span style="color: #B4B0A6;">g/L</span></span>
+                <input value="{{ lot.density.value }}" onChange="{{ lot.density.onChange }}" placeholder="842" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-family: 'IBM Plex Mono', monospace; font-size: 16px; outline: none; width: 100%; color: #111110;">
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px;">
+                <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Moisture <span style="color: #B4B0A6;">%</span></span>
+                <input value="{{ lot.moisture.value }}" onChange="{{ lot.moisture.onChange }}" placeholder="10.4" style="border: none; border-bottom: 1px solid #111110; background: transparent; padding: 8px 0; font-family: 'IBM Plex Mono', monospace; font-size: 16px; outline: none; width: 100%; color: #111110;">
+              </div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+              <span style="display: flex; align-items: center; gap: 8px; font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Heat tolerance
+                <span style="position: relative; display: inline-flex; align-items: center;">
+                  <button onClick="{{ tips.hardLotM.toggle }}" style="border: 1px solid #B4B0A6; background: transparent; color: #6E6C64; width: 16px; height: 16px; padding: 0; font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; line-height: 1; text-transform: none; letter-spacing: 0; cursor: pointer;">i</button>
+                  <sc-if value="{{ tips.hardLotM.open }}" hint-placeholder-val="{{ false }}">
+                    <span style="position: absolute; top: 22px; left: -8px; z-index: 60; width: 260px; background: #FFFFFF; border: 1px solid #111110; box-shadow: 5px 5px 0 rgba(17,17,16,0.12); padding: 12px 14px; font-size: 12px; line-height: 1.5; font-weight: 400; letter-spacing: 0; text-transform: none; color: #111110; text-wrap: pretty;">{{ tips.hardLotM.text }}</span>
+                  </sc-if>
+                </span>
+              </span>
+              <div style="display: flex; gap: 6px;">
+                <sc-for list="{{ lot.familyChips }}" as="f" hint-placeholder-count="3">
+                  <button onClick="{{ f.onClick }}" style="flex: 1; border: 2px solid {{ f.bd }}; background: {{ f.bg }}; color: {{ f.fg }}; padding: 10px 2px; font-size: 8px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ f.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+              <span style="font-size: 9px; letter-spacing: 0.18em; text-transform: uppercase; color: #6E6C64; font-weight: 600;">Confidence</span>
+              <div style="display: flex; gap: 6px;">
+                <sc-for list="{{ lot.confChips }}" as="cf" hint-placeholder-count="3">
+                  <button onClick="{{ cf.onClick }}" style="flex: 1; border: 1px solid #111110; background: {{ cf.bg }}; color: {{ cf.fg }}; padding: 10px 4px; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 600; cursor: pointer;">{{ cf.label }}</button>
+                </sc-for>
+              </div>
             </div>
           </div>
           <div style="padding: 18px 20px; display: flex; flex-direction: column; gap: 10px;">
@@ -1049,21 +1589,25 @@
 <script type="text/dc-js" data-dc-script data-props='{"keepThreshold":{"editor":"range","default":87,"min":84,"max":90,"step":0.25,"tsType":"number","section":"Scoring"}}'>
 
 const SEED = [
-  { batch: "14", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 198, tp: "1:04", dry: "4:52", fc: "8:06", drop: "9:44", dtr: 16.8, status: "draft", score: null, notes: "Not filled in yet — logged mid-roast from the machine.", tags: [] },
-  { batch: "13", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 192, tp: "1:11", dry: "5:10", fc: "8:40", drop: "10:22", dtr: 16.2, status: "resting", score: null, notes: "Rest 4 more days before cupping.", tags: [] },
-  { batch: "12", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 196, tp: "1:02", dry: "4:40", fc: "7:58", drop: "9:36", dtr: 17.4, status: "ready", score: null, notes: "Rested 6 days. On the table Monday.", tags: [] },
-  { batch: "11", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 202, tp: "1:00", dry: "4:28", fc: "7:34", drop: "9:20", dtr: 19.3, status: "cupped", score: 86.5, notes: "Blueberry compote, jasmine top note, syrupy. Slightly baked finish — dry phase ran long.", tags: ["Blueberry", "Jasmine", "Syrupy"] },
-  { batch: "10", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 198, tp: "1:06", dry: "4:46", fc: "8:12", drop: "9:58", dtr: 17.7, status: "cupped", score: 87.25, notes: "Blackcurrant, tomato leaf, hard candy sweetness. Best of the three so far.", tags: ["Blackcurrant", "Tomato leaf", "Juicy"] },
-  { batch: "09", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 194, tp: "1:08", dry: "5:02", fc: "8:30", drop: "10:06", dtr: 15.8, status: "cupped", score: 84.0, notes: "Milk chocolate, green apple acidity, thin body. Underdeveloped — push DTR to 19%.", tags: ["Cocoa", "Apple", "Thin"] },
-  { batch: "08", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 190, tp: "1:14", dry: "5:18", fc: "8:52", drop: "10:44", dtr: 17.4, status: "cupped", score: 88.0, notes: "Lychee, rose, candied ginger. Ferment is loud but clean. Keep this profile.", tags: ["Lychee", "Rose", "Ferment"] },
-  { batch: "07", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 200, tp: "0:58", dry: "4:20", fc: "7:26", drop: "9:04", dtr: 18.0, status: "cupped", score: 83.5, notes: "Peanut, cane sugar, low acidity. Fine for the espresso blend base.", tags: ["Peanut", "Cane sugar"] },
-  { batch: "06", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 204, tp: "0:56", dry: "4:14", fc: "7:20", drop: "8:48", dtr: 16.7, status: "cupped", score: 85.0, notes: "Strawberry, faint ash on the finish. Charge too hot.", tags: ["Strawberry", "Ashy"] },
-  { batch: "05", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 196, tp: "1:07", dry: "4:50", fc: "8:18", drop: "10:12", dtr: 19.0, status: "cupped", score: 86.0, notes: "Grapefruit, brown sugar, big body. A touch roasty at the end of the cup.", tags: ["Grapefruit", "Brown sugar"] },
-  { batch: "04", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 192, tp: "1:10", dry: "5:06", fc: "8:34", drop: "10:26", dtr: 18.2, status: "cupped", score: 85.5, notes: "Caramel, red apple, almond. Rounder than batch 09 — the longer dev fixed it.", tags: ["Caramel", "Almond"] },
-  { batch: "03", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 198, tp: "1:01", dry: "4:26", fc: "7:38", drop: "9:16", dtr: 17.6, status: "cupped", score: 82.75, notes: "Flat. Green coffee is tired — last of this lot.", tags: ["Flat", "Woody"] },
-  { batch: "02", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 194, tp: "1:12", dry: "5:14", fc: "8:46", drop: "10:30", dtr: 16.5, status: "cupped", score: 86.75, notes: "Tropical, boozy, sweet. Slightly under — ferment reads muddled.", tags: ["Tropical", "Boozy"] },
-  { batch: "01", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 200, tp: "0:59", dry: "4:32", fc: "7:44", drop: "9:28", dtr: 18.4, status: "cupped", score: 87.0, notes: "Benchmark roast. Blueberry, dark chocolate, dense sweetness.", tags: ["Blueberry", "Chocolate", "Dense"] }
+  { batch: "14", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 213, tp: "1:04", dry: "5:08", fc: "8:22", drop: "9:38", dtr: 13.1, status: "draft", score: null, notes: "Not filled in yet \u2014 logged mid-roast from the machine.", tags: [] },
+  { batch: "13", date: "01 AUG", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 209, tp: "1:11", dry: "5:34", fc: "8:52", drop: "10:14", dtr: 13.4, status: "resting", score: null, notes: "Rest 4 more days before cupping.", tags: [] },
+  { batch: "12", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 208, tp: "1:02", dry: "5:36", fc: "8:58", drop: "10:20", dtr: 13.2, status: "ready", score: null, notes: "Rested 6 days. On the table Monday.", tags: [] },
+  { batch: "11", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 209, tp: "1:00", dry: "5:41", fc: "9:04", drop: "10:26", dtr: 13.1, status: "cupped", score: 86.5, notes: "Blueberry compote, jasmine top note, syrupy. Slightly baked finish \u2014 drying ran long.", tags: ["Blueberry", "Jasmine", "Syrupy"] },
+  { batch: "10", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 214, tp: "1:06", dry: "5:06", fc: "8:31", drop: "9:43", dtr: 12.3, status: "cupped", score: 87.25, notes: "Blackcurrant, tomato leaf, hard candy sweetness. The one to copy.", tags: ["Blackcurrant", "Tomato leaf", "Juicy"] },
+  { batch: "09", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 212, tp: "1:08", dry: "5:52", fc: "9:12", drop: "10:28", dtr: 12.1, status: "cupped", score: 84.0, notes: "Milk chocolate, green apple acidity, thin body. Stalled before first crack \u2014 marked by hand.", tags: ["Cocoa", "Apple", "Thin"] },
+  { batch: "08", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 210, tp: "1:14", dry: "5:22", fc: "8:44", drop: "10:02", dtr: 13.0, status: "cupped", score: 88.0, notes: "Lychee, rose, candied ginger. Ferment is loud but clean. Keep this profile.", tags: ["Lychee", "Rose", "Ferment"] },
+  { batch: "07", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 211, tp: "0:58", dry: "5:20", fc: "8:40", drop: "10:06", dtr: 14.2, status: "cupped", score: 83.5, notes: "Peanut, cane sugar, low acidity. Fine for the espresso blend base.", tags: ["Peanut", "Cane sugar"] },
+  { batch: "06", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 210, tp: "0:56", dry: "5:14", fc: "8:26", drop: "9:36", dtr: 12.2, status: "cupped", score: 85.0, notes: "Strawberry, faint ash on the finish. Charge too hot for this lot.", tags: ["Strawberry", "Ashy"] },
+  { batch: "05", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 213, tp: "1:07", dry: "5:12", fc: "8:34", drop: "9:52", dtr: 13.2, status: "cupped", score: 86.0, notes: "Grapefruit, brown sugar, big body. A touch roasty at the end of the cup.", tags: ["Grapefruit", "Brown sugar"] },
+  { batch: "04", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 211, tp: "1:10", dry: "5:44", fc: "9:06", drop: "10:22", dtr: 12.2, status: "cupped", score: 85.5, notes: "Caramel, red apple, almond. Rounder than batch 09 \u2014 the longer dev fixed it.", tags: ["Caramel", "Almond"] },
+  { batch: "03", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 212, tp: "1:01", dry: "5:18", fc: "8:36", drop: "9:58", dtr: 13.7, status: "cupped", score: 82.75, notes: "Flat. Green coffee is tired \u2014 last of this lot.", tags: ["Flat", "Woody"] },
+  { batch: "02", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 209, tp: "1:12", dry: "5:30", fc: "8:48", drop: "10:12", dtr: 13.7, status: "cupped", score: 86.75, notes: "Tropical, boozy, sweet. Slightly under \u2014 ferment reads muddled.", tags: ["Tropical", "Boozy"] },
+  { batch: "01", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 207, tp: "0:59", dry: "5:46", fc: "9:10", drop: "10:24", dtr: 11.9, status: "cupped", score: 87.0, notes: "Benchmark roast. Blueberry, dark chocolate, dense sweetness.", tags: ["Blueberry", "Chocolate", "Dense"] }
 ];
+
+// FC / drop bead temps \u2014 \u0394BT is the plain difference between them
+const TEMPS = { "14": [195, 201], "13": [194, 200], "12": [196, 202], "11": [195, 202], "10": [196, 201], "09": [193, 197], "08": [195, 201], "07": [196, 203], "06": [197, 204], "05": [196, 202], "04": [194, 200], "03": [195, 202], "02": [194, 201], "01": [196, 202] };
+Object.keys(TEMPS).forEach(b => { const r = SEED.find(x => x.batch === b); if (r) { r.fcTemp = TEMPS[b][0]; r.dropTemp = TEMPS[b][1]; } });
 
 const STATUS = {
   draft:   { label: "Draft",   hint: "Needs details" },
@@ -1100,6 +1644,65 @@ const deriveCup = (score) => {
 const NEW_CUP = () => [5, 5, 5, 5, 5, 5, 5];
 const cupTotal = (v) => BASE_30 + v.reduce((a, n) => a + n, 0);
 
+const FLAG = "#E8140C";
+const LOT_META = {
+  "Kenya Kiambu AA":       { density: "842", moisture: "10.4", family: "A", confidence: "High" },
+  "Colombia El Paraiso":   { density: "781", moisture: "11.2", family: "C", confidence: "Medium" },
+  "Ethiopia Guji Uraga":   { density: "724", moisture: "10.9", family: "C", confidence: "Medium" },
+  "Guatemala Huehue":      { density: "806", moisture: "10.6", family: "A", confidence: "Low" },
+  "Brazil Fazenda Rainha": { density: "758", moisture: "10.1", family: "B", confidence: "High" }
+};
+const FAMILIES = ["A", "B", "C"];
+const FAMILY_LABEL = { A: "High", B: "Medium", C: "Low" };
+const FAMILY_CHIP = { A: "High \u00b7 213\u00b0C", B: "Medium \u00b7 211\u00b0C", C: "Low \u00b7 209\u00b0C" };
+const PLAN_CHIP = { A: "213\u00b0", B: "211\u00b0", C: "209\u00b0" };
+const CONFIDENCES = ["High", "Medium", "Low"];
+const CHARGE_TARGET = { A: 213, B: 211, C: 209 };
+// Heat tolerance sets charge + drying; the cup goal sets Maillard, development and \u0394BT.
+const TOLERANCE = {
+  A: { charge: "212\u2013214", dry: "5:00\u20135:20" },
+  B: { charge: "210\u2013212", dry: "5:15\u20135:35" },
+  C: { charge: "208\u2013210", dry: "5:30\u20135:50" }
+};
+const GOAL_TARGETS = {
+  "Clarity":      { maillard: "2:45\u20133:05", dev: "1:05\u20131:15", dbt: "4\u20135" },
+  "Fruity black": { maillard: "3:00\u20133:15", dev: "1:10\u20131:25", dbt: "5\u20136" },
+  "Omni":         { maillard: "3:05\u20133:25", dev: "1:15\u20131:30", dbt: "6\u20137" },
+  "Body black":   { maillard: "3:15\u20133:30", dev: "1:15\u20131:30", dbt: "6\u20137" },
+  "Milk":         { maillard: "3:20\u20133:40", dev: "1:25\u20131:35", dbt: "7\u20138" }
+};
+const TIP_TEXT = {
+  hardness: "How much charge heat this coffee takes. Dense, fresh, washed = High. Wet-hulled, older, or low-density = Low. Unsure = Medium.",
+  reference: "A past roast of a similar coffee (by measured density) used as your starting profile.",
+  execution: "Stalled = the roast had a major energy failure (e.g. it stalled before first crack). Its cup can't be used to judge the profile. You set this by hand.",
+  verdict: "Whether this exact batch was cupped and judged worth repeating."
+};
+const CUP_GOALS = ["Clarity", "Fruity black", "Omni", "Body black", "Milk"];
+const OUTCOMES = ["Ashy", "Baked", "Bitter finish", "Flat", "Grassy", "Harsh acidity", "Muted sweetness", "Roasty", "Sweet & clear", "Thin body", "Underdeveloped"];
+const RULES = {
+  "Ashy":            { id: "R-07", text: "Drop 3\u00b0C earlier \u2014 the finish is picking up scorch, not roast." },
+  "Baked":           { id: "R-02", text: "Raise charge 2\u00b0C next roast \u2014 the front half is starving." },
+  "Bitter finish":   { id: "R-09", text: "Shorten development by 10 s and leave the drop temperature alone." },
+  "Flat":            { id: "R-11", text: "Hold charge and stretch Maillard by 15 s \u2014 sweetness is arriving too late." },
+  "Grassy":          { id: "R-01", text: "Extend development by 15 s; the bean is leaving the drum under-cooked." },
+  "Harsh acidity":   { id: "R-05", text: "Add 12 s to Maillard." },
+  "Muted sweetness": { id: "R-04", text: "Hold full heat 15 s longer early \u2014 bring the dry end forward with energy, not the clock." },
+  "Roasty":          { id: "R-08", text: "Drop 2\u00b0C earlier." },
+  "Sweet & clear":   { id: "R-00", text: "Repeat this roast unchanged and log it as the reference roast for this lot." },
+  "Thin body":       { id: "R-06", text: "Add 10 s of development." },
+  "Underdeveloped":  { id: "R-03", text: "Push development 20 s longer, keeping first crack in the same window." }
+};
+const rng = (s) => String(s).split(/[\u2013\u2014\u2212-]/).map(x => x.trim()).filter(Boolean);
+const mmss = (n) => Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+const addRange = (a, b) => {
+  const x = rng(a).map(secs), y = rng(b).map(secs);
+  if (!x.length || !y.length) return "\u2014";
+  return mmss(x[0] + y[0]) + "\u2013" + mmss((x[1] || x[0]) + (y[1] || y[0]));
+};
+const midSecs = (s) => { const p = rng(s).map(secs); return p.length > 1 ? (p[0] + p[1]) / 2 : p[0]; };
+const sgn = (n) => (n >= 0 ? "+" : "\u2212") + Math.abs(n);
+const pad2 = (n) => String(n).padStart(2, "0");
+
 class Component extends DCLogic {
   state = {
     cups: SEED.reduce((m, r) => { if (r.score != null) m[r.batch] = deriveCup(r.score); return m; }, {}),
@@ -1108,7 +1711,7 @@ class Component extends DCLogic {
     mpage: "log",
     msel: "10",
     mtab: "roast",
-    c: { status: "all", process: "all", query: "", dateFrom: "", dateTo: "", sortKey: null, sortDir: null, size: "all", roaster: "all", origin: "all", fbOpen: false, fbField: null, fbVal: "", fbFrom: "", fbTo: "", sel: "10", addOpen: false, draft: "" },
+    c: { status: "all", process: "all", query: "", dateFrom: "", dateTo: "", sortKey: null, sortDir: null, size: "all", roaster: "all", origin: "all", fbOpen: false, fbField: null, fbVal: "", fbFrom: "", fbTo: "", sel: "10", addOpen: false, draft: "", step: "bean" },
     editing: null,
     cupping: null,
     tagQuery: "",
@@ -1119,7 +1722,16 @@ class Component extends DCLogic {
     procQuery: "",
     customProcesses: [],
     roasters: SEED_ROASTERS,
-    newRoaster: { name: "", type: "", batch: "" }
+    newRoaster: { name: "", type: "", batch: "" },
+    plans: { "10": { bean: "Kenya Kiambu AA", family: "A", charge: "212\u2013214", dry: "5:00\u20135:20", maillard: "3:00\u20133:15", dev: "1:10\u20131:25", dbt: "5\u20136", goal: "Fruity black", anchor: null } },
+    planDraft: null,
+    outcomes: { "03": { primary: "Flat" }, "06": { primary: "Ashy", secondary: "Thin body" }, "09": { primary: "Underdeveloped" }, "10": { primary: "Sweet & clear" }, "11": { primary: "Baked" } },
+    advisor: { "03": "accepted" },
+    anchors: { "01": "approved", "08": "approved", "10": "approved", "04": "none" },
+    stalled: { "09": true },
+    runSheet: null,
+    runFrom: null,
+    tip: null
   };
 
   patch(view, obj) { this.setState(s => ({ [view]: { ...s[view], ...obj } })); }
@@ -1133,13 +1745,375 @@ class Component extends DCLogic {
     }));
   }
 
-  addDraft(bean, after) {
+  addDraft(bean, after, plan) {
     const nb = String(Math.max(...this.state.roasts.map(r => +r.batch)) + 1).padStart(2, "0");
     this.setState(s => ({
+      plans: plan ? { ...s.plans, [nb]: plan } : s.plans,
+      planDraft: null,
       roasts: [{ batch: nb, date: "01 AUG", roaster: "Kaleido M10", bean: (bean || "Untitled lot").trim(), origin: (this.lots().find(l => l.bean.toLowerCase() === (bean || "").trim().toLowerCase()) || {}).origin || "—", process: (this.lots().find(l => l.bean.toLowerCase() === (bean || "").trim().toLowerCase()) || {}).process || "Unknown", green: 0, out: 0, charge: 0, tp: "0:00", dry: "0:00", fc: "0:00", drop: "0:00", dtr: 0, status: "draft", score: null, notes: "Quick entry — photo attached, details pending.", tags: [] }, ...s.roasts],
-      c: { ...s.c, addOpen: false, draft: "", sel: nb, status: "all", query: "" },
-      ...(after === "mobile" ? { msel: nb, mpage: "log" } : {})
+      c: { ...s.c, addOpen: false, draft: "", step: "bean", sel: nb, status: "all", query: "" },
+      ...(after === "mobile" ? { msel: nb, mpage: "log" } : {}),
+      ...(after === "details" ? { editing: nb } : {}),
+      ...(after === "mdetails" ? { msel: nb, editing: nb, mpage: "edit" } : {})
     }));
+  }
+
+  lotMeta(bean) {
+    const x = this.state.extraLots.find(l => l.bean === bean) || {};
+    const s = LOT_META[bean] || {};
+    const pick = (a, b) => (a === undefined || a === null || a === "" ? b : a);
+    return {
+      density: pick(x.density, s.density || ""),
+      moisture: pick(x.moisture, s.moisture || ""),
+      family: pick(x.family, s.family || "B"),
+      confidence: pick(x.confidence, s.confidence || "Low")
+    };
+  }
+
+  planFor(batch) {
+    const r = this.state.roasts.find(x => x.batch === batch) || {};
+    const saved = this.state.plans[batch] || null;
+    const fam = (saved && saved.family) || this.lotMeta(r.bean).family;
+    const goal = (saved && saved.goal) || "Omni";
+    const base = { ...(TOLERANCE[fam] || TOLERANCE.B), ...(GOAL_TARGETS[goal] || GOAL_TARGETS.Omni) };
+    const g = (k) => (saved && saved[k]) || base[k];
+    const dry = g("dry"), maillard = g("maillard");
+    return {
+      family: fam, saved: !!saved, goal,
+      charge: g("charge"), dry, maillard, dev: g("dev"), dbt: g("dbt"),
+      fc: addRange(dry, maillard),
+      anchor: saved ? saved.anchor : null
+    };
+  }
+
+  newPlanDraft(bean) {
+    const fam = this.lotMeta(bean).family;
+    return { bean, family: fam, ...TOLERANCE[fam], ...GOAL_TARGETS.Omni, goal: "Omni", anchor: null };
+  }
+
+  dryDelta(batch) {
+    const r = this.state.roasts.find(x => x.batch === batch);
+    if (!r || !r.dry || r.dry === "0:00") return null;
+    return Math.round(secs(r.dry) - midSecs(this.planFor(batch).dry));
+  }
+
+  strip(batch) {
+    const r = this.state.roasts.find(x => x.batch === batch);
+    const p = this.planFor(batch);
+    const dd = this.dryDelta(batch);
+    const dryOk = dd != null && Math.abs(dd) <= 30;
+    const fcS = r && r.fc && r.fc !== "0:00" ? secs(r.fc) : null;
+    const w = rng(p.fc).map(secs);
+    const fcIn = fcS != null && fcS >= w[0] && fcS <= w[1];
+    const dbt = r && r.fcTemp && r.dropTemp ? r.dropTemp - r.fcTemp : null;
+    const t = rng(p.dbt).map(Number);
+    const dbtIn = dbt != null && dbt >= t[0] && dbt <= t[1];
+    const loss = r && r.green > 0 && r.out > 0 ? ((r.green - r.out) / r.green) * 100 : null;
+    const mute = "#9A968A";
+    const cells = [
+      { k: "Drying \u0394", v: dd == null ? "\u2014" : sgn(dd) + " s", sub: dd == null ? "no dry end logged" : (dryOk ? "within expected" : "past \u00b130 s"),
+        fg: dd == null ? mute : (dryOk ? ACCENT : FLAG), subFg: dd == null ? mute : (dryOk ? ACCENT : FLAG) },
+      { k: "First crack", v: fcS == null ? "\u2014" : r.fc, sub: fcS == null ? "not logged" : (fcIn ? "within " + p.fc : "outside " + p.fc),
+        fg: fcS == null ? mute : (fcIn ? ACCENT : FLAG), subFg: fcS == null ? mute : (fcIn ? ACCENT : FLAG) },
+      { k: "\u0394BT", v: dbt == null ? "\u2014" : "+" + dbt + "\u00b0", sub: "expected +" + p.dbt + "\u00b0C",
+        fg: dbt == null ? mute : (dbtIn ? ACCENT : FLAG), subFg: dbt == null ? mute : (dbtIn ? ACCENT : FLAG) },
+      { k: "Weight loss", v: loss == null ? "\u2014" : loss.toFixed(1) + "%", sub: "cross-check", fg: "#111110", subFg: "#6E6C64" }
+    ];
+    return { cells, hint: FAMILY_LABEL[p.family] + " heat tolerance \u00b7 " + p.goal.toLowerCase() + " \u00b7 " + (p.saved ? "planned" : "lot default"), dryDelta: dd, dryOk, broken: !!this.state.stalled[batch] };
+  }
+
+  advisorFor(batch) {
+    const o = batch ? this.state.outcomes[batch] : null;
+    if (!o || !o.primary) return { show: false, pending: false, settled: false };
+    const st = this.strip(batch);
+    const rule = RULES[o.primary] || RULES["Flat"];
+    const settled = this.state.advisor[batch] || null;
+    const broken = st.broken;
+    return {
+      show: true,
+      header: broken ? "Next roast \u2014 fix the mechanics" : "Next roast \u2014 one change",
+      text: broken
+        ? "Momentum lost during the roast \u2014 repeat this plan inside the corridor before changing anything for taste."
+        : rule.text,
+      tag: broken ? "Mechanical" : "Rule " + rule.id,
+      tagBd: broken ? FLAG : "#111110", tagFg: broken ? FLAG : "#111110",
+      footer: (broken ? "R-M1" : rule.id) + " \u00b7 Rules-based, not a prediction",
+      pending: !settled, settled: !!settled,
+      stateLabel: settled === "accepted" ? "Accepted \u00b7 carried into the next roast of this lot" : "Dismissed",
+      stateFg: settled === "accepted" ? ACCENT : "#9A968A",
+      accept: () => this.setState(s => ({ advisor: { ...s.advisor, [batch]: "accepted" } })),
+      dismiss: () => this.setState(s => ({ advisor: { ...s.advisor, [batch]: "dismissed" } }))
+    };
+  }
+
+  prevAccepted(batch) {
+    const r = this.state.roasts.find(x => x.batch === batch);
+    if (!r) return null;
+    const k = (x) => dnum(x.date) * 100 + (+x.batch);
+    const prior = this.state.roasts.filter(x => x.bean === r.bean && k(x) < k(r)).sort((a, b) => k(b) - k(a))[0];
+    return prior && this.state.advisor[prior.batch] === "accepted" ? prior : null;
+  }
+
+  outcomePicker(batch) {
+    const o = this.state.outcomes[batch] || {};
+    const setO = (next) => this.setState(s => ({ outcomes: { ...s.outcomes, [batch]: next } }));
+    const toggle = (x) => {
+      if (o.primary === x) return setO({ primary: o.secondary || null, secondary: null, vsPrev: o.vsPrev });
+      if (o.secondary === x) return setO({ primary: o.primary, secondary: null, vsPrev: o.vsPrev });
+      if (!o.primary) return setO({ primary: x, secondary: o.secondary || null, vsPrev: o.vsPrev });
+      return setO({ primary: o.primary, secondary: x, vsPrev: o.vsPrev });
+    };
+    const prev = this.prevAccepted(batch);
+    return {
+      outcomes: OUTCOMES.map(x => {
+        const p = o.primary === x, s2 = o.secondary === x;
+        return {
+          label: x, mark: p ? "1" : (s2 ? "2" : ""),
+          bg: p ? "#FFE01B" : "transparent",
+          bd: p || s2 ? "#111110" : "#CFCCC2",
+          fg: p || s2 ? "#111110" : "#4A4842",
+          markFg: p ? "#6B5C10" : "#6E6C64",
+          onClick: () => toggle(x)
+        };
+      }),
+      outcomeHint: o.primary ? (o.secondary ? o.primary + " \u00b7 " + o.secondary : o.primary + " \u00b7 no secondary") : "primary outcome required to save",
+      outcomeHintFg: o.primary ? "#6E6C64" : ACCENT,
+      hasPrimary: !!o.primary,
+      showVsPrev: !!prev,
+      vsPrevHint: prev ? "batch " + prev.batch + " took its suggestion" : "",
+      vsPrev: ["Better", "Same", "Worse"].map(v => ({
+        label: v,
+        bg: o.vsPrev === v ? "#111110" : "transparent",
+        fg: o.vsPrev === v ? "#F2F1EE" : "#111110",
+        onClick: () => setO({ primary: o.primary || null, secondary: o.secondary || null, vsPrev: o.vsPrev === v ? null : v })
+      }))
+    };
+  }
+
+  refStatus(batch) {
+    const v = this.state.anchors[batch];
+    const stalled = !!this.state.stalled[batch];
+    const verdict = v === "approved" ? "worth repeating" : (v === "rejected" ? "not worth repeating" : "not tasted yet");
+    return {
+      exec: stalled ? "Roast stalled" : "Roast OK",
+      verdict,
+      label: (stalled ? "Roast stalled" : "Roast OK") + " \u00b7 " + verdict,
+      fg: stalled ? FLAG : (v === "approved" ? ACCENT : "#6E6C64"),
+      bd: stalled ? FLAG : (v === "approved" ? ACCENT : "#B4B0A6"),
+      pending: v !== "approved" && v !== "rejected",
+      stalled,
+      okBg: stalled ? "transparent" : "#111110", okFg: stalled ? "#111110" : "#F2F1EE",
+      badBg: stalled ? FLAG : "transparent", badFg: stalled ? "#FFFFFF" : "#111110",
+      setOk: () => this.setState(s => ({ stalled: { ...s.stalled, [batch]: false } })),
+      setStalled: () => this.setState(s => ({ stalled: { ...s.stalled, [batch]: true } }))
+    };
+  }
+
+  anchorList(bean, selected, onPick) {
+    const fam = this.lotMeta(bean).family;
+    const items = Object.keys(this.state.anchors).map(b => this.state.roasts.find(r => r.batch === b)).filter(Boolean);
+    const rank = (r) => (r.bean === bean ? 0 : (this.lotMeta(r.bean).family === fam ? 1 : 2));
+    return items.sort((a, b) => rank(a) - rank(b) || (+b.batch - +a.batch)).map(r => {
+      const st = this.refStatus(r.batch);
+      const on = selected === r.batch;
+      return {
+        batch: r.batch, bean: r.bean,
+        family: FAMILY_LABEL[this.lotMeta(r.bean).family] + " \u00b7 " + r.process,
+        actuals: "charge " + r.charge + "\u00b0 \u00b7 dry " + r.dry + " \u00b7 FC " + r.fc + " \u00b7 DTR " + r.dtr.toFixed(1) + "%",
+        status: st.label, stBd: st.bd, stFg: st.fg,
+        dot: on ? "#111110" : "transparent",
+        bg: on ? "#E9E7E0" : "transparent",
+        onClick: () => onPick(r.batch)
+      };
+    });
+  }
+
+  runSheet() {
+    const open = this.state.runSheet;
+    if (!open) return { open: false, rows: [], rules: [] };
+    const draft = open === "draft";
+    const batch = draft ? null : open;
+    const p = draft ? { family: this.state.planDraft.family, charge: this.state.planDraft.charge, dry: this.state.planDraft.dry, maillard: this.state.planDraft.maillard, dev: this.state.planDraft.dev, dbt: this.state.planDraft.dbt, goal: this.state.planDraft.goal, anchor: this.state.planDraft.anchor, saved: true } : this.planFor(batch);
+    const bean = draft ? (this.state.planDraft.bean || "").trim() : (this.state.roasts.find(r => r.batch === batch) || {}).bean;
+    const ref = p.anchor ? this.state.roasts.find(r => r.batch === p.anchor) : null;
+
+    const pair = (s) => { const v = rng(s).map(secs); return [v[0], v[1] === undefined ? v[0] : v[1]]; };
+    const nums = (s) => { const v = rng(s).map(Number); return [v[0], v[1] === undefined ? v[0] : v[1]]; };
+    const fixedRange = (lo, hi) => (lo === hi ? mmss(lo) : mmss(lo) + "\u2013" + mmss(hi));
+    const tRange = (lo, hi) => "~" + (ref ? mmss(lo) : fixedRange(lo, hi));
+    const bRange = (lo, hi) => (lo === hi ? lo + "\u00b0" : lo + "\u2013" + hi + "\u00b0");
+
+    let [dryLo, dryHi] = pair(p.dry);
+    let [maiLo, maiHi] = pair(p.maillard);
+    let [devLo, devHi] = pair(p.dev);
+    let fcLo = dryLo + maiLo, fcHi = dryHi + maiHi;
+    let dropLo = fcLo + devLo, dropHi = fcHi + devHi;
+    let chargeTxt = p.charge + "\u00b0";
+    const logged = this.state.roasts.filter(x => x.bean === bean && x.fcTemp && x.dropTemp && (!batch || x.batch !== batch)).sort((a, b) => +b.batch - +a.batch)[0];
+    let fcBT = logged ? logged.fcTemp : null, dropBT = logged ? logged.dropTemp : null;
+    let tp = 55;
+
+    if (ref) {
+      dryLo = dryHi = secs(ref.dry);
+      fcLo = fcHi = secs(ref.fc);
+      dropLo = dropHi = secs(ref.drop);
+      maiLo = maiHi = fcLo - dryLo;
+      devLo = devHi = dropLo - fcLo;
+      chargeTxt = ref.charge + "\u00b0";
+      fcBT = ref.fcTemp; dropBT = ref.dropTemp;
+      tp = secs(ref.tp);
+    }
+
+    const DRY_BT = 165;
+    const preT = (bt) => { const f = (bt - 95) / (DRY_BT - 95); return [Math.round(tp + f * (dryLo - tp)), Math.round(tp + f * (dryHi - tp))]; };
+    const maiT = (f) => [Math.round(dryLo + f * maiLo), Math.round(dryHi + f * maiHi)];
+    const maiB = (f) => (fcBT == null ? "~" + Math.round(DRY_BT + f * 28) + "\u00b0" : "~" + Math.round(DRY_BT + f * (fcBT - DRY_BT)) + "\u00b0");
+    const fcCell = fcBT == null ? "log it \u2014 becomes this lot's number" : "BT " + bRange(fcBT, fcBT);
+    const dropCell = dropBT == null ? "FC + " + p.dbt + "\u00b0" : "BT " + bRange(dropBT, dropBT);
+    const softCell = (n) => (fcBT == null ? "after first crack" : "BT ~" + (fcBT + n) + "\u00b0");
+
+    const row = (stage, eta, cond, heat, air, drum, ror, action) => ({ stage, eta, cond, heat, air, drum, ror: ror || "", action });
+    const gate = (bt, ror) => (ror ? bt + " \u00b7 RoR " + ror : bt);
+    const rows = [
+      row("Preheat", "\u2014", "BT 220\u00b0", "\u2014", "20", "80", "", "Soak the drum. Do not charge until the reading settles."),
+      row("Charge", "0:00", "BT " + chargeTxt, "40", "10", "80", "", "Beans in. Air low so the drum keeps its heat."),
+      row("End soak", "~" + fixedRange(15, 20), "\u2014", "100", "10", "80", "", "Heat to full. This is the only place you go to 100."),
+      row("Turning point", "~" + (ref ? mmss(tp) : "0:50\u20131:00"), "BT ~95\u00b0", "100", "10", "80", "", "Note the low point. Everything below is measured from it."),
+      row("Rise", tRange(...preT(120)), "BT ~120\u00b0", "100", "15", "80", "", "First air step. Let the curve settle before the next one."),
+      row("Rise", tRange(...preT(137)), "BT ~135\u2013140\u00b0", "95", "20", "80", "", "Ease heat off the top."),
+      row("Rise", tRange(...preT(150)), "BT ~150\u00b0", "90", "25", "80", "", "Steady climb. No corrections here."),
+      row("Rise", tRange(...preT(159)), "BT ~158\u2013160\u00b0", "85", "30", "80", "", "Drying is nearly done \u2014 watch the colour turn."),
+      row("Dry end", tRange(dryLo, dryHi), gate("BT ~165\u00b0", "6\u20137"), "80", "40", "80", "6\u20137", "Yellow, grassy smell gone. Compare against the plan here."),
+      row("Early Maillard", tRange(...maiT(0.2)), "BT " + maiB(0.2), "75", "45", "80", "", "Sugars start. Air up, heat down, one step at a time."),
+      row("Mid Maillard", tRange(...maiT(0.45)), "BT " + maiB(0.45), "65", "55", "80", "", "RoR easing step by step; BT still climbing. If BT flattens, that's a stall \u2014 hold heat, don't cut."),
+      row("Late Maillard", tRange(...maiT(0.7)), "BT " + maiB(0.7), "55", "65", "80", "", "Smell shifts to bread. Prepare for first crack."),
+      row("Approaching FC", tRange(...maiT(0.9)), gate("BT " + maiB(0.9), "3.5\u20134.5"), "50", "75", "80", "3.5\u20134.5", "Hold here. Do not cut heat on the clock."),
+      row("First crack", tRange(fcLo, fcHi), fcCell, "50", "80", "80", "", "Start the development timer at the beginning of sustained first crack; ignore isolated early pops."),
+      row("FC + 0:20", tRange(fcLo + 20, fcHi + 20), softCell(2), "40", "90", "80", "", "Cracks should be running together by now."),
+      row("FC + 0:50", tRange(fcLo + 50, fcHi + 50), softCell(4), "30", "95", "80", "", "Last chance to stretch or shorten development."),
+      row("Drop", tRange(dropLo, dropHi), gate(dropCell, "2\u20133"), "0", "100", "80", "2\u20133", "Drop and cool hard. Log the numbers off the machine.")
+    ];
+    return {
+      open: true,
+      openDesk: this.state.mpage !== "run",
+      title: "Run sheet",
+      cue: "Change controls when the condition arrives, not when the clock does.",
+      bean: bean || "Untitled lot",
+      sub: (batch ? "Batch " + batch + " \u00b7 " : "") + FAMILY_LABEL[p.family] + " heat tolerance \u00b7 " + p.goal.toLowerCase(),
+      derived: ref
+        ? "Time and BT guides from batch " + ref.batch + " \u00b7 " + ref.bean
+        : (p.saved
+            ? "Derived from the plan \u00b7 heat, air and drum are fixed for the M10"
+            : "Generic sheet \u00b7 " + FAMILY_LABEL[p.family].toLowerCase() + " heat tolerance, omni defaults \u2014 no plan saved"),
+      derivedFg: ref ? ACCENT : (p.saved ? "#6E6C64" : "#8A6D1F"),
+      refNote: ref ? "from batch " + ref.batch : "",
+      hasRef: !!ref,
+      rows,
+      rules: [
+        "Dry end more than 30 s late \u2014 hold heat, don't chase it with air.",
+        "RoR under 4 approaching first crack \u2014 hold heat 50 and air 75. Do not cut on schedule.",
+        "RoR over 5 approaching first crack \u2014 heat 45, air 80.",
+        "Weak, scattered first crack \u2014 hold heat 50 for another 20\u201330 s.",
+        "One correction per phase. Wait 20\u201330 s before you judge it.",
+        "Tipping visible \u2014 note it. The next roast drops heat tolerance, not this one."
+      ],
+      close: () => this.setState({ runSheet: null }),
+      print: () => window.print()
+    };
+  }
+
+  tips() {
+    const mk = (id, kind) => ({
+      text: TIP_TEXT[kind],
+      open: this.state.tip === id,
+      toggle: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.setState(s => ({ tip: s.tip === id ? null : id })); }
+    });
+    return {
+      hardLot: mk("hardLot", "hardness"), hardLotM: mk("hardLotM", "hardness"),
+      hardPlan: mk("hardPlan", "hardness"), hardPlanM: mk("hardPlanM", "hardness"),
+      refDesk: mk("refDesk", "reference"), refM: mk("refM", "reference"),
+      exec: mk("exec", "execution"), verdict: mk("verdict", "verdict")
+    };
+  }
+
+  planCard() {
+    const d = this.state.planDraft;
+    if (!d) return { open: false, corridors: [], goals: [], anchors: [], familyChips: [] };
+    const set = (k, v) => this.setState(s => ({ planDraft: { ...s.planDraft, [k]: v } }));
+    const bean = (d.bean || "").trim() || "Untitled lot";
+    const meta = this.lotMeta(bean);
+    const chip = (on) => ({ bg: on ? "#111110" : "transparent", fg: on ? "#F2F1EE" : "#111110" });
+    const w = (k, label, unit) => ({ k: label, unit: unit || "", value: d[k], editable: true, onChange: (e) => set(k, e.target.value) });
+    return {
+      open: true, bean,
+      lotLabel: bean + " \u00b7 " + FAMILY_LABEL[meta.family] + " from the lot \u00b7 confidence " + meta.confidence.toLowerCase(),
+      note: "low confidence until more roasts are logged",
+      familyChips: FAMILIES.map(f => ({
+        label: PLAN_CHIP[f],
+        bd: d.family === f ? ACCENT : "#DDDAD1",
+        bg: d.family === f ? "#FFFFFF" : "transparent",
+        fg: d.family === f ? ACCENT : "#9A968A",
+        onClick: () => this.setState(s => ({ planDraft: { ...s.planDraft, family: f, ...TOLERANCE[f] } }))
+      })),
+      phases: [
+        w("charge", "Charge", "\u00b0C"), w("dry", "Drying", "min"), w("maillard", "Maillard", "min"),
+        { k: "First crack (projected)", unit: "min", value: addRange(d.dry, d.maillard), derived: true },
+        w("dev", "Development", "min"),
+        { k: "\u0394BT", unit: "\u00b0C", value: "+" + d.dbt, derived: true }
+      ],
+      goals: CUP_GOALS.map(g => ({ label: g, ...chip(d.goal === g), onClick: () => this.setState(s => ({ planDraft: { ...s.planDraft, goal: g, ...GOAL_TARGETS[g] } })) })),
+      anchors: this.anchorList(bean, d.anchor, (b) => set("anchor", b)),
+      anchorHint: d.anchor ? "batch " + d.anchor + " selected" : "a past roast of a similar coffee",
+      back: () => this.patch("c", { step: "bean" }),
+      runSheet: () => this.setState({ runSheet: "draft" }),
+      skip: () => this.addDraft(this.state.c.draft),
+      save: () => this.addDraft(this.state.c.draft, "details", { ...this.state.planDraft })
+    };
+  }
+
+  attention() {
+    const anchors = Object.keys(this.state.anchors)
+      .filter(b => this.refStatus(b).pending)
+      .map(b => this.state.roasts.find(r => r.batch === b)).filter(Boolean)
+      .sort((a, b) => +b.batch - +a.batch);
+    const byLot = {};
+    this.state.roasts.forEach(r => {
+      const dd = this.dryDelta(r.batch);
+      if (dd == null || Math.abs(dd) <= 30) return;
+      (byLot[r.bean] = byLot[r.bean] || []).push({ batch: r.batch, dd });
+    });
+    const lots = Object.keys(byLot).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const gotoRoast = (b) => () => { this.setState({ page: "log" }); this.patch("c", { sel: b, status: "all", process: "all", query: "", dateFrom: "", dateTo: "" }); };
+    return [
+      {
+        action: "Cup this reference roast", why: "reference roasts that have not been cupped yet",
+        n: pad2(anchors.length), none: anchors.length === 0, any: anchors.length > 0,
+        items: anchors.map(r => ({
+          tag: r.batch, title: r.bean, batch: r.batch, bean: r.bean, statusColor: ACCENT,
+          note: this.refStatus(r.batch).label + " \u00b7 " + r.date + " \u00b7 DTR " + r.dtr.toFixed(1) + "%",
+          actionLabel: "Cup it", onClick: gotoRoast(r.batch),
+          mClick: () => this.setState({ msel: r.batch, mpage: "cup", cupping: r.batch }),
+          onAction: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.setState({ page: "log", cupping: r.batch }); }
+        }))
+      },
+      {
+        action: "Re-check heat tolerance", why: "drying missing its expected range by more than \u00b130 s",
+        n: pad2(lots.length), none: lots.length === 0, any: lots.length > 0,
+        items: lots.map(bean => {
+          const hits = byLot[bean];
+          const worst = hits.slice().sort((a, b) => Math.abs(b.dd) - Math.abs(a.dd))[0];
+          const fam = FAMILY_LABEL[this.lotMeta(bean).family];
+          return {
+            tag: pad2(hits.length), title: bean, batch: pad2(hits.length), bean, statusColor: "#8A6D1F",
+            note: "Set to " + fam + " \u00b7 " + hits.length + (hits.length === 1 ? " roast" : " roasts") + " off \u00b7 worst " + sgn(worst.dd) + " s",
+            actionLabel: "Re-check",
+            onClick: () => { this.setState({ page: "log" }); this.patch("c", { query: bean, status: "all", process: "all" }); },
+            mClick: () => this.openLotEdit(bean),
+            onAction: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.openLotEdit(bean); }
+          };
+        })
+      }
+    ];
   }
 
   setField(batch, key, val) {
@@ -1185,7 +2159,7 @@ class Component extends DCLogic {
     if (!r) return { open: false, fields: [], statusChips: [] };
     const dev = Math.max(0, secs(r.drop) - secs(r.fc));
     const field = (k, key, ph, unit) => ({
-      k, ph: ph || "—", unit: unit || "",
+      k, ph: ph === "" ? "" : (ph || "—"), unit: unit || "",
       value: r[key] === 0 || r[key] == null || r[key] === "0:00" ? "" : String(r[key]),
       onChange: (e) => this.setField(batch, key, e.target.value)
     });
@@ -1200,18 +2174,23 @@ class Component extends DCLogic {
       dateField: { value: r.date, onChange: (e) => this.setField(batch, "date", e.target.value) },
       processLabel: r.process || "—",
       photoId: "curve-" + batch,
+      strip: this.strip(batch),
+      refStatus: this.refStatus(batch),
+      openRun: () => this.setState({ runSheet: batch }),
+      hasPlan: !!this.state.plans[batch],
+      advisor: this.advisorFor(batch),
       photoLabel: "Batch " + batch + " — roast curve",
       fields: [
-        field("Green in", "green", "600", "g"),
-        field("Roasted out", "out", "512", "g"),
-        field("Charge temp", "charge", "198", "°C"),
+        field("Green in", "green", "1000", "g"),
+        field("Roasted out", "out", "", "g"),
+        field("Charge temp", "charge", "211", "°C"),
         field("Turning point", "tp", "1:04", "min"),
         field("TP temp", "tpTemp", "88", "°C"),
         field("Dry end", "dry", "4:52", "min"),
         field("First crack", "fc", "8:06", "min"),
-        field("FC temp", "fcTemp", "196", "°C"),
+        field("FC temp", "fcTemp", "", "°C"),
         field("Drop", "drop", "9:44", "min"),
-        field("Drop temp", "dropTemp", "207", "°C")
+        field("Drop temp", "dropTemp", "", "°C")
       ],
       derived: [
         { k: "Weight loss", v: r.green > 0 && r.out > 0 ? (((r.green - r.out) / r.green) * 100).toFixed(1) + "%" : "—" },
@@ -1252,6 +2231,7 @@ class Component extends DCLogic {
       })),
       judged: cup.reduce((a, n) => a + n, 0).toFixed(2),
       total: total.toFixed(2),
+      ...this.outcomePicker(batch),
       notes: { value: r.notes, onChange: (e) => this.setField(batch, "notes", e.target.value) },
       tagOptions: TAGS.map(t => ({
         label: t,
@@ -1283,8 +2263,11 @@ class Component extends DCLogic {
         }
       },
       close: () => this.setState({ cupping: null, tagQuery: "" }),
+      saveBg: (this.state.outcomes[batch] || {}).primary ? "#111110" : "#B4B0A6",
       save: () => {
-        this.setState(s => ({ cups: { ...s.cups, [batch]: s.cups[batch] || NEW_CUP() }, cupping: null, tagQuery: "" }));
+        const o = this.state.outcomes[batch] || {};
+        if (!o.primary) return;
+        this.setState(s => ({ cups: { ...s.cups, [batch]: s.cups[batch] || NEW_CUP() }, cupping: null, tagQuery: "", anchors: s.anchors[batch] ? { ...s.anchors, [batch]: o.primary === "Sweet & clear" ? "approved" : "rejected" } : s.anchors }));
         this.setStatus(batch, "cupped");
       }
     };
@@ -1493,9 +2476,12 @@ class Component extends DCLogic {
         }));
       })(),
       isNewLot: !!(v.draft || "").trim() && !this.lots().some(l => l.bean.toLowerCase() === v.draft.trim().toLowerCase()),
-      openAdd: () => this.patch("c", { addOpen: true }),
-      closeAdd: () => this.patch("c", { addOpen: false, draft: "" }),
-      saveAdd: () => this.addDraft(this.state.c.draft)
+      openAdd: () => this.patch("c", { addOpen: true, step: "bean" }),
+      closeAdd: () => { this.setState({ planDraft: null }); this.patch("c", { addOpen: false, draft: "", step: "bean" }); },
+      saveAdd: () => this.addDraft(this.state.c.draft),
+      stepBean: (v.step || "bean") === "bean",
+      stepPlan: (v.step || "bean") === "plan",
+      toPlan: () => { this.setState({ planDraft: this.newPlanDraft((v.draft || "").trim()) }); this.patch("c", { step: "plan" }); }
     };
   }
 
@@ -1549,6 +2535,16 @@ class Component extends DCLogic {
       variety: { value: d.variety, onChange: set("variety") },
       altitude: { value: d.altitude, onChange: set("altitude") },
       arrival: { value: d.arrival, onChange: set("arrival") },
+      density: { value: d.density || "", onChange: set("density") },
+      moisture: { value: d.moisture || "", onChange: set("moisture") },
+      familyChips: FAMILIES.map(f => ({
+        label: FAMILY_CHIP[f],
+        bd: d.family === f ? ACCENT : "#DDDAD1",
+        bg: d.family === f ? "#FFFFFF" : "transparent",
+        fg: d.family === f ? ACCENT : "#9A968A",
+        onClick: () => this.setState(s => ({ lotForm: { ...s.lotForm, family: f } }))
+      })),
+      confChips: CONFIDENCES.map(cf => ({ label: cf, ...chip(d.confidence === cf), onClick: () => this.setState(s => ({ lotForm: { ...s.lotForm, confidence: cf } })) })),
       ...this.procField(d.process, (p) => this.setState(s => ({ lotForm: { ...s.lotForm, process: p }, procQuery: "" }))),
       canSave: !!d.bean.trim(),
       isEdit: !!d.orig,
@@ -1604,6 +2600,8 @@ class Component extends DCLogic {
         origin: (base.origin || (roast && roast.origin) || "").replace(/^—$/, ""),
         producer: base.producer || "", variety: base.variety || "",
         altitude: base.altitude || "", arrival: base.arrival || "",
+        density: this.lotMeta(bean).density, moisture: this.lotMeta(bean).moisture,
+        family: this.lotMeta(bean).family, confidence: this.lotMeta(bean).confidence,
         process: base.process || (roast && roast.process) || ""
       },
       procQuery: "", mpage: "lot"
@@ -1697,10 +2695,13 @@ class Component extends DCLogic {
       });
       return { action, n: String(items.length).padStart(2, "0"), items, any: items.length > 0, none: items.length === 0 };
     };
+    const att = this.attention();
+    const mgrp = (g) => ({ action: g.action, n: g.n, none: g.none, any: g.any, items: g.items.map(i => ({ statusColor: i.statusColor, batch: i.batch, bean: i.bean, note: i.note, onClick: i.mClick })) });
     const todo = [
       grp("ready", "Cup now", () => "Rested and waiting on the table"),
       grp("draft", "Add details", () => "Photo attached · curve points missing"),
-      grp("resting", "Wait", () => "Degassing — 4 days left")
+      grp("resting", "Wait", () => "Degassing — 4 days left"),
+      mgrp(att[0]), mgrp(att[1])
     ];
     return {
       nav: this.navFor(mpage, (k) => this.setState({ mpage: k })),
@@ -1708,7 +2709,7 @@ class Component extends DCLogic {
       todoCount: this.state.roasts.filter(r => r.status !== "cupped").length,
       isToday: mpage === "today", isLog: mpage === "log", isDetail: mpage === "detail",
       isLots: mpage === "lots", isRoasters: mpage === "roasters", isEntry: mpage === "entry",
-      showTabs: mpage !== "entry" && mpage !== "edit" && mpage !== "cup" && mpage !== "lot",
+      showTabs: mpage !== "entry" && mpage !== "edit" && mpage !== "cup" && mpage !== "lot" && mpage !== "plan" && mpage !== "run",
       isEdit: mpage === "edit", isCup: mpage === "cup", isLotForm: mpage === "lot" && !!this.state.lotForm,
       tabRoast: (this.state.mtab || "roast") === "roast",
       tabNotes: (this.state.mtab || "roast") === "notes",
@@ -1721,7 +2722,16 @@ class Component extends DCLogic {
         };
         return acc;
       }, {}),
-      openLot: () => this.setState({ lotForm: { orig: null, bean: "", origin: "", producer: "", variety: "", altitude: "", arrival: "", process: "" }, mpage: "lot" }),
+      isPlan: mpage === "plan",
+      isRun: mpage === "run",
+      runBack: () => this.setState({ runSheet: null, mpage: this.state.runFrom || "log" }),
+      runFromPlan: () => this.setState({ runSheet: "draft", runFrom: "plan", mpage: "run" }),
+      runFromEdit: () => this.setState({ runSheet: this.state.editing, runFrom: "edit", mpage: "run" }),
+      planTo: () => this.setState({ planDraft: this.newPlanDraft((this.state.c.draft || "").trim()), mpage: "plan" }),
+      planBack: () => this.setState({ mpage: "entry" }),
+      planSkip: () => this.addDraft(this.state.c.draft, "mobile"),
+      planSave: () => this.addDraft(this.state.c.draft, "mdetails", { ...this.state.planDraft }),
+      openLot: () => this.setState({ lotForm: { orig: null, bean: "", origin: "", producer: "", variety: "", altitude: "", arrival: "", density: "", moisture: "", family: "B", confidence: "Low", process: "" }, mpage: "lot" }),
       cancelLot: () => this.setState({ lotForm: null, procQuery: "", mpage: "lots" }),
       saveLot: () => this.commitLot("lots"),
       openEdit: () => this.setState({ editing: msel, mpage: "edit" }),
@@ -1732,7 +2742,7 @@ class Component extends DCLogic {
       doneEdit: () => this.setState({ editing: null, mpage: "detail" }),
       cancelEdit: () => this.setState({ editing: null, mpage: "detail" }),
       cancelCup: () => this.setState({ cupping: null, mpage: "detail" }),
-      doneCup: () => { const b = this.state.cupping; this.setState(s => ({ cups: { ...s.cups, [b]: s.cups[b] || NEW_CUP() }, cupping: null, mpage: "detail" })); this.setStatus(b, "cupped"); },
+      doneCup: () => { const b = this.state.cupping; const o = this.state.outcomes[b] || {}; if (!o.primary) return; this.setState(s => ({ cups: { ...s.cups, [b]: s.cups[b] || NEW_CUP() }, cupping: null, mpage: "detail", anchors: s.anchors[b] ? { ...s.anchors, [b]: o.primary === "Sweet & clear" ? "approved" : "rejected" } : s.anchors })); this.setStatus(b, "cupped"); },
       saveEntry: () => this.addDraft(this.state.c.draft, "mobile")
     };
   }
@@ -1746,8 +2756,8 @@ class Component extends DCLogic {
     const pick = (st) => all.filter(r => r.status === st);
     const page = this.state.page;
     return {
-      c, m: this.mobile(), form: this.form(), cup: this.cupForm(), lot: this.lotSheet(), rp: this.roasterPage(),
-      openLotForm: () => this.setState({ lotForm: { orig: null, bean: "", origin: "", producer: "", variety: "", altitude: "", arrival: "", process: "" } }),
+      c, m: this.mobile(), form: this.form(), cup: this.cupForm(), lot: this.lotSheet(), rp: this.roasterPage(), plan: this.planCard(), tips: this.tips(), run: this.runSheet(),
+      openLotForm: () => this.setState({ lotForm: { orig: null, bean: "", origin: "", producer: "", variety: "", altitude: "", arrival: "", density: "", moisture: "", family: "B", confidence: "Low", process: "" } }),
       lotSortCols: (() => {
         const cols = [
           { key: "bean", label: "Bean / lot", align: "left" },
@@ -1772,6 +2782,7 @@ class Component extends DCLogic {
         }));
       })(),
       d: {
+        attention: this.attention(),
         lots: this.lots(), draft: pick("draft"), resting: pick("resting"), ready: pick("ready"),
         nDraft: pick("draft").length, nResting: pick("resting").length, nReady: pick("ready").length,
         recent: all.filter(r => r.status === "cupped").slice(0, 6),
