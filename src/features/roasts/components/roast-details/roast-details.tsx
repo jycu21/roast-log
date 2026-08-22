@@ -208,6 +208,17 @@ export function RoastDetails({ roastId }: { roastId: string }) {
           >
             Record cupping
           </Link>
+          {/* Reading the sheet should not mean opening the edit form. It is a
+              document you follow at the machine, not a thing you change. */}
+          <Link
+            to="/roasts/$roastId/run-sheet"
+            params={{ roastId: roast.id }}
+            search={true}
+            resetScroll={false}
+            className="cursor-pointer border border-brass px-4 py-2.5 text-10 font-semibold tracking-label-lg uppercase text-brass hover:bg-brass hover:text-paper"
+          >
+            Run sheet
+          </Link>
         </div>
         </div>
 

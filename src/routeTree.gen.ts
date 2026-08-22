@@ -21,6 +21,7 @@ import { Route as RoastsIndexRouteImport } from './routes/roasts/index'
 import { Route as RoastsRoastIdRouteImport } from './routes/roasts/$roastId'
 import { Route as RoastsRoastIdCuppingRouteImport } from './routes/roasts/$roastId.cupping'
 import { Route as RoastsRoastIdEditRouteImport } from './routes/roasts/$roastId.edit'
+import { Route as RoastsRoastIdRunSheetRouteImport } from './routes/roasts/$roastId.run-sheet'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -82,6 +83,11 @@ const RoastsRoastIdEditRoute = RoastsRoastIdEditRouteImport.update({
   path: '/edit',
   getParentRoute: () => RoastsRoastIdRoute,
 } as any)
+const RoastsRoastIdRunSheetRoute = RoastsRoastIdRunSheetRouteImport.update({
+  id: '/run-sheet',
+  path: '/run-sheet',
+  getParentRoute: () => RoastsRoastIdRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -96,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/roasts/': typeof RoastsIndexRoute
   '/roasts/$roastId/cupping': typeof RoastsRoastIdCuppingRoute
   '/roasts/$roastId/edit': typeof RoastsRoastIdEditRoute
+  '/roasts/$roastId/run-sheet': typeof RoastsRoastIdRunSheetRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -108,6 +115,7 @@ export interface FileRoutesByTo {
   '/roasts': typeof RoastsIndexRoute
   '/roasts/$roastId/cupping': typeof RoastsRoastIdCuppingRoute
   '/roasts/$roastId/edit': typeof RoastsRoastIdEditRoute
+  '/roasts/$roastId/run-sheet': typeof RoastsRoastIdRunSheetRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -123,6 +131,7 @@ export interface FileRoutesById {
   '/roasts/': typeof RoastsIndexRoute
   '/roasts/$roastId/cupping': typeof RoastsRoastIdCuppingRoute
   '/roasts/$roastId/edit': typeof RoastsRoastIdEditRoute
+  '/roasts/$roastId/run-sheet': typeof RoastsRoastIdRunSheetRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -139,6 +148,7 @@ export interface FileRouteTypes {
     | '/roasts/'
     | '/roasts/$roastId/cupping'
     | '/roasts/$roastId/edit'
+    | '/roasts/$roastId/run-sheet'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -151,6 +161,7 @@ export interface FileRouteTypes {
     | '/roasts'
     | '/roasts/$roastId/cupping'
     | '/roasts/$roastId/edit'
+    | '/roasts/$roastId/run-sheet'
   id:
     | '__root__'
     | '/'
@@ -165,6 +176,7 @@ export interface FileRouteTypes {
     | '/roasts/'
     | '/roasts/$roastId/cupping'
     | '/roasts/$roastId/edit'
+    | '/roasts/$roastId/run-sheet'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -261,6 +273,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RoastsRoastIdEditRouteImport
       parentRoute: typeof RoastsRoastIdRoute
     }
+    '/roasts/$roastId/run-sheet': {
+      id: '/roasts/$roastId/run-sheet'
+      path: '/run-sheet'
+      fullPath: '/roasts/$roastId/run-sheet'
+      preLoaderRoute: typeof RoastsRoastIdRunSheetRouteImport
+      parentRoute: typeof RoastsRoastIdRoute
+    }
   }
 }
 
@@ -283,11 +302,13 @@ const GreenLotsRouteRouteWithChildren = GreenLotsRouteRoute._addFileChildren(
 interface RoastsRoastIdRouteChildren {
   RoastsRoastIdCuppingRoute: typeof RoastsRoastIdCuppingRoute
   RoastsRoastIdEditRoute: typeof RoastsRoastIdEditRoute
+  RoastsRoastIdRunSheetRoute: typeof RoastsRoastIdRunSheetRoute
 }
 
 const RoastsRoastIdRouteChildren: RoastsRoastIdRouteChildren = {
   RoastsRoastIdCuppingRoute: RoastsRoastIdCuppingRoute,
   RoastsRoastIdEditRoute: RoastsRoastIdEditRoute,
+  RoastsRoastIdRunSheetRoute: RoastsRoastIdRunSheetRoute,
 }
 
 const RoastsRoastIdRouteWithChildren = RoastsRoastIdRoute._addFileChildren(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../../test/render";
 
@@ -50,5 +50,41 @@ describe("the roast detail tabs", () => {
     expect(
       within(tabs).getByRole("tab", { name: "Roast metrics" }).className,
     ).toContain("rule-b-tab-off");
+  });
+});
+
+describe("the run sheet from the pane", () => {
+  it("is one click from the roast, without opening the edit form", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasts/roast-10");
+
+    await user.click(await screen.findByRole("link", { name: "Run sheet" }));
+
+    // Anchor on the content, not the dialog: the pending state is a dialog
+    // too, so findByRole resolves against it before the query lands.
+    expect(await screen.findByText("Preheat")).toBeInTheDocument();
+    // Crucially not the form.
+    expect(screen.queryByRole("button", { name: /Save as ready/ })).toBeNull();
+  });
+
+  it("has its own URL, so a refresh keeps it", async () => {
+    renderApp("/roasts/roast-10/run-sheet");
+    const preheat = await screen.findByText("Preheat");
+    const sheet = preheat.closest('[role="dialog"]') as HTMLElement;
+    // Scoped: "Drop" is also a metric label in the pane behind.
+    expect(within(sheet).getByText("Drop")).toBeInTheDocument();
+  });
+
+  it("closes back to the roast", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/roasts/roast-10/run-sheet");
+    const preheat = await screen.findByText("Preheat");
+    const sheet = preheat.closest('[role="dialog"]') as HTMLElement;
+
+    await user.click(within(sheet).getByRole("button", { name: "Close" }));
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe("/roasts/roast-10"),
+    );
   });
 });

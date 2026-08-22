@@ -14,7 +14,7 @@ import { advisorCard } from "../../lib/advisor";
 import { ComparisonStripPanel } from "./comparison-strip-panel";
 import { AdvisorPanel } from "./advisor-card";
 import { RunSheetView } from "../run-sheet/run-sheet";
-import { buildRunSheet } from "../../lib/run-sheet";
+import { runSheetForRoast } from "../../lib/run-sheet-for-roast";
 import { Modal } from "../../../../shared/ui/modal";
 import { RouteNotFound, RoutePending } from "../../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
@@ -408,36 +408,10 @@ export function RoastEditForm({
       </div>
 
       {runSheetOpen ? (
+        // Stays a sub-overlay rather than a link to the route: navigating away
+        // from a half-filled form to read a document would discard the edits.
         <RunSheetView
-          // Built from the resolved plan, so a roast with no plan still gets a
-          // sheet off its lot's defaults — and the header says which it is.
-          sheet={buildRunSheet({
-            plan,
-            lotName: roast.greenLot.name,
-            batch: roast.batch,
-            reference: roast.plan?.referenceRoast
-              ? {
-                  batch: roast.plan.referenceRoast.batch,
-                  lotName: roast.plan.referenceRoast.greenLot.name,
-                  turningPointSeconds:
-                    roast.plan.referenceRoast.turningPointSeconds,
-                  dryEndSeconds: roast.plan.referenceRoast.dryEndSeconds,
-                  firstCrackSeconds:
-                    roast.plan.referenceRoast.firstCrackSeconds,
-                  dropSeconds: roast.plan.referenceRoast.dropSeconds,
-                  chargeTempC: roast.plan.referenceRoast.chargeTempC,
-                  firstCrackTempC: roast.plan.referenceRoast.firstCrackTempC,
-                  dropTempC: roast.plan.referenceRoast.dropTempC,
-                }
-              : null,
-            lastLoggedBeadTemps:
-              roast.firstCrackTempC != null && roast.dropTempC != null
-                ? {
-                    firstCrackTempC: roast.firstCrackTempC,
-                    dropTempC: roast.dropTempC,
-                  }
-                : null,
-          })}
+          sheet={runSheetForRoast(roast)}
           onDismiss={() => setRunSheetOpen(false)}
         />
       ) : null}

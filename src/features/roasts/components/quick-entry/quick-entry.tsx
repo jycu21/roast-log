@@ -48,7 +48,12 @@ export function QuickEntry({
 }: {
   onDismiss: () => void;
   /** Called after the roast is really saved. Cancel does not call it. */
-  onLogged?: () => void;
+  /**
+   * Called once the roast is really saved. `roastId` is null only if the
+   * mutation returned nothing; `planned` says whether a plan went with it,
+   * which decides where the caller lands.
+   */
+  onLogged?: (roastId: string | null, planned: boolean) => void;
 }) {
   useModalShell(onDismiss);
   const titleId = useId();
@@ -253,7 +258,7 @@ export function QuickEntry({
             () => undefined,
           );
         }
-        onLogged?.();
+        onLogged?.(saved?.id ?? null, attach !== null);
         onDismiss();
       },
     );

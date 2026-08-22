@@ -148,19 +148,32 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
         <QuickEntry
           onDismiss={quickEntry.clear}
           // The design clears the status filter and the search box on save, so
-          // the draft you just logged is visible instead of hidden behind
-          // whatever you were looking at. Landing on /roasts also puts it in
-          // the pane, since the pane falls back to the first row.
-          onLogged={() =>
+          // the roast you just logged is visible instead of hidden behind
+          // whatever you were looking at.
+          //
+          // Where it lands depends on what was saved. A plan means you are
+          // about to roast, so the run sheet opens straight away. A bare draft
+          // does not: it is just as likely to be a curve you are already happy
+          // with, logged after the fact — so it lands on the roast with the
+          // Run sheet button a click away.
+          onLogged={(roastId, planned) => {
+            const search = (current: Record<string, unknown>) => ({
+              ...current,
+              status: undefined,
+              q: undefined,
+            });
+            if (!roastId) {
+              void navigate({ to: "/roasts", search });
+              return;
+            }
             void navigate({
-              to: "/roasts",
-              search: (current) => ({
-                ...current,
-                status: undefined,
-                q: undefined,
-              }),
-            })
-          }
+              to: planned
+                ? "/roasts/$roastId/run-sheet"
+                : "/roasts/$roastId",
+              params: { roastId },
+              search,
+            });
+          }}
         />
       ) : null}
 

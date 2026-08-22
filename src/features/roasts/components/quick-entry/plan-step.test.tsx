@@ -302,3 +302,42 @@ describe("ΔBT evidence", () => {
     expect(within(dialog).getByLabelText("ΔBT")).toHaveValue("6–7");
   });
 });
+
+/**
+ * Where you land after saving.
+ *
+ * The scenario this exists for: you are standing at the machine, you log the
+ * batch you are about to roast, and you want the run sheet in front of you.
+ */
+describe("after quick entry saves", () => {
+  it("opens the run sheet when a plan was saved", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    await user.click(within(dialog).getByRole("button", { name: /Save plan/ }));
+
+    // The sheet is a route now, so the URL is the assertion.
+    await waitFor(() => {
+      const logged = db.roasts.find((r) => r.batch === "15");
+      expect(logged?.plan).not.toBeNull();
+    });
+    expect(await screen.findByText("Preheat")).toBeInTheDocument();
+  });
+
+  it("lands on the roast, not the run sheet, for a bare draft", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Skip the plan" }),
+    );
+
+    await waitFor(() => {
+      expect(db.roasts.find((r) => r.batch === "15")).toBeDefined();
+    });
+    // A draft is as likely to be a curve already roasted as one about to be.
+    await waitFor(() =>
+      expect(screen.queryByText("Preheat")).not.toBeInTheDocument(),
+    );
+  });
+});
