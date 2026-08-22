@@ -306,25 +306,26 @@ describe("ΔBT evidence", () => {
 /**
  * Where you land after saving.
  *
- * The scenario this exists for: you are standing at the machine, you log the
- * batch you are about to roast, and you want the run sheet in front of you.
+ * Always the roast, plan or not. Saving is not the same as being ready to
+ * roast — you might be planning several batches ahead — so the run sheet never
+ * takes over the screen on save; it stays one click away on the pane.
  */
 describe("after quick entry saves", () => {
-  it("opens the run sheet when a plan was saved", async () => {
+  const savedRoast = () => db.roasts.find((r) => r.batch === "15");
+
+  it("lands on the roast when a plan was saved, not on the run sheet", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
 
     await user.click(within(dialog).getByRole("button", { name: /Save plan/ }));
 
-    // The sheet is a route now, so the URL is the assertion.
-    await waitFor(() => {
-      const logged = db.roasts.find((r) => r.batch === "15");
-      expect(logged?.plan).not.toBeNull();
-    });
-    expect(await screen.findByText("Preheat")).toBeInTheDocument();
+    await waitFor(() => expect(savedRoast()?.plan).not.toBeNull());
+    // The pane, showing the roast that was just logged.
+    expect(await screen.findByRole("link", { name: "Run sheet" })).toBeInTheDocument();
+    expect(screen.queryByText("Preheat")).not.toBeInTheDocument();
   });
 
-  it("lands on the roast, not the run sheet, for a bare draft", async () => {
+  it("lands on the roast for a bare draft too", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
 
@@ -332,12 +333,8 @@ describe("after quick entry saves", () => {
       within(dialog).getByRole("button", { name: "Skip the plan" }),
     );
 
-    await waitFor(() => {
-      expect(db.roasts.find((r) => r.batch === "15")).toBeDefined();
-    });
-    // A draft is as likely to be a curve already roasted as one about to be.
-    await waitFor(() =>
-      expect(screen.queryByText("Preheat")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(savedRoast()).toBeDefined());
+    expect(await screen.findByRole("link", { name: "Run sheet" })).toBeInTheDocument();
+    expect(screen.queryByText("Preheat")).not.toBeInTheDocument();
   });
 });

@@ -151,12 +151,11 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
           // the roast you just logged is visible instead of hidden behind
           // whatever you were looking at.
           //
-          // Where it lands depends on what was saved. A plan means you are
-          // about to roast, so the run sheet opens straight away. A bare draft
-          // does not: it is just as likely to be a curve you are already happy
-          // with, logged after the fact — so it lands on the roast with the
-          // Run sheet button a click away.
-          onLogged={(roastId, planned) => {
+          // Always the roast, whether or not a plan came with it. Saving is
+          // not the same as being ready to roast — you might be planning three
+          // batches ahead — so the run sheet stays one deliberate click away
+          // rather than taking over the screen on save.
+          onLogged={(roastId) => {
             const search = (current: Record<string, unknown>) => ({
               ...current,
               status: undefined,
@@ -167,9 +166,7 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
               return;
             }
             void navigate({
-              to: planned
-                ? "/roasts/$roastId/run-sheet"
-                : "/roasts/$roastId",
+              to: "/roasts/$roastId",
               params: { roastId },
               search,
             });
