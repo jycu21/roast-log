@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+/*
+ * Always reserve the scrollbar gutter.
+ *
+ * Without it the page gains and loses a ~15px scrollbar as you move between
+ * roasts — a cupped roast is taller than an uncupped one — and every column in
+ * the two-pane layout jumps sideways by that much. It reads as the detail pane
+ * changing width when nothing about the pane has changed at all.
+ */
+html {
+  scrollbar-gutter: stable;
+}
+
 /* ---------------------------------------------------------------------------
    Design tokens, ported from Roast Log.dc.html (Claude Design).
    Swiss-minimalist: Müller-Brockmann grid, 1/2/3px rules, brass accent,

@@ -10,17 +10,37 @@ import { useCallback, useRef, useState } from "react";
  *
  * Width is measured from the container's right edge rather than tracked as a
  * delta, so the handle cannot drift away from the pointer during a fast drag.
+ *
+ * THE CEILING IS THE WINDOW, NOT A NUMBER. An earlier version capped this at
+ * 760px, which is an opinion about how much roast detail someone wants to read
+ * at once — and the wrong one on a 32" display. The only real constraint is
+ * that the table stays usable, so the pane may grow until the log is down to
+ * MIN_TABLE_WIDTH and no further. On a narrow window that lands near the old
+ * cap anyway; on a wide one it does not get in the way.
  */
 
 const STORAGE_KEY = "roast-log:pane-width";
 export const DEFAULT_PANE_WIDTH = 460;
-const MIN_WIDTH = 360;
-const MAX_WIDTH = 760;
+const MIN_WIDTH = 320;
+/** What the roast table needs to still be worth looking at. */
+const MIN_TABLE_WIDTH = 420;
+/** Only a backstop for a stored value read before the container is measured. */
+const ABSOLUTE_MAX = 2400;
 /** One press of an arrow key. Shift multiplies it — see onKeyDown below. */
 const KEY_STEP = 16;
 
-const clamp = (value: number) =>
-  Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(value)));
+/**
+ * `available` is the container width when it is known. It is not during the
+ * first render — the ref has not attached yet — so the stored value is clamped
+ * against the absolute backstop and re-clamped properly on the first drag.
+ */
+const clamp = (value: number, available?: number) => {
+  const ceiling =
+    available === undefined
+      ? ABSOLUTE_MAX
+      : Math.max(MIN_WIDTH, available - MIN_TABLE_WIDTH);
+  return Math.min(ceiling, Math.max(MIN_WIDTH, Math.round(value)));
+};
 
 function readStored(): number {
   if (typeof window === "undefined") return DEFAULT_PANE_WIDTH;
@@ -33,10 +53,20 @@ export function usePaneWidth() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(readStored);
 
-  const persist = useCallback((next: number) => {
-    setWidth(next);
+  /**
+   * Takes an updater rather than a value so keyboard stepping stays correct
+   * under batching: holding an arrow key fires faster than React re-renders,
+   * and a handler closing over `width` would apply the same stale step over
+   * and over — one press worth of movement for twenty presses of input.
+   */
+  const persist = useCallback((next: (current: number) => number) => {
+    let settled = 0;
+    setWidth((current) => {
+      settled = next(current);
+      return settled;
+    });
     try {
-      window.localStorage.setItem(STORAGE_KEY, String(next));
+      window.localStorage.setItem(STORAGE_KEY, String(settled));
     } catch {
       // Private browsing, quota, a blocked origin — none of which should stop
       // the drag from working for the rest of the session.
@@ -54,16 +84,18 @@ export function usePaneWidth() {
       // it will immediately.
       handle.setPointerCapture(event.pointerId);
 
-      const right = container.getBoundingClientRect().right;
+      const box = container.getBoundingClientRect();
+      const right = box.right;
+      const available = box.width;
 
       const onMove = (move: PointerEvent) =>
-        setWidth(clamp(right - move.clientX));
+        setWidth(clamp(right - move.clientX, available));
 
       const onUp = (up: PointerEvent) => {
         handle.releasePointerCapture(up.pointerId);
         handle.removeEventListener("pointermove", onMove);
         handle.removeEventListener("pointerup", onUp);
-        persist(clamp(right - up.clientX));
+        persist(() => clamp(right - up.clientX, available));
       };
 
       handle.addEventListener("pointermove", onMove);
@@ -75,29 +107,32 @@ export function usePaneWidth() {
   const onKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
       const step = event.shiftKey ? KEY_STEP * 4 : KEY_STEP;
+      const available = containerRef.current?.getBoundingClientRect().width;
       // Left widens the pane, because the pane is on the right — dragging the
       // divider left makes it bigger.
-      if (event.key === "ArrowLeft") persist(clamp(width + step));
-      else if (event.key === "ArrowRight") persist(clamp(width - step));
-      else if (event.key === "Home") persist(DEFAULT_PANE_WIDTH);
+      if (event.key === "ArrowLeft") {
+        persist((current) => clamp(current + step, available));
+      } else if (event.key === "ArrowRight") {
+        persist((current) => clamp(current - step, available));
+      } else if (event.key === "Home") persist(() => DEFAULT_PANE_WIDTH);
       else return;
       event.preventDefault();
     },
-    [persist, width],
+    [persist],
   );
 
   return {
     containerRef,
     width,
     /** Double-click the divider to snap back to the design's 460px. */
-    reset: () => persist(DEFAULT_PANE_WIDTH),
+    reset: () => persist(() => DEFAULT_PANE_WIDTH),
     handleProps: {
       role: "separator" as const,
       "aria-label": "Resize the roast pane",
       "aria-orientation": "vertical" as const,
       "aria-valuenow": width,
       "aria-valuemin": MIN_WIDTH,
-      "aria-valuemax": MAX_WIDTH,
+      "aria-valuemax": ABSOLUTE_MAX,
       tabIndex: 0,
       onPointerDown,
       onKeyDown,

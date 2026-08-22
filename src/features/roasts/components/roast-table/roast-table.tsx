@@ -172,7 +172,9 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
         style={{ "--pane-w": `${pane_.width}px` } as React.CSSProperties}
         className="lg:grid lg:grid-cols-[1fr_var(--pane-w)] lg:min-h-[660px]"
       >
-      <div className="lg:rule-r-ink">
+      {/* min-w-0: a grid item's automatic minimum is its content, so without it
+          a wide row could push the track past the width the divider set. */}
+      <div className="min-w-0 lg:rule-r-ink">
       <div className="flex items-center gap-4 px-6 pt-4 sm:px-10">
         <input
           value={search.q ?? ""}
@@ -334,7 +336,7 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
       {/* `self-start` opts the pane out of stretching so it can stick; the
           height cap gives it its own scrollbar when the roast is taller than
           the viewport, and none at all when it fits. */}
-      <div className="relative lg:sticky lg:top-0 lg:max-h-screen lg:self-start lg:overflow-y-auto">
+      <div className="relative min-w-0 lg:sticky lg:top-0 lg:max-h-screen lg:self-start lg:overflow-y-auto lg:[scrollbar-gutter:stable]">
         {/* Sits over the ink rule. 9px of grab area for a 1px line, because a
             1px target is not a target. */}
         <div
