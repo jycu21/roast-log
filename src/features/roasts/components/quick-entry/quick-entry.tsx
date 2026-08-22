@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@apollo/client/react";
 import {
   RoastEntryOptionsQuery,
   ReferenceRoastsQuery,
+  ObservedDeltaBtQuery,
   SaveRoastPlanMutation,
   type LogRoastData,
 } from "../../graphql/roasts.graphql";
@@ -94,6 +95,19 @@ export function QuickEntry({
   const [runSheetOpen, setRunSheetOpen] = useState(false);
   const [savePlan] = useMutation(SaveRoastPlanMutation);
   const referenceQuery = useQuery(ReferenceRoastsQuery, { skip: plan === null });
+
+  // Quick entry does not ask for a batch size, so the comparison is against
+  // the lot's usual size — the seeded roasts are 600 g. Once the roast exists
+  // and has a real green-in weight, roast details asks the same question with
+  // the actual number.
+  const evidenceQuery = useQuery(ObservedDeltaBtQuery, {
+    skip: plan === null,
+    variables: {
+      batchSizeGrams: 600,
+      cupGoal: plan?.cupGoal ?? "OMNI",
+      excludeRoastId: null,
+    },
+  });
 
   const lotTolerance = matched?.heatTolerance ?? "MEDIUM";
 
@@ -331,6 +345,7 @@ export function QuickEntry({
             lotTolerance={lotTolerance}
             lotConfidence={matched?.toleranceConfidence ?? "LOW"}
             references={references}
+            deltaBtEvidence={evidenceQuery.data?.observedDeltaBt ?? null}
             onBack={() => setPlan(null)}
             onSkip={() => void submit(null)}
             onSave={() => void submit(plan)}

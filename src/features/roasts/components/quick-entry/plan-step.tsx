@@ -16,6 +16,8 @@ import { CUP_GOALS, CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
 import { EMPTY } from "../../../../shared/lib/format";
 import { Tip } from "../../../../shared/ui/tip";
 import type { PlanDraft } from "../../lib/plan-draft";
+import { DeltaBtEvidence } from "./delta-bt-evidence";
+import type { ObservedEvidence } from "../../lib/observed-evidence";
 
 /**
  * The plan step — quick entry's optional second screen.
@@ -54,6 +56,7 @@ export function PlanStep({
   lotTolerance,
   lotConfidence,
   references,
+  deltaBtEvidence,
   onBack,
   onSkip,
   onSave,
@@ -66,6 +69,8 @@ export function PlanStep({
   lotTolerance: HeatToleranceValue;
   lotConfidence: ConfidenceValue;
   references: readonly ReferenceOption[];
+  /** This roaster's own history. Null while it loads; never auto-applied. */
+  deltaBtEvidence: ObservedEvidence | null;
   onBack: () => void;
   onSkip: () => void;
   onSave: () => void;
@@ -136,10 +141,10 @@ export function PlanStep({
           <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
             Expected milestones
           </span>
-          {/* Brass, and always present. The plan is a guess until the log has
-              enough roasts to argue with it, and the design says so out loud. */}
+          {/* The cup goal's bands are authored constants with no source. Say
+              so rather than letting them read as a measured target. */}
           <span className="font-mono text-11 text-brass">
-            low confidence until more roasts are logged
+            starting estimate · heuristic
           </span>
         </div>
 
@@ -190,6 +195,17 @@ export function PlanStep({
           value={draft.deltaBtC}
           onChange={(next) => onChange({ ...draft, deltaBtC: next })}
         />
+        {deltaBtEvidence ? (
+          <DeltaBtEvidence
+            evidence={deltaBtEvidence}
+            onAdopt={(range) =>
+              onChange({
+                ...draft,
+                deltaBtC: `${range.low.toFixed(1)}–${range.high.toFixed(1)}`,
+              })
+            }
+          />
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">

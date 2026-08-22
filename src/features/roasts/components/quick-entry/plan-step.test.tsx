@@ -110,11 +110,11 @@ describe("the plan step", () => {
     expect(within(dialog).getByLabelText("Charge")).toHaveValue("212–214");
   });
 
-  it("says the plan is low confidence, always", async () => {
+  it("labels the targets as a heuristic, not a sourced number", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
     expect(
-      within(dialog).getByText("low confidence until more roasts are logged"),
+      within(dialog).getByText("starting estimate · heuristic"),
     ).toBeInTheDocument();
   });
 
@@ -263,5 +263,42 @@ describe("ΔBT", () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
     expect(within(dialog).getAllByText(/^Batch \d/)).toHaveLength(1);
+  });
+});
+
+/**
+ * The evidence row under ΔBT.
+ *
+ * The seed has one planned roast (batch 10, fruity black) so the default omni
+ * comparison finds nothing — which is itself the case worth pinning, because
+ * the empty state is what a real roaster sees for months.
+ */
+describe("ΔBT evidence", () => {
+  it("says plainly when there is no comparable history", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    expect(
+      await within(dialog).findByText(/No comparable roasts logged yet/),
+    ).toBeInTheDocument();
+  });
+
+  it("never offers a suggestion it cannot support", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    await within(dialog).findByText(/No comparable roasts logged yet/);
+
+    expect(
+      within(dialog).queryByRole("button", { name: /Use suggested range/ }),
+    ).toBeNull();
+  });
+
+  it("leaves the estimate alone — nothing is applied without asking", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    await within(dialog).findByText(/No comparable roasts logged yet/);
+
+    // Still the cup goal's heuristic, untouched by whatever the log holds.
+    expect(within(dialog).getByLabelText("ΔBT")).toHaveValue("6–7");
   });
 });

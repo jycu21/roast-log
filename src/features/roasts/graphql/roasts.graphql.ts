@@ -450,3 +450,23 @@ export const ReferenceRoastsQuery = graphql(`
     }
   }
 `);
+
+/** Evidence for the plan step's ΔBT row. Never changes the number by itself. */
+export const ObservedDeltaBtQuery = graphql(`
+  query ObservedDeltaBt(
+    $batchSizeGrams: Int!
+    $cupGoal: CupGoal!
+    $excludeRoastId: ID
+  ) {
+    observedDeltaBt(
+      batchSizeGrams: $batchSizeGrams
+      cupGoal: $cupGoal
+      excludeRoastId: $excludeRoastId
+    ) {
+      excludedCount
+      approved { n uniqueCoffeeCount values median q1 q3 min max }
+      rejectedUnder { n uniqueCoffeeCount values median q1 q3 min max }
+      rejectedOver { n uniqueCoffeeCount values median q1 q3 min max }
+    }
+  }
+`);

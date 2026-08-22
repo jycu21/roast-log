@@ -41,47 +41,80 @@ export const OUTCOME_LABEL: Record<OutcomeValue, string> = {
   UNDERDEVELOPED: "Underdeveloped",
 };
 
+/**
+ * Which end of DEVELOPMENT an outcome points at.
+ *
+ * The single semantic source for this classification. The advisor renders the
+ * rule text; the observed-evidence statistics read this field. Two modules
+ * separately deciding that "Grassy" means underdeveloped is how they end up
+ * disagreeing after someone edits one of them.
+ *
+ * OTHER is not neutral evidence — it is EXCLUDED. If our own rule says the fix
+ * is a charge or Maillard change, that roast says nothing about where the
+ * development window should sit, and folding it in as a middling data point
+ * would drag the range toward whatever it happened to measure.
+ */
+export type DevelopmentDirection = "UNDER" | "OVER" | "OTHER";
+
 export interface AdvisorRule {
   id: string;
   /** One sentence, one change. Rendered verbatim. */
   text: string;
+  /** Derived from what the rule actually does, not from the outcome's name. */
+  development: DevelopmentDirection;
 }
 
 export const ADVISOR_RULES: Record<OutcomeValue, AdvisorRule> = {
   ASHY: {
     id: "R-07",
     text: "Drop 3°C earlier — the finish is picking up scorch, not roast.",
+    development: "OVER",
   },
   BAKED: {
     id: "R-02",
     text: "Raise charge 2°C next roast — the front half is starving.",
+    development: "OTHER",
   },
   BITTER_FINISH: {
     id: "R-09",
     text: "Shorten development by 10 s and leave the drop temperature alone.",
+    development: "OVER",
   },
   FLAT: {
     id: "R-11",
     text: "Hold charge and stretch Maillard by 15 s — sweetness is arriving too late.",
+    development: "OTHER",
   },
   GRASSY: {
     id: "R-01",
     text: "Extend development by 15 s; the bean is leaving the drum under-cooked.",
+    development: "UNDER",
   },
-  HARSH_ACIDITY: { id: "R-05", text: "Add 12 s to Maillard." },
+  HARSH_ACIDITY: {
+    id: "R-05",
+    text: "Add 12 s to Maillard.",
+    development: "OTHER",
+  },
   MUTED_SWEETNESS: {
     id: "R-04",
     text: "Hold full heat 15 s longer early — bring the dry end forward with energy, not the clock.",
+    development: "OTHER",
   },
-  ROASTY: { id: "R-08", text: "Drop 2°C earlier." },
+  ROASTY: { id: "R-08", text: "Drop 2°C earlier.", development: "OVER" },
   SWEET_AND_CLEAR: {
     id: "R-00",
     text: "Repeat this roast unchanged and log it as the reference roast for this lot.",
+    development: "OTHER",
   },
-  THIN_BODY: { id: "R-06", text: "Add 10 s of development." },
+  THIN_BODY: {
+    id: "R-06",
+    text: "Add 10 s of development.",
+    development: "UNDER",
+  },
   UNDERDEVELOPED: {
     id: "R-03",
     text: "Push development 20 s longer, keeping first crack in the same window.",
+    development: "UNDER",
   },
 };
 

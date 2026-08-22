@@ -21,6 +21,10 @@ import {
 import { resolvePlan } from "../features/roasts/lib/roast-plan";
 import { advisorCard } from "../features/roasts/lib/advisor";
 import {
+  getObservedEvidence,
+  type EvidenceRoast,
+} from "../features/roasts/lib/observed-evidence";
+import {
   deltaBtC,
   dryDeltaSeconds,
   DRY_TOLERANCE_SECONDS,
@@ -587,6 +591,54 @@ export function queryAttention() {
     __typename: "Attention" as const,
     cupReferenceRoasts,
     recheckTolerance,
+  };
+}
+
+/**
+ * ΔBT evidence from this roaster's own history.
+ *
+ * Lives here rather than in the client for the §6 reason: the client holds a
+ * FILTERED list, and evidence computed from whatever happens to be on screen is
+ * worse than no evidence at all.
+ */
+export function queryObservedDeltaBt(args: {
+  batchSizeGrams: number;
+  cupGoal: CupGoalValue;
+  excludeRoastId?: string | null;
+}) {
+  const candidates: EvidenceRoast[] = data.roasts.map((roast) => ({
+    id: roast.id,
+    greenLotId: roast.greenLotId,
+    batchSizeGrams: roast.greenInGrams,
+    // A roast's goal is the one it was planned against; unplanned roasts
+    // cannot be attributed to a goal and drop out of every comparison.
+    cupGoal: roast.plan?.cupGoal ?? null,
+    value: deltaBtC(roast.firstCrackTempC, roast.dropTempC) ?? null,
+    primaryOutcome: roast.cupping?.primaryOutcome ?? null,
+    approved: roast.cuppingVerdict === "APPROVED",
+  }));
+
+  const evidence = getObservedEvidence({
+    target: {
+      id: args.excludeRoastId ?? "",
+      greenLotId: "",
+      batchSizeGrams: args.batchSizeGrams,
+      cupGoal: args.cupGoal,
+    },
+    candidates,
+  });
+
+  const group = (g: (typeof evidence)["approved"]) => ({
+    __typename: "EvidenceGroup" as const,
+    ...g,
+  });
+
+  return {
+    __typename: "ObservedEvidence" as const,
+    approved: group(evidence.approved),
+    rejectedUnder: group(evidence.rejectedUnder),
+    rejectedOver: group(evidence.rejectedOver),
+    excludedCount: evidence.excludedCount,
   };
 }
 

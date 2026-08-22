@@ -8,6 +8,23 @@
  * ΔBT here is a plain temperature difference in °C (drop bead temp − first
  * crack bead temp), NOT a per-minute rate. The project context document
  * describes it as a rate; the design markup does not, and the markup wins.
+ *
+ * THESE NUMBERS ARE A HEURISTIC, NOT A SOURCE. Every range below is an authored
+ * constant from the design canvas. There is no citation anywhere in the design,
+ * the spec or this repo, they are not an average of anything, and they are not
+ * attributable to Rao or any other published method — the seeded roasts' own
+ * ΔBT runs 4–7°C, which the table brackets almost exactly, so they read as
+ * numbers written to fit the demo data.
+ *
+ * The direction is defensible roasting logic (less rise → more clarity, more
+ * rise → more body for milk). The absolute °C value is not portable: a bead
+ * probe reads differently by placement, batch mass and thermal lag, so a band
+ * that is right on one M10 at 600 g means little elsewhere.
+ *
+ * They are therefore presented as a STARTING ESTIMATE and nothing else. What a
+ * roaster's own log actually says lives in
+ * features/roasts/lib/observed-evidence.ts, is shown beside these values, and
+ * is only ever applied by an explicit action.
  */
 
 export const CUP_GOALS = [

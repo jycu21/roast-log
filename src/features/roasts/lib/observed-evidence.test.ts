@@ -1,0 +1,216 @@
+import { describe, expect, it } from "vitest";
+import {
+  describeEvidence,
+  exactBatchAndGoal,
+  getObservedEvidence,
+  suggestedRange,
+  type EvidenceRoast,
+} from "./observed-evidence";
+
+const target = {
+  id: "target",
+  greenLotId: "lot-a",
+  batchSizeGrams: 600,
+  cupGoal: "OMNI" as const,
+};
+
+const roast = (over: Partial<EvidenceRoast> & { id: string }): EvidenceRoast => ({
+  greenLotId: "lot-a",
+  batchSizeGrams: 600,
+  cupGoal: "OMNI",
+  value: 6,
+  primaryOutcome: null,
+  approved: false,
+  ...over,
+});
+
+const evidence = (candidates: EvidenceRoast[]) =>
+  getObservedEvidence({ target, candidates });
+
+describe("candidate selection", () => {
+  it("pools only the same batch size", () => {
+    const result = evidence([
+      roast({ id: "a", approved: true, value: 6 }),
+      roast({ id: "b", approved: true, value: 9, batchSizeGrams: 1000 }),
+    ]);
+    // 1000 g is a different measurement on the same drum, not a wider spread.
+    expect(result.approved.values).toEqual([6]);
+  });
+
+  it("pools only the same cup goal", () => {
+    const result = evidence([
+      roast({ id: "a", approved: true, value: 6 }),
+      roast({ id: "b", approved: true, value: 8, cupGoal: "MILK" }),
+    ]);
+    expect(result.approved.values).toEqual([6]);
+  });
+
+  it("never counts the target as its own evidence", () => {
+    expect(
+      evidence([roast({ id: "target", approved: true })]).approved.n,
+    ).toBe(0);
+  });
+
+  it("ignores roasts with nothing measured", () => {
+    expect(
+      evidence([roast({ id: "a", approved: true, value: null })]).approved.n,
+    ).toBe(0);
+  });
+
+  it("is a swappable policy the statistics do not inspect", () => {
+    const everything = () => true;
+    const result = getObservedEvidence({
+      target,
+      candidates: [roast({ id: "a", approved: true, value: 9, cupGoal: "MILK" })],
+      matchingPolicy: everything,
+    });
+    expect(result.approved.values).toEqual([9]);
+    // The default policy would have excluded it.
+    expect(exactBatchAndGoal(target, roast({ id: "a", cupGoal: "MILK" }))).toBe(
+      false,
+    );
+  });
+});
+
+describe("classification", () => {
+  it("splits rejections by what the advisor's own rule does", () => {
+    const result = evidence([
+      roast({ id: "a", approved: true, value: 6 }),
+      // Underdeveloped → R-03 "push development 20 s longer".
+      roast({ id: "b", primaryOutcome: "UNDERDEVELOPED", value: 4.5 }),
+      // Roasty → R-08 "drop 2°C earlier".
+      roast({ id: "c", primaryOutcome: "ROASTY", value: 8 }),
+    ]);
+    expect(result.approved.values).toEqual([6]);
+    expect(result.rejectedUnder.values).toEqual([4.5]);
+    expect(result.rejectedOver.values).toEqual([8]);
+  });
+
+  it("treats thin body as under and bitter finish as over", () => {
+    const result = evidence([
+      roast({ id: "a", primaryOutcome: "THIN_BODY", value: 4 }),
+      roast({ id: "b", primaryOutcome: "BITTER_FINISH", value: 8 }),
+    ]);
+    expect(result.rejectedUnder.values).toEqual([4]);
+    expect(result.rejectedOver.values).toEqual([8]);
+  });
+
+  it("excludes outcomes our rules fix at the charge or Maillard end", () => {
+    const result = evidence([
+      roast({ id: "a", primaryOutcome: "BAKED", value: 5 }),
+      roast({ id: "b", primaryOutcome: "HARSH_ACIDITY", value: 7 }),
+      roast({ id: "c", primaryOutcome: "FLAT", value: 6 }),
+    ]);
+    // Not neutral data points — absent entirely, and counted so the total
+    // still reconciles with what the log shows.
+    expect(result.rejectedUnder.n).toBe(0);
+    expect(result.rejectedOver.n).toBe(0);
+    expect(result.excludedCount).toBe(3);
+  });
+});
+
+describe("statistics", () => {
+  const approvedValues = (values: number[], lots?: string[]) =>
+    evidence(
+      values.map((value, index) =>
+        roast({
+          id: `r${index}`,
+          approved: true,
+          value,
+          greenLotId: lots?.[index] ?? `lot-${index}`,
+        }),
+      ),
+    ).approved;
+
+  it("returns values ascending, whatever order they arrived in", () => {
+    expect(approvedValues([7, 5, 6]).values).toEqual([5, 6, 7]);
+  });
+
+  it("computes median and quartiles by linear interpolation", () => {
+    const group = approvedValues([5, 6, 7, 8]);
+    expect(group.median).toBe(6.5);
+    expect(group.q1).toBeCloseTo(5.75, 5);
+    expect(group.q3).toBeCloseTo(7.25, 5);
+  });
+
+  it("counts distinct coffees, not roasts", () => {
+    // Ten attempts at one Sumatra is one coffee's worth of evidence.
+    const group = approvedValues([6, 6, 6], ["lot-x", "lot-x", "lot-x"]);
+    expect(group.n).toBe(3);
+    expect(group.uniqueCoffeeCount).toBe(1);
+  });
+
+  it("survives a single reading without pretending to a distribution", () => {
+    const group = approvedValues([6]);
+    expect(group).toMatchObject({ n: 1, median: 6, q1: 6, q3: 6 });
+  });
+
+  it("is empty, not null-ish, when there is nothing", () => {
+    expect(evidence([]).approved).toMatchObject({ n: 0, median: null });
+  });
+});
+
+describe("suggested range", () => {
+  const build = (count: number, coffees: number) =>
+    evidence(
+      Array.from({ length: count }, (_, index) =>
+        roast({
+          id: `r${index}`,
+          approved: true,
+          value: 5 + index * 0.2,
+          greenLotId: `lot-${index % coffees}`,
+        }),
+      ),
+    );
+
+  it("withholds a suggestion until there are enough roasts", () => {
+    expect(suggestedRange(build(5, 3))).toBeNull();
+    expect(suggestedRange(build(6, 3))).not.toBeNull();
+  });
+
+  it("withholds a suggestion drawn from a single coffee", () => {
+    // Six roasts of one lot says how that lot behaves, not the cup goal.
+    expect(suggestedRange(build(6, 1))).toBeNull();
+  });
+
+  it("suggests the middle 50%, not the full range", () => {
+    const range = suggestedRange(build(8, 4));
+    // Values run 5.0 to 6.4; the outer quarters are excluded so one odd roast
+    // cannot widen the suggestion permanently.
+    expect(range!.low).toBeGreaterThan(5);
+    expect(range!.high).toBeLessThan(6.4);
+  });
+
+  it("never derives a suggestion from rejections alone", () => {
+    const rejectedOnly = evidence(
+      Array.from({ length: 8 }, (_, index) =>
+        roast({
+          id: `r${index}`,
+          primaryOutcome: "UNDERDEVELOPED",
+          value: 4 + index * 0.1,
+          greenLotId: `lot-${index}`,
+        }),
+      ),
+    );
+    expect(suggestedRange(rejectedOnly)).toBeNull();
+  });
+});
+
+describe("describeEvidence", () => {
+  it("states the counts rather than grading confidence", () => {
+    const one = evidence([roast({ id: "a", approved: true })]).approved;
+    expect(describeEvidence(one)).toBe("1 roast · 1 coffee");
+
+    const several = evidence([
+      roast({ id: "a", approved: true, greenLotId: "lot-a" }),
+      roast({ id: "b", approved: true, greenLotId: "lot-b" }),
+    ]).approved;
+    expect(describeEvidence(several)).toBe("2 roasts · 2 coffees");
+  });
+
+  it("says so plainly when there is nothing", () => {
+    expect(describeEvidence(evidence([]).approved)).toBe(
+      "no comparable roasts yet",
+    );
+  });
+});

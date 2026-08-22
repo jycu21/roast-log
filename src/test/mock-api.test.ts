@@ -182,3 +182,59 @@ describe("mock API", () => {
     expect(errors).toEqual([]);
   });
 });
+
+/**
+ * ΔBT evidence.
+ *
+ * Batch 10 is the only planned roast in the seed (fruity black, 600 g) and it
+ * is approved, so a fruity-black comparison finds exactly it and an omni one
+ * finds nothing. That asymmetry is the point: evidence is scarce by default.
+ */
+describe("observed ΔBT evidence", () => {
+  const evidenceFor = async (cupGoal: string, batchSizeGrams = 600) =>
+    (
+      (
+        await run(
+          `query ($g: CupGoal!, $b: Int!) {
+           observedDeltaBt(cupGoal: $g, batchSizeGrams: $b) {
+             excludedCount
+             approved { n uniqueCoffeeCount values median }
+             rejectedUnder { n values }
+             rejectedOver { n values }
+           }
+           }`,
+          { g: cupGoal, b: batchSizeGrams },
+        )
+      ).data as {
+        observedDeltaBt: {
+          excludedCount: number;
+          approved: { n: number; uniqueCoffeeCount: number; values: number[]; median: number | null };
+          rejectedUnder: { n: number; values: number[] };
+          rejectedOver: { n: number; values: number[] };
+        };
+      }
+    ).observedDeltaBt;
+
+  it("finds the one planned, approved roast for its own goal", async () => {
+    const evidence = await evidenceFor("FRUITY_BLACK");
+    // Batch 10: FC 196°C, drop 201°C.
+    expect(evidence.approved).toMatchObject({
+      n: 1,
+      uniqueCoffeeCount: 1,
+      values: [5],
+      median: 5,
+    });
+  });
+
+  it("finds nothing for a goal nothing was planned against", async () => {
+    const evidence = await evidenceFor("OMNI");
+    expect(evidence.approved.n).toBe(0);
+    expect(evidence.rejectedUnder.n).toBe(0);
+    expect(evidence.rejectedOver.n).toBe(0);
+  });
+
+  it("does not pool across batch sizes", async () => {
+    // The same goal at a size nothing was roasted at.
+    expect((await evidenceFor("FRUITY_BLACK", 1000)).approved.n).toBe(0);
+  });
+});

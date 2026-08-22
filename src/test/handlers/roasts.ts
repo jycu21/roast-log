@@ -7,6 +7,7 @@ import {
   queryTastingNoteVocabulary,
   queryWorkItems,
   queryAttention,
+  queryObservedDeltaBt,
   nextBatchNumber,
   recordCupping,
   updateRoast,
@@ -34,6 +35,9 @@ export const roastResolvers = {
 
   workItems: () => queryWorkItems(),
   attention: () => queryAttention(),
+
+  observedDeltaBt: (args: Parameters<typeof queryObservedDeltaBt>[0]) =>
+    queryObservedDeltaBt(args),
   roastFilterFacets: () => queryRoastFilterFacets(),
   tastingNoteVocabulary: () => queryTastingNoteVocabulary(),
   processVocabulary: () => queryProcessVocabulary(),
