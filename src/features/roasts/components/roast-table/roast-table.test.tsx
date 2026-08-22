@@ -158,7 +158,7 @@ describe("roast log", () => {
     // outgoing node microseconds before it detaches. Row-to-row selection
     // afterwards is only a param change and does not remount.
     await waitFor(() =>
-      expect(screen.getByText("Batch 14 · 01 AUG")).toBeInTheDocument(),
+      expect(screen.getByText(/Batch 14 · 01 AUG/)).toBeInTheDocument(),
     );
 
     // The schema lives on the parent route, so the child inherits it — the
@@ -173,7 +173,7 @@ describe("roast log", () => {
     renderApp("/roasts");
     // The design's `sel` falls back to rows[0]; the pane is never blank while
     // the log has rows.
-    expect(await screen.findByText("Batch 14 · 01 AUG")).toBeInTheDocument();
+    expect(await screen.findByText(/Batch 14 · 01 AUG/)).toBeInTheDocument();
   });
 
   it("404s on a roast id that is not in the log", async () => {

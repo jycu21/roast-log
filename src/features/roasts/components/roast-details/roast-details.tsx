@@ -111,28 +111,77 @@ export function RoastDetails({ roastId }: { roastId: string }) {
           .filter(Boolean)
           .join(" · ");
 
-  const metrics: { label: string; value: string }[] = [
-    { label: "Charge", value: roast.chargeTempC != null ? formatCelsius(roast.chargeTempC) : EMPTY },
-    { label: "Turn pt", value: roast.turningPointSeconds != null ? formatClock(roast.turningPointSeconds) : EMPTY },
-    { label: "Dry end", value: roast.dryEndSeconds != null ? formatClock(roast.dryEndSeconds) : EMPTY },
-    { label: "First crack", value: roast.firstCrackSeconds != null ? formatClock(roast.firstCrackSeconds) : EMPTY },
-    { label: "FC temp", value: roast.firstCrackTempC != null ? formatCelsius(roast.firstCrackTempC) : EMPTY },
-    { label: "Drop", value: roast.dropSeconds != null ? formatClock(roast.dropSeconds) : EMPTY },
-    { label: "Drop temp", value: roast.dropTempC != null ? formatCelsius(roast.dropTempC) : EMPTY },
+  /**
+   * The roast as it happened, left to right.
+   *
+   * The old grid was fourteen equal cells in no particular order — charge sat
+   * beside turning point, but drop temp was two rows below drop, and weights
+   * were mixed in with times. Reading it meant hunting.
+   *
+   * Now the first band is the TIMELINE: every phase in the order it arrives,
+   * each carrying its own clock and bead temperature together, because "first
+   * crack at 8:31 and 196°C" is one fact rather than two cells that happen to
+   * be adjacent.
+   */
+  const timeline: { label: string; value: string; sub?: string }[] = [
+    {
+      label: "Charge",
+      // Charge has no clock — it IS the clock's zero.
+      value: roast.chargeTempC != null ? formatCelsius(roast.chargeTempC) : EMPTY,
+    },
+    {
+      label: "Turn pt",
+      value:
+        roast.turningPointSeconds != null
+          ? formatClock(roast.turningPointSeconds)
+          : EMPTY,
+      sub:
+        roast.turningPointTempC != null
+          ? formatCelsius(roast.turningPointTempC)
+          : undefined,
+    },
+    {
+      label: "Dry end",
+      value: roast.dryEndSeconds != null ? formatClock(roast.dryEndSeconds) : EMPTY,
+    },
+    {
+      label: "First crack",
+      value:
+        roast.firstCrackSeconds != null
+          ? formatClock(roast.firstCrackSeconds)
+          : EMPTY,
+      sub:
+        roast.firstCrackTempC != null
+          ? formatCelsius(roast.firstCrackTempC)
+          : undefined,
+    },
+    {
+      label: "Drop",
+      value: roast.dropSeconds != null ? formatClock(roast.dropSeconds) : EMPTY,
+      sub: roast.dropTempC != null ? formatCelsius(roast.dropTempC) : undefined,
+    },
+  ];
+
+  /** What the roast produced, rather than when it happened. */
+  const outcome: { label: string; value: string }[] = [
     { label: "Dev time", value: formatDevelopmentTime(roast.developmentSeconds) },
     { label: "DTR", value: formatDtr(roast.dtrPct) },
     { label: "Green in", value: roast.greenInGrams != null ? formatGrams(roast.greenInGrams) : EMPTY },
     { label: "Roasted out", value: roast.roastedOutGrams != null ? formatGrams(roast.roastedOutGrams) : EMPTY },
     { label: "Weight loss", value: formatWeightLoss(roast.weightLossPct) },
-    { label: "Batch", value: `${roast.batch} · ${formatDayMonth(roast.roastDate)}` },
-    { label: "Roaster", value: roast.roaster?.name ?? EMPTY },
   ];
 
   return (
     <div className="flex flex-col">
-      <div className="flex flex-col gap-2.5 rule-b-ink px-6 pt-5.5 pb-5 lg:pr-10 lg:pl-6.5">
+      {/* The header's right slot was empty while the score sat two screens
+          down, under the metrics. It is the first thing you want to know about
+          a cupped roast, so it moved up here — and the batch/roaster line means
+          neither needs a cell in the grid below. */}
+      <div className="grid grid-cols-1 items-start gap-4 rule-b-ink px-6 pt-5.5 pb-5 lg:grid-cols-[1fr_auto] lg:pr-10 lg:pl-6.5">
+        <div className="flex flex-col gap-2.5">
         <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
           Batch {roast.batch} · {formatDayMonth(roast.roastDate)}
+          {roast.roaster ? ` · ${roast.roaster.name}` : ""}
         </span>
         <span className="text-30 leading-[1.02] font-bold tracking-heading">
           {roast.greenLot.name}
@@ -160,6 +209,24 @@ export function RoastDetails({ roastId }: { roastId: string }) {
             Record cupping
           </Link>
         </div>
+        </div>
+
+        {roast.cupping ? (
+          <div className="flex flex-col items-start gap-2 lg:items-end lg:text-right">
+            <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
+              Cupping score · SCA 100-pt
+            </span>
+            <span className="bg-signal px-3 py-1.5 font-mono text-22 font-semibold tracking-snug">
+              {formatScore(roast.cupping.total)}
+            </span>
+            <span className="font-mono text-11 text-muted">{beanRank}</span>
+            <span className="flex flex-wrap gap-3 text-9 font-semibold tracking-label uppercase lg:justify-end">
+              <span className="text-brass">■ {KEEP_THRESHOLD}+ keep</span>
+              <span className="text-ink">■ {MISS_THRESHOLD}–86.75</span>
+              <span className="text-dim">■ under {MISS_THRESHOLD}</span>
+            </span>
+          </div>
+        ) : null}
       </div>
 
       <div className="rule-b-ink px-6 py-5 lg:pr-10 lg:pl-6.5">
@@ -207,43 +274,40 @@ export function RoastDetails({ roastId }: { roastId: string }) {
         ))}
       </div>
 
-      <dl
-        className={`grid-cols-3 gap-x-3 gap-y-3.5 rule-b-ink px-6 pt-4 pb-4.5 lg:grid lg:pr-10 lg:pl-6.5 ${
-          tab === "roast" ? "grid" : "hidden"
-        }`}
-      >
-        {metrics.map((metric) => (
-          <div key={metric.label} className="flex flex-col gap-0.5">
-            <dt className="text-8 font-semibold tracking-caps uppercase text-muted">
-              {metric.label}
-            </dt>
-            <dd className="font-mono text-14">{metric.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className={`${tab === "roast" ? "block" : "hidden"} lg:block`}>
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 rule-b px-6 pt-4 pb-4 sm:grid-cols-3 lg:grid-cols-5 lg:pr-10 lg:pl-6.5">
+          {timeline.map((phase) => (
+            <div key={phase.label} className="flex flex-col gap-0.5">
+              <dt className="text-8 font-semibold tracking-caps uppercase text-muted">
+                {phase.label}
+              </dt>
+              <dd className="font-mono text-14">{phase.value}</dd>
+              {/* The bead temperature belongs to the phase above it, not to a
+                  cell of its own three columns away. */}
+              {phase.sub ? (
+                <dd className="font-mono text-11 text-muted">{phase.sub}</dd>
+              ) : null}
+            </div>
+          ))}
+        </dl>
+
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 rule-b-ink px-6 pt-3.5 pb-4.5 sm:grid-cols-3 lg:grid-cols-5 lg:pr-10 lg:pl-6.5">
+          {outcome.map((metric) => (
+            <div key={metric.label} className="flex flex-col gap-0.5">
+              <dt className="text-8 font-semibold tracking-caps uppercase text-muted">
+                {metric.label}
+              </dt>
+              <dd className="font-mono text-14">{metric.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
 
       {roast.cupping ? (
         <div className="flex flex-col">
-          <div className="grid grid-cols-[1fr_auto] items-start gap-4 rule-b-ink px-6 pt-5 pb-5.5 lg:pr-10 lg:pl-6.5">
-            <div className="flex flex-col gap-2.5">
-              <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
-                Cupping score · SCA 100-pt
-              </span>
-              <span className="font-mono text-11 text-muted">{beanRank}</span>
-              <span className="flex flex-wrap gap-3 text-9 font-semibold tracking-label uppercase">
-                <span className="text-brass">■ {KEEP_THRESHOLD}+ keep</span>
-                <span className="text-ink">■ {MISS_THRESHOLD}–86.75</span>
-                <span className="text-dim">■ under {MISS_THRESHOLD}</span>
-              </span>
-            </div>
-            {/* A chip, not a panel. The score is one number and it was taking
-                a 150px column of the pane to say so. */}
-            <span className="bg-signal px-3 py-1.5 font-mono text-17 font-semibold tracking-snug">
-              {formatScore(roast.cupping.total)}
-            </span>
-          </div>
-
-          <div className="flex flex-col gap-3 px-6 pt-5.5 pb-4 lg:pr-10 lg:pl-6.5">
+          {/* The score itself now lives in the header; this section is just
+              the batch comparison it belongs beside. */}
+          <div className="flex flex-col gap-3 px-6 pt-5 pb-4 lg:pr-10 lg:pl-6.5">
             <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
               Same bean, other batches
             </span>
