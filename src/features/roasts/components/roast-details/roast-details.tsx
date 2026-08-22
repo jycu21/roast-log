@@ -177,7 +177,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
           down, under the metrics. It is the first thing you want to know about
           a cupped roast, so it moved up here — and the batch/roaster line means
           neither needs a cell in the grid below. */}
-      <div className="grid grid-cols-1 items-start gap-4 rule-b-ink px-6 pt-5.5 pb-5 lg:grid-cols-[1fr_auto] lg:pr-10 lg:pl-6.5">
+      <div className="grid grid-cols-1 items-start gap-4 rule-b-ink px-6 pt-5.5 pb-5 @[620px]:grid-cols-[1fr_auto] lg:pr-10 lg:pl-6.5">
         <div className="flex flex-col gap-2.5">
         <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
           Batch {roast.batch} · {formatDayMonth(roast.roastDate)}
@@ -212,7 +212,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
         </div>
 
         {roast.cupping ? (
-          <div className="flex flex-col items-start gap-2 lg:items-end lg:text-right">
+          <div className="flex flex-col items-start gap-2 @[620px]:items-end @[620px]:text-right">
             <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
               Cupping score · SCA 100-pt
             </span>
@@ -220,7 +220,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
               {formatScore(roast.cupping.total)}
             </span>
             <span className="font-mono text-11 text-muted">{beanRank}</span>
-            <span className="flex flex-wrap gap-3 text-9 font-semibold tracking-label uppercase lg:justify-end">
+            <span className="flex flex-wrap gap-3 text-9 font-semibold tracking-label uppercase @[620px]:justify-end">
               <span className="text-brass">■ {KEEP_THRESHOLD}+ keep</span>
               <span className="text-ink">■ {MISS_THRESHOLD}–86.75</span>
               <span className="text-dim">■ under {MISS_THRESHOLD}</span>
@@ -275,7 +275,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
       </div>
 
       <div className={`${tab === "roast" ? "block" : "hidden"} lg:block`}>
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 rule-b px-6 pt-4 pb-4 sm:grid-cols-3 lg:grid-cols-5 lg:pr-10 lg:pl-6.5">
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 rule-b px-6 pt-4 pb-4 @[440px]:grid-cols-3 @[660px]:grid-cols-5 lg:pr-10 lg:pl-6.5">
           {timeline.map((phase) => (
             <div key={phase.label} className="flex flex-col gap-0.5">
               <dt className="text-8 font-semibold tracking-caps uppercase text-muted">
@@ -291,7 +291,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
           ))}
         </dl>
 
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 rule-b-ink px-6 pt-3.5 pb-4.5 sm:grid-cols-3 lg:grid-cols-5 lg:pr-10 lg:pl-6.5">
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 rule-b-ink px-6 pt-3.5 pb-4.5 @[440px]:grid-cols-3 @[660px]:grid-cols-5 lg:pr-10 lg:pl-6.5">
           {outcome.map((metric) => (
             <div key={metric.label} className="flex flex-col gap-0.5">
               <dt className="text-8 font-semibold tracking-caps uppercase text-muted">

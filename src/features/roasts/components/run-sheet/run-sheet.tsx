@@ -21,7 +21,7 @@ export function RunSheetView({
   onDismiss: () => void;
 }) {
   return (
-    <Modal onDismiss={onDismiss} labelledBy="run-sheet-title" width="max-w-[820px]">
+    <Modal onDismiss={onDismiss} labelledBy="run-sheet-title" width="max-w-[940px]">
       <div className="grid grid-cols-[1fr_auto] items-start gap-5 rule-b-heavy px-6 pt-6 pb-5 sm:px-8">
         <div className="flex flex-col gap-2">
           <span className="text-9 font-semibold tracking-caps-md uppercase text-brass">
@@ -57,18 +57,30 @@ export function RunSheetView({
         </button>
       </div>
 
-      <div className="hidden grid-cols-[120px_1fr_186px_200px] gap-5 rule-b-ink px-6 pt-3 pb-2.5 sm:px-8 lg:grid">
+      <div className="hidden grid-cols-[104px_104px_1fr_168px_176px] gap-4 rule-b-ink px-6 pt-3 pb-2.5 sm:px-8 lg:grid">
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           Stage
+        </span>
+        <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+          Time
         </span>
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           Action
         </span>
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-          Condition <span className="text-faint">· ETA</span>
+          Condition
         </span>
-        <span className="text-right text-9 font-semibold tracking-caps-md uppercase text-muted">
-          Heat · Air · Drum
+        {/* The three control labels live here and only here. Repeating them on
+            every row turned a 17-row table into 51 redundant words. */}
+        <span className="grid grid-cols-3 gap-4">
+          {(["Heat", "Air", "Drum"] as const).map((label) => (
+            <span
+              key={label}
+              className="text-center text-9 font-semibold tracking-caps-md uppercase text-muted"
+            >
+              {label}
+            </span>
+          ))}
         </span>
       </div>
 
@@ -76,19 +88,17 @@ export function RunSheetView({
         {sheet.rows.map((row, index) => (
           <li
             key={`${row.stage}-${index}`}
-            className="grid grid-cols-1 items-start gap-2 rule-b px-6 py-3 sm:px-8 lg:grid-cols-[120px_1fr_186px_200px] lg:gap-5"
+            className="grid grid-cols-1 items-start gap-2 rule-b px-6 py-3 sm:px-8 lg:grid-cols-[104px_104px_1fr_168px_176px] lg:gap-4"
           >
             <span className="text-15 font-semibold tracking-slight">
               {row.stage}
             </span>
+            <span className="font-mono text-13 text-muted">{row.eta}</span>
             <span className="text-13 leading-snug text-slate text-pretty">
               {row.action}
             </span>
-            <span className="flex flex-col gap-1">
-              <span className="font-mono text-14 leading-snug font-semibold">
-                {row.condition}
-              </span>
-              <span className="font-mono text-11 text-dim">{row.eta}</span>
+            <span className="font-mono text-14 leading-snug font-semibold">
+              {row.condition}
             </span>
             <span className="grid grid-cols-3 gap-4">
               {(
@@ -105,7 +115,9 @@ export function RunSheetView({
                   key={label}
                   className="flex flex-col items-start gap-0.5 lg:items-center"
                 >
-                  <span className="text-7 font-semibold tracking-label-lg uppercase text-muted">
+                  {/* Below `lg` the table is a stack with no header, so the
+                      label has to travel with the number. */}
+                  <span className="text-7 font-semibold tracking-label-lg uppercase text-muted lg:hidden">
                     {label}
                   </span>
                   <span className="font-mono text-15 font-semibold">{value}</span>

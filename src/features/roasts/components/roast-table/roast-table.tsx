@@ -336,7 +336,10 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
       {/* `self-start` opts the pane out of stretching so it can stick; the
           height cap gives it its own scrollbar when the roast is taller than
           the viewport, and none at all when it fits. */}
-      <div className="relative min-w-0 lg:sticky lg:top-0 lg:max-h-screen lg:self-start lg:overflow-y-auto lg:[scrollbar-gutter:stable]">
+      {/* A container, so the pane's own contents respond to the width the
+          divider set rather than to the viewport. A 460px pane on a 1900px
+          screen is still a narrow column, and `lg:` cannot see that. */}
+      <div className="@container relative min-w-0 lg:sticky lg:top-0 lg:max-h-screen lg:self-start lg:overflow-y-auto lg:[scrollbar-gutter:stable]">
         {/* Sits over the ink rule. 9px of grab area for a 1px line, because a
             1px target is not a target. */}
         <div
