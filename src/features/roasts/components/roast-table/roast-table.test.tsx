@@ -37,22 +37,28 @@ describe("roast log", () => {
     await screen.findByText("7 / 14 roasts shown");
   });
 
-  it("writes a status chip into the URL and back out again", async () => {
+  it("round-trips a status filter through the URL", async () => {
+    // The status count chips used to live above the table and doubled as
+    // shortcuts. They moved to Todo to give the log its vertical space back,
+    // so the popover is now the only way in — and it writes the same param.
     const user = userEvent.setup();
     const { router } = renderApp("/roasts");
     await screen.findByText("14 / 14 roasts shown");
 
-    await user.click(screen.getByRole("button", { name: /^Cupped/ }));
+    await user.click(screen.getByRole("button", { name: /Add filter/i }));
+    await user.click(await screen.findByRole("button", { name: "Status" }));
+    await user.click(await screen.findByRole("button", { name: /Cupped/ }));
+    // The popover stages a draft and commits on Apply, unlike the old chips
+    // which wrote straight through.
+    await user.click(screen.getByRole("button", { name: "Apply filter" }));
 
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({ status: "cupped" }),
+      expect(router.state.location.search).toMatchObject({ status: "cupped" }),
     );
     await screen.findByText("11 / 14 roasts shown");
 
-    await user.click(screen.getByRole("button", { name: /^Cupped/ }));
-    await waitFor(() =>
-      expect(router.state.location.search).toEqual({ status: undefined }),
-    );
+    // Clear again, so this test leaves the log the way it found it.
+    await user.click(screen.getByRole("button", { name: "Clear all" }));
     await screen.findByText("14 / 14 roasts shown");
   });
 
@@ -145,7 +151,15 @@ describe("roast log", () => {
 
     // The pane replaced the overlay (the design's two-column layout), so this
     // asserts the pane's own eyebrow rather than a dialog role.
-    expect(await screen.findByText("Batch 14 · 01 AUG")).toBeInTheDocument();
+    //
+    // waitFor, not a bare findByText: the FIRST selection swaps the index
+    // route's fallback pane for the $roastId route, so the node carrying this
+    // text is destroyed and rebuilt. findByText can resolve against the
+    // outgoing node microseconds before it detaches. Row-to-row selection
+    // afterwards is only a param change and does not remount.
+    await waitFor(() =>
+      expect(screen.getByText("Batch 14 · 01 AUG")).toBeInTheDocument(),
+    );
 
     // The schema lives on the parent route, so the child inherits it — the
     // filter is still in the URL and the table beside it is still filtered.

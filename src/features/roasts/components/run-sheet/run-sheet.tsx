@@ -22,11 +22,7 @@ export function RunSheetView({
 }) {
   return (
     <Modal onDismiss={onDismiss} labelledBy="run-sheet-title" width="max-w-[820px]">
-      {/* Not ModalHeader: the design's run sheet has no dismiss up here, only
-          the Close in the footer, and its header is a two-column block with the
-          cue set against the title. Two buttons both called "Close" would also
-          be two identical targets for a screen reader. */}
-      <div className="grid grid-cols-1 items-end gap-5 rule-b-heavy px-6 pt-6 pb-5 sm:px-8 lg:grid-cols-[1fr_auto]">
+      <div className="grid grid-cols-[1fr_auto] items-start gap-5 rule-b-heavy px-6 pt-6 pb-5 sm:px-8">
         <div className="flex flex-col gap-2">
           <span className="text-9 font-semibold tracking-caps-md uppercase text-brass">
             Run sheet
@@ -37,20 +33,31 @@ export function RunSheetView({
           >
             {sheet.lotName}
           </h2>
-          <span className="font-mono text-11 text-muted">{sheet.subtitle}</span>
-        </div>
-        <span className="flex flex-col gap-1.5 lg:max-w-80 lg:items-end lg:text-right">
-          <span
-            className={`font-mono text-11 leading-relaxed ${sheet.derivationToneClass}`}
-          >
-            {sheet.derivation}
+          {/* Provenance rides on the subtitle rather than in its own ranged-
+              right block. Losing it entirely would make a sheet built from
+              nothing but lot defaults look as authoritative as a planned one. */}
+          <span className="font-mono text-11 text-muted">
+            {sheet.subtitle}
+            {" · "}
+            <span className={sheet.derivationToneClass}>{sheet.derivation}</span>
           </span>
-          {/* The instruction the whole document exists to deliver. */}
-          <span className="text-12 leading-snug text-pretty">{sheet.cue}</span>
-        </span>
+          {/* The instruction the whole document exists to deliver. Under the
+              title rather than ranged right opposite it, where it competed
+              with the heading and wrapped into a ragged block. */}
+          <span className="max-w-140 text-12 leading-snug text-pretty">
+            {sheet.cue}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="shrink-0 cursor-pointer rule-ink bg-transparent px-4 py-2.5 text-10 font-semibold tracking-label-lg uppercase"
+        >
+          Close
+        </button>
       </div>
 
-      <div className="hidden grid-cols-[132px_1fr_178px_156px] gap-4 rule-b-ink px-6 pt-3 pb-2.5 sm:px-8 lg:grid">
+      <div className="hidden grid-cols-[120px_1fr_186px_200px] gap-5 rule-b-ink px-6 pt-3 pb-2.5 sm:px-8 lg:grid">
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           Stage
         </span>
@@ -69,7 +76,7 @@ export function RunSheetView({
         {sheet.rows.map((row, index) => (
           <li
             key={`${row.stage}-${index}`}
-            className="grid grid-cols-1 items-start gap-2 rule-b px-6 py-3 sm:px-8 lg:grid-cols-[132px_1fr_178px_156px] lg:gap-4"
+            className="grid grid-cols-1 items-start gap-2 rule-b px-6 py-3 sm:px-8 lg:grid-cols-[120px_1fr_186px_200px] lg:gap-5"
           >
             <span className="text-15 font-semibold tracking-slight">
               {row.stage}
@@ -83,7 +90,7 @@ export function RunSheetView({
               </span>
               <span className="font-mono text-11 text-dim">{row.eta}</span>
             </span>
-            <span className="grid grid-cols-3 gap-2">
+            <span className="grid grid-cols-3 gap-4">
               {(
                 [
                   ["Heat", row.heat],
@@ -91,7 +98,13 @@ export function RunSheetView({
                   ["Drum", row.drum],
                 ] as const
               ).map(([label, value]) => (
-                <span key={label} className="flex flex-col gap-0.5 lg:items-end">
+                // Centred, not right-aligned: the three labels are 4, 3 and 4
+                // characters, so ranging them right made the gap between AIR
+                // and DRUM visibly tighter than the one before it.
+                <span
+                  key={label}
+                  className="flex flex-col items-start gap-0.5 lg:items-center"
+                >
                   <span className="text-7 font-semibold tracking-label-lg uppercase text-muted">
                     {label}
                   </span>
@@ -123,23 +136,13 @@ export function RunSheetView({
         </ul>
       </section>
 
-      <div className="flex flex-wrap items-center gap-2.5 rule-t-heavy px-6 py-4.5 sm:px-8">
-        <span className="mr-auto font-mono text-11 text-muted">
-          Heat, air and drum are fixed for the M10
-        </span>
+      <div className="flex flex-wrap items-center justify-end gap-2.5 rule-t-heavy px-6 py-4.5 sm:px-8">
         <button
           type="button"
           onClick={() => window.print()}
-          className="cursor-pointer rule-ink bg-transparent px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase"
-        >
-          Print
-        </button>
-        <button
-          type="button"
-          onClick={onDismiss}
           className="cursor-pointer bg-ink px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase text-paper"
         >
-          Close
+          Print
         </button>
       </div>
     </Modal>

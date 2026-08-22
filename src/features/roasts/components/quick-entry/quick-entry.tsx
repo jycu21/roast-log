@@ -291,9 +291,22 @@ export function QuickEntry({
           event.preventDefault();
           void submit();
         }}
-        className="flex min-h-full w-full flex-col gap-5.5 bg-paper p-6 sm:min-h-0 sm:max-w-[560px] sm:rule-heavy sm:p-8.5"
+        // The plan step needs the extra width to keep its four actions on one row;
+        // the bean step stays at the design's 560.
+        className={`flex min-h-full w-full flex-col bg-paper sm:min-h-0 sm:rule-heavy ${
+          plan
+            ? // Capped to the viewport with room to breathe, and the body
+              // scrolls inside it. Unpadded because the plan step draws its own
+              // full-bleed rules.
+              "sm:max-h-[88vh] sm:max-w-[760px] gap-0 p-0 sm:overflow-hidden"
+            : "gap-5.5 p-6 sm:max-w-[560px] sm:p-8.5"
+        }`}
       >
-        <div className="flex items-baseline justify-between">
+        <div
+          className={`flex items-baseline justify-between ${
+            plan ? "rule-b-heavy px-6 pt-5 pb-4 sm:px-8" : ""
+          }`}
+        >
           <span id={titleId} className="text-32 font-bold tracking-heading">
             {plan ? (
               <>
@@ -318,7 +331,6 @@ export function QuickEntry({
             lotTolerance={lotTolerance}
             lotConfidence={matched?.toleranceConfidence ?? "LOW"}
             references={references}
-            nextBatch={data?.nextBatch ?? "··"}
             onBack={() => setPlan(null)}
             onSkip={() => void submit(null)}
             onSave={() => void submit(plan)}

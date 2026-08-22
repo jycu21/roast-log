@@ -22,6 +22,10 @@ function CuppingRoute() {
           to: "/roasts/$roastId",
           params: { roastId },
           search: true,
+          // Opening and closing a modal must leave the log exactly where it
+          // was; the router's default scroll reset fires after the modal
+          // shell restores the position and undoes it.
+          resetScroll: false,
         })
       }
     />

@@ -54,7 +54,6 @@ export function PlanStep({
   lotTolerance,
   lotConfidence,
   references,
-  nextBatch,
   onBack,
   onSkip,
   onSave,
@@ -67,7 +66,6 @@ export function PlanStep({
   lotTolerance: HeatToleranceValue;
   lotConfidence: ConfidenceValue;
   references: readonly ReferenceOption[];
-  nextBatch: string;
   onBack: () => void;
   onSkip: () => void;
   onSave: () => void;
@@ -81,18 +79,21 @@ export function PlanStep({
     drying && maillard ? addClockRanges(drying, maillard) : undefined;
 
   return (
-    <div className="flex flex-col">
-      <div className="flex flex-wrap items-baseline justify-between gap-3 rule-b px-6 py-4 sm:px-8">
+    // min-h-0 is what lets the scroll area actually shrink inside a flex
+    // column; without it the body refuses to be smaller than its content and
+    // the dialog grows past the viewport again.
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {/* No batch chip here: the dialog header two lines up already shows it,
+          and two identical yellow chips read as two different batches. */}
+      <div className="rule-b px-6 py-3 sm:px-8">
         <span className="text-12 text-muted">
           {lotName} · {HEAT_TOLERANCE_META[lotTolerance].label} from the lot ·
           confidence {CONFIDENCE_LABEL[lotConfidence].toLowerCase()}
         </span>
-        <span className="bg-signal px-2.5 py-1.25 text-11 font-semibold tracking-label-lg uppercase">
-          Batch {nextBatch}
-        </span>
       </div>
 
-      <div className="flex flex-col gap-3 rule-b-ink px-6 py-5 sm:px-8">
+      <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">
         <span className="flex items-center gap-2 text-9 font-semibold tracking-caps-md uppercase text-muted">
           First charge — pick the nearest, drying time will correct it
           <Tip text={HEAT_TOLERANCE_TIP} label="About heat tolerance" />
@@ -131,7 +132,7 @@ export function PlanStep({
       </div>
 
       <div className="flex flex-col">
-        <div className="grid grid-cols-[1fr_auto] items-baseline gap-4 px-6 pt-5 pb-2.5 sm:px-8">
+        <div className="grid grid-cols-[1fr_auto] items-baseline gap-4 px-6 pt-4 pb-2 sm:px-8">
           <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
             Expected milestones
           </span>
@@ -180,10 +181,18 @@ export function PlanStep({
           value={draft.development}
           onChange={(next) => onChange({ ...draft, development: next })}
         />
-        <PhaseRow label="ΔBT" unit="°C" value={`+${draft.deltaBtC}`} />
+        {/* Editable. The per-goal value is a recommendation the cup goal seeds,
+            not a derived quantity — unlike first crack, which really is drying
+            + Maillard and would be a lie to let anyone type into. */}
+        <PhaseRow
+          label="ΔBT"
+          unit="°C"
+          value={draft.deltaBtC}
+          onChange={(next) => onChange({ ...draft, deltaBtC: next })}
+        />
       </div>
 
-      <div className="flex flex-col gap-3 rule-b-ink px-6 py-5 sm:px-8">
+      <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           Cup goal
         </span>
@@ -223,7 +232,7 @@ export function PlanStep({
 
       {references.length > 0 ? (
         <div className="flex flex-col">
-          <div className="px-6 pt-5 pb-3 sm:px-8">
+          <div className="px-6 pt-4 pb-2.5 sm:px-8">
             <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
               Or copy a past roast
             </span>
@@ -268,11 +277,16 @@ export function PlanStep({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2.5 rule-t-heavy px-6 py-4.5 sm:px-8">
+      </div>
+
+      {/* One row, pinned. `flex-nowrap` with a wider dialog rather than letting
+          Save wrap onto its own line, which made the primary action look like
+          an afterthought below the secondary ones. */}
+      <div className="flex flex-nowrap items-center gap-2 rule-t-heavy px-6 py-4 sm:px-8">
         <button
           type="button"
           onClick={onBack}
-          className="cursor-pointer rule-soft bg-transparent px-5 py-3.5 text-11 font-semibold tracking-label-md uppercase text-muted"
+          className="shrink-0 cursor-pointer rule-soft bg-transparent px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-muted"
         >
           ← Bean
         </button>
@@ -281,14 +295,14 @@ export function PlanStep({
           type="button"
           onClick={onSkip}
           disabled={saving}
-          className="cursor-pointer rule-ink bg-transparent px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase disabled:opacity-50"
+          className="shrink-0 cursor-pointer rule-ink bg-transparent px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase disabled:opacity-50"
         >
           Skip the plan
         </button>
         <button
           type="button"
           onClick={onRunSheet}
-          className="cursor-pointer rule-ink bg-transparent px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase"
+          className="shrink-0 cursor-pointer rule-ink bg-transparent px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase"
         >
           Run sheet
         </button>
@@ -296,9 +310,9 @@ export function PlanStep({
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="cursor-pointer bg-ink px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase text-paper disabled:opacity-50"
+          className="shrink-0 cursor-pointer bg-ink px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-paper disabled:opacity-50"
         >
-          {saving ? "Saving…" : "Save plan · open details →"}
+          {saving ? "Saving…" : "Save plan →"}
         </button>
       </div>
     </div>

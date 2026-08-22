@@ -97,7 +97,8 @@ describe("the plan step", () => {
     expect(within(dialog).getByLabelText("Development")).toHaveValue(
       "1:25–1:35",
     );
-    expect(within(dialog).getByText("+7–8")).toBeInTheDocument();
+    // ΔBT is an editable field now, not derived text.
+    expect(within(dialog).getByLabelText("ΔBT")).toHaveValue("7–8");
   });
 
   it("keeps the charge alone when only the goal changes", async () => {
@@ -226,5 +227,41 @@ describe("the reference roast", () => {
       referenceRoastId: target.id,
     });
     expect(payload.roast.plan?.referenceRoast).toBeNull();
+  });
+});
+
+describe("ΔBT", () => {
+  it("is editable, unlike the derived first crack window", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    const deltaBt = within(dialog).getByLabelText("ΔBT");
+    await user.clear(deltaBt);
+    await user.type(deltaBt, "8–9");
+    expect(deltaBt).toHaveValue("8–9");
+
+    // First crack has no input at all — it really is drying + Maillard.
+    expect(within(dialog).queryByLabelText("First crack (projected)")).toBeNull();
+  });
+
+  it("saves the edited value rather than the goal's default", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    const deltaBt = within(dialog).getByLabelText("ΔBT");
+    await user.clear(deltaBt);
+    await user.type(deltaBt, "8–9");
+    await user.click(within(dialog).getByRole("button", { name: /Save plan/ }));
+
+    await waitFor(() => {
+      const logged = db.roasts.find((r) => r.batch === "15");
+      expect(logged?.plan?.deltaBtC).toEqual({ low: "8", high: "9" });
+    });
+  });
+
+  it("shows only one batch chip", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    expect(within(dialog).getAllByText(/^Batch \d/)).toHaveLength(1);
   });
 });

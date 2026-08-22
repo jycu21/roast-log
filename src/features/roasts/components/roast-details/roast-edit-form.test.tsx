@@ -169,8 +169,9 @@ describe("the run sheet", () => {
 
     const sheet = await screen.findByRole("dialog", { name: "Kenya Kiambu AA" });
     // Batch 10's plan is High tolerance, Fruity black.
+    // Subtitle and provenance share one line now, so match on the parts.
     expect(
-      within(sheet).getByText("Batch 10 · High heat tolerance · fruity black"),
+      within(sheet).getByText(/Batch 10 · High heat tolerance · fruity black/),
     ).toBeInTheDocument();
     expect(
       within(sheet).getByText(/Derived from the plan/),

@@ -13,7 +13,7 @@ function GreenLotEditRoute() {
   return (
     <GreenLotSheet
       lotId={lotId}
-      onDismiss={() => void navigate({ to: "/green-lots", search: true })}
+      onDismiss={() => void navigate({ to: "/green-lots", search: true, resetScroll: false })}
     />
   );
 }

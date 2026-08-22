@@ -17,8 +17,10 @@ import type { ResolvedPlan } from "./roast-plan";
  * point of the document: *change controls when the condition arrives, not when
  * the clock does*. The ETAs are guides, which is why every one is prefixed "~".
  *
- * Heat, air and drum are fixed for the M10 and do not vary with the plan. Only
- * the times and bead temperatures move.
+ * The heat, air and drum figures are STARTING POINTS, not settings the sheet
+ * claims are fixed — they are exactly the things you reach for mid-roast when
+ * a condition arrives early or late. Only the times and bead temperatures vary
+ * with the plan.
  *
  * TWO MODES.
  *   - No reference roast: times are RANGES straight off the plan's phases.
@@ -362,7 +364,7 @@ export function buildRunSheet({
     derivation: reference
       ? `Time and BT guides from batch ${reference.batch} · ${reference.lotName}`
       : plan.saved
-        ? "Derived from the plan · heat, air and drum are fixed for the M10"
+        ? "Derived from the plan"
         : `Generic sheet · ${tolerance.toLowerCase()} heat tolerance, omni defaults — no plan saved`,
     // Brass when it came from a real roast, amber when there is no plan at all
     // — the reader should know at a glance how much to trust the times.

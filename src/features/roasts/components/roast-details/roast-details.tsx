@@ -89,14 +89,27 @@ export function RoastDetails({ roastId }: { roastId: string }) {
   const mine = scored.find((node) => node.id === roast.id);
   const delta = mine ? mine.cupping.total - average : null;
 
+  /**
+   * Numbers, not a sentence. The old line spelled out "3 scored batches of
+   * this lot · avg 84.42 · this one +2.58", which is the same three figures
+   * wrapped in words that are identical on every roast — so they carry no
+   * information and cost a line of width the pane does not have.
+   *
+   * Reads "3 · avg 84.42 · +2.58": how many, what they average, where this one
+   * sits against it.
+   */
   const beanRank =
     scored.length === 0
-      ? "no scored batches of this lot yet"
-      : `${scored.length} scored batch${scored.length === 1 ? "" : "es"} of this lot · avg ${average.toFixed(2)} · this one ${
+      ? "not scored yet"
+      : [
+          `${scored.length}`,
+          `avg ${average.toFixed(2)}`,
           delta === null
-            ? "not scored yet"
-            : `${delta >= 0 ? "+" : "−"}${Math.abs(delta).toFixed(2)}`
-        }`;
+            ? null
+            : `${delta >= 0 ? "+" : "−"}${Math.abs(delta).toFixed(2)}`,
+        ]
+          .filter(Boolean)
+          .join(" · ");
 
   const metrics: { label: string; value: string }[] = [
     { label: "Charge", value: roast.chargeTempC != null ? formatCelsius(roast.chargeTempC) : EMPTY },
@@ -132,6 +145,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
             to="/roasts/$roastId/edit"
             params={{ roastId: roast.id }}
             search={true}
+            resetScroll={false}
             className="cursor-pointer rule-ink px-4 py-2.5 text-10 font-semibold tracking-label-lg uppercase hover:bg-ink hover:text-paper"
           >
             Edit roast details
@@ -140,6 +154,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
             to="/roasts/$roastId/cupping"
             params={{ roastId: roast.id }}
             search={true}
+            resetScroll={false}
             className="cursor-pointer rule-ink bg-signal px-4 py-2.5 text-10 font-semibold tracking-label-lg uppercase"
           >
             Record cupping
@@ -209,8 +224,8 @@ export function RoastDetails({ roastId }: { roastId: string }) {
 
       {roast.cupping ? (
         <div className="flex flex-col">
-          <div className="grid grid-cols-[1fr_auto] items-stretch rule-b-ink">
-            <div className="flex flex-col gap-3 px-6 pt-6 pb-6.5 lg:pr-5.5 lg:pl-6.5">
+          <div className="grid grid-cols-[1fr_auto] items-start gap-4 rule-b-ink px-6 pt-5 pb-5.5 lg:pr-10 lg:pl-6.5">
+            <div className="flex flex-col gap-2.5">
               <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
                 Cupping score · SCA 100-pt
               </span>
@@ -221,14 +236,11 @@ export function RoastDetails({ roastId }: { roastId: string }) {
                 <span className="text-dim">■ under {MISS_THRESHOLD}</span>
               </span>
             </div>
-            <div className="flex min-w-[150px] flex-col items-center justify-center gap-1 bg-signal px-6 py-5">
-              <span className="text-8 font-semibold tracking-caps-md uppercase">
-                Score
-              </span>
-              <span className="font-mono text-36 leading-[1.05] font-semibold tracking-snug">
-                {formatScore(roast.cupping.total)}
-              </span>
-            </div>
+            {/* A chip, not a panel. The score is one number and it was taking
+                a 150px column of the pane to say so. */}
+            <span className="bg-signal px-3 py-1.5 font-mono text-17 font-semibold tracking-snug">
+              {formatScore(roast.cupping.total)}
+            </span>
           </div>
 
           <div className="flex flex-col gap-3 px-6 pt-5.5 pb-4 lg:pr-10 lg:pl-6.5">
@@ -301,6 +313,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
             to="/roasts/$roastId/cupping"
             params={{ roastId: roast.id }}
             search={true}
+            resetScroll={false}
             className="cursor-pointer bg-signal px-5.5 py-3.5 text-11 font-semibold tracking-label-lg uppercase"
           >
             Record cupping score

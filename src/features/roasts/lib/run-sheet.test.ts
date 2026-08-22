@@ -47,7 +47,7 @@ describe("run sheet stages", () => {
     expect(rowFor(sheet(), "Dry end")?.condition).toBe("BT ~165° · RoR 6–7");
   });
 
-  it("holds heat, air and drum fixed for the M10", () => {
+  it("gives a starting heat, air and drum for every stage", () => {
     const built = sheet();
     expect(rowFor(built, "Charge")).toMatchObject({
       heat: "40",
@@ -147,9 +147,7 @@ describe("provenance", () => {
 
   it("reads as plan-derived once a plan is saved", () => {
     const built = sheet({ plan: planned });
-    expect(built.derivation).toBe(
-      "Derived from the plan · heat, air and drum are fixed for the M10",
-    );
+    expect(built.derivation).toBe("Derived from the plan");
     expect(built.derivationToneClass).toBe("text-muted");
   });
 

@@ -25,7 +25,6 @@ import { EMPTY, formatDayMonth, formatScore } from "../../../../shared/lib/forma
 import { formatClock, formatGramsCompact } from "../../../../entities/measurement";
 import {
   ROAST_STATUS_META,
-  toStatusSlug,
   type RoastStatusValue,
 } from "../../../../entities/roast/status";
 import { scoreColorClass } from "../../../../entities/roast/score";
@@ -128,8 +127,6 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
   const selectedId = roastId ?? rows[0]?.node.id;
   const fields = toFilterFields(facets.data);
 
-  const statusFacets = facets.data?.roastFilterFacets.statuses ?? [];
-
   return (
     <div>
       <PageHeader eyebrow="Production log · 2026" title="Roast log">
@@ -167,43 +164,15 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
         />
       ) : null}
 
-      {/* Status chips double as filter shortcuts — they write to the URL like
-          everything else, so a chip and a popover selection are the same act. */}
-      <div className="grid grid-cols-2 rule-b-ink md:grid-cols-4">
-        {(["DRAFT", "RESTING", "READY", "CUPPED"] as RoastStatusValue[]).map(
-          (status) => {
-            const meta = ROAST_STATUS_META[status];
-            const slug = toStatusSlug(status);
-            const on = (search.status ?? "").split(",").includes(slug);
-            const count =
-              statusFacets.find((facet) => facet.value === status)?.count ?? 0;
-
-            return (
-              <button
-                key={status}
-                type="button"
-                onClick={() =>
-                  patch({ status: on ? undefined : slug })
-                }
-                className={`flex cursor-pointer flex-col gap-2 rule-r-soft px-5 pt-5 pb-5.5 text-left hover:bg-signal hover:text-ink ${
-                  on ? "bg-ink text-paper" : "bg-transparent"
-                }`}
-              >
-                <span className="text-10 font-semibold tracking-caps-md uppercase">
-                  {meta.label}
-                </span>
-                <span className="text-30 leading-none font-bold tracking-title sm:text-38">
-                  {count}
-                </span>
-                <span className="text-11 font-medium tracking-[0.04em] opacity-70">
-                  {meta.hint}
-                </span>
-              </button>
-            );
-          },
-        )}
-      </div>
-
+      {/* No `items-start`: the columns stretch, so the ink rule runs the full
+          height of the row rather than stopping at the last table row. The
+          pane width is a CSS variable so the divider can drag it. */}
+      <div
+        ref={pane_.containerRef}
+        style={{ "--pane-w": `${pane_.width}px` } as React.CSSProperties}
+        className="lg:grid lg:grid-cols-[1fr_var(--pane-w)] lg:min-h-[660px]"
+      >
+      <div className="lg:rule-r-ink">
       <div className="flex items-center gap-4 px-6 pt-4 sm:px-10">
         <input
           value={search.q ?? ""}
@@ -235,15 +204,6 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
         </span>
       </div>
 
-      {/* No `items-start`: the columns stretch, so the ink rule runs the full
-          height of the row rather than stopping at the last table row. The
-          pane width is a CSS variable so the divider can drag it. */}
-      <div
-        ref={pane_.containerRef}
-        style={{ "--pane-w": `${pane_.width}px` } as React.CSSProperties}
-        className="lg:grid lg:grid-cols-[1fr_var(--pane-w)] lg:min-h-[660px]"
-      >
-      <div className="lg:rule-r-ink">
       <div
         className={`hidden ${HEADER_GRID} rule-b-ink py-2.5 pr-6 pl-10 text-9 font-semibold tracking-caps-md uppercase text-muted lg:grid`}
       >
