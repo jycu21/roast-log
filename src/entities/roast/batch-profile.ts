@@ -130,6 +130,26 @@ export const setpointOf = (
   return setpoint.value;
 };
 
+/** Profile fields holding a single number. */
+export const PROFILE_SCALAR_FIELDS = [
+  "turningPointSeconds",
+  "turningPointTempC",
+  "dryEndTempC",
+  "firstCrackTempC",
+] as const;
+
+/** Profile fields holding a range. */
+export const PROFILE_RANGE_FIELDS = [
+  "dryingSeconds",
+  "maillardSeconds",
+  "developmentSeconds",
+  "deltaBtC",
+] as const;
+
+export type ProfileNumericField =
+  | (typeof PROFILE_SCALAR_FIELDS)[number]
+  | (typeof PROFILE_RANGE_FIELDS)[number];
+
 /**
  * Addresses exactly ONE number in a profile.
  *
@@ -143,92 +163,161 @@ export const setpointOf = (
  * sequence, one about the STRONGER deviation from it — and approving "s6 heater
  * = machine default" without saying which would write to whichever the code
  * happened to look at first.
+ *
+ * Every kind here can change what a FUTURE plan resolves to, which is why every
+ * one of them bumps the profile revision.
  */
 export type CalibrationTarget =
+  | { kind: "PROFILE_FIELD"; field: ProfileNumericField }
+  | { kind: "CHARGE"; bias: BiasValue }
   | { kind: "BASE_SETPOINT"; stepId: string; channelId: string }
-  | { kind: "EARLY_ENERGY_SETPOINT"; bias: BiasValue; stepId: string; channelId: string };
+  | { kind: "EARLY_ENERGY_SETPOINT"; bias: BiasValue; stepId: string; channelId: string }
+  /** The one numeric leaf of a step's trigger — each kind has exactly one. */
+  | { kind: "BASE_TRIGGER_VALUE"; stepId: string };
 
 /** Where a target points, for error messages and audit lines. */
-export const describeTarget = (t: CalibrationTarget): string =>
-  t.kind === "BASE_SETPOINT"
-    ? `base sequence · ${t.stepId} · ${t.channelId}`
-    : `${t.bias} early energy · ${t.stepId} · ${t.channelId}`;
-
-const writeBaseSetpoint = (
-  profile: MachineBatchProfile,
-  stepId: string,
-  channelId: string,
-  value: number,
-  source: NumberSourceValue,
-): MachineBatchProfile => {
-  setpointOf(profile, stepId, channelId); // throws if the address is wrong
-  return {
-    ...profile,
-    revision: profile.revision + 1,
-    baseSequence: profile.baseSequence.map((step) =>
-      step.stepId !== stepId
-        ? step
-        : {
-            ...step,
-            setpoints: step.setpoints.map((sp) =>
-              sp.channelId === channelId ? { ...sp, value: sourced(value, source) } : sp,
-            ),
-          },
-    ),
-  };
+export const describeTarget = (t: CalibrationTarget): string => {
+  switch (t.kind) {
+    case "PROFILE_FIELD":
+      return t.field;
+    case "CHARGE":
+      return `${t.bias} charge`;
+    case "BASE_SETPOINT":
+      return `base sequence · ${t.stepId} · ${t.channelId}`;
+    case "EARLY_ENERGY_SETPOINT":
+      return `${t.bias} early energy · ${t.stepId} · ${t.channelId}`;
+    case "BASE_TRIGGER_VALUE":
+      return `base sequence · ${t.stepId} · trigger`;
+  }
 };
 
-const writeEarlyEnergySetpoint = (
-  profile: MachineBatchProfile,
-  bias: BiasValue,
-  stepId: string,
-  channelId: string,
-  value: number,
+/** The numeric leaf of a trigger. Each kind has exactly one. */
+const triggerLeaf = (trigger: StepTrigger): Sourced<number> | Sourced<Range> | null => {
+  switch (trigger.kind) {
+    case "TIME": return trigger.atSeconds;
+    case "TIME_WINDOW": return trigger.seconds;
+    case "SENSOR_VALUE": return trigger.value;
+    case "SENSOR_WINDOW": return trigger.range;
+    case "ROAST_EVENT": return trigger.afterSeconds ?? null;
+    case "PHASE_FRACTION": return trigger.fraction;
+    case "MANUAL_CUE": return null;
+  }
+};
+
+const withTriggerLeaf = (
+  trigger: StepTrigger,
+  value: number | Range,
   source: NumberSourceValue,
-): MachineBatchProfile => {
-  const patch = profile.earlyEnergy[bias];
-  const exists = patch.setpointOverrides.some(
-    (o) => o.stepId === stepId && o.channelId === channelId,
-  );
-  if (!exists)
-    throw new Error(
-      `${bias} early energy does not override ${stepId} · ${channelId}`,
-    );
-  return {
-    ...profile,
-    revision: profile.revision + 1,
-    earlyEnergy: {
-      ...profile.earlyEnergy,
-      [bias]: {
-        ...patch,
-        setpointOverrides: patch.setpointOverrides.map((o) =>
-          o.stepId === stepId && o.channelId === channelId
-            ? { ...o, value: sourced(value, source) }
-            : o,
-        ),
-      },
-    },
-  };
+): StepTrigger => {
+  const put = sourced(value as never, source);
+  switch (trigger.kind) {
+    case "TIME": return { ...trigger, atSeconds: put as Sourced<number> };
+    case "TIME_WINDOW": return { ...trigger, seconds: put as Sourced<Range> };
+    case "SENSOR_VALUE": return { ...trigger, value: put as Sourced<number> };
+    case "SENSOR_WINDOW": return { ...trigger, range: put as Sourced<Range> };
+    case "ROAST_EVENT": return { ...trigger, afterSeconds: put as Sourced<number> };
+    case "PHASE_FRACTION": return { ...trigger, fraction: put as Sourced<number> };
+    case "MANUAL_CUE":
+      throw new Error("a manual cue has no number to calibrate");
+  }
+};
+
+const mapStep = (
+  profile: MachineBatchProfile,
+  stepId: string,
+  fn: (step: ProfileControlStep) => ProfileControlStep,
+): ProfileControlSequence => {
+  stepOf(profile, stepId); // throws if the step is gone
+  return profile.baseSequence.map((step) => (step.stepId === stepId ? fn(step) : step));
 };
 
 /**
- * Replace exactly one number, relabelling exactly that number.
+ * Replace exactly one number, relabelling exactly that number, and bump the
+ * revision so a write against a stale profile loses.
  *
  * The narrowness is the point. Six roasts supporting "heat 95 at s5" say
  * nothing whatever about "air 35 at s2", and a wider write would manufacture
  * machine defaults nobody reviewed.
+ *
+ * EVERY branch bumps the revision, because every one of them can change what a
+ * future plan resolves to. A branch that did not would let two materially
+ * different configurations both call themselves revision 4.
  */
-const write = (
+export const write = (
   profile: MachineBatchProfile,
   target: CalibrationTarget,
-  value: number,
+  value: number | Range,
   source: NumberSourceValue,
-): MachineBatchProfile =>
-  target.kind === "BASE_SETPOINT"
-    ? writeBaseSetpoint(profile, target.stepId, target.channelId, value, source)
-    : writeEarlyEnergySetpoint(
-        profile, target.bias, target.stepId, target.channelId, value, source,
+): MachineBatchProfile => {
+  const bumped = { ...profile, revision: profile.revision + 1 };
+
+  switch (target.kind) {
+    case "PROFILE_FIELD":
+      valueAt(profile, target); // throws if the field is unknown
+      return { ...bumped, [target.field]: sourced(value as never, source) };
+
+    case "CHARGE": {
+      const current = profile.charge[target.bias].value;
+      if (!current) throw new Error(`no ${target.bias} charge target`);
+      return {
+        ...bumped,
+        charge: {
+          ...profile.charge,
+          [target.bias]: sourced({ ...current, value: value as number }, source),
+        },
+      };
+    }
+
+    case "BASE_SETPOINT": {
+      setpointOf(profile, target.stepId, target.channelId); // throws if wrong
+      return {
+        ...bumped,
+        baseSequence: mapStep(profile, target.stepId, (step) => ({
+          ...step,
+          setpoints: step.setpoints.map((sp) =>
+            sp.channelId === target.channelId
+              ? { ...sp, value: sourced(value as number, source) }
+              : sp,
+          ),
+        })),
+      };
+    }
+
+    case "BASE_TRIGGER_VALUE":
+      return {
+        ...bumped,
+        baseSequence: mapStep(profile, target.stepId, (step) => ({
+          ...step,
+          trigger: withTriggerLeaf(step.trigger, value, source),
+        })),
+      };
+
+    case "EARLY_ENERGY_SETPOINT": {
+      const patch = profile.earlyEnergy[target.bias];
+      const exists = patch.setpointOverrides.some(
+        (o) => o.stepId === target.stepId && o.channelId === target.channelId,
       );
+      if (!exists)
+        throw new Error(
+          `${target.bias} early energy does not override ${target.stepId} · ${target.channelId}`,
+        );
+      return {
+        ...bumped,
+        earlyEnergy: {
+          ...profile.earlyEnergy,
+          [target.bias]: {
+            ...patch,
+            setpointOverrides: patch.setpointOverrides.map((o) =>
+              o.stepId === target.stepId && o.channelId === target.channelId
+                ? { ...o, value: sourced(value as number, source) }
+                : o,
+            ),
+          },
+        },
+      };
+    }
+  }
+};
 
 /**
  * Promote one number. Only this path may write MACHINE_DEFAULT — a claim about
@@ -237,7 +326,7 @@ const write = (
 export const calibrate = (
   profile: MachineBatchProfile,
   target: CalibrationTarget,
-  value: number,
+  value: number | Range,
   source: Extract<NumberSourceValue, "MACHINE_DEFAULT" | "MEASURED">,
 ): MachineBatchProfile => write(profile, target, value, source);
 
@@ -245,21 +334,39 @@ export const calibrate = (
 export const adjust = (
   profile: MachineBatchProfile,
   target: CalibrationTarget,
-  value: number,
+  value: number | Range,
 ): MachineBatchProfile => write(profile, target, value, "ADJUSTED");
 
 /** Reads the number a target addresses, from whichever container owns it. */
 export const valueAt = (
   profile: MachineBatchProfile,
   target: CalibrationTarget,
-): Sourced<number> => {
-  if (target.kind === "BASE_SETPOINT")
-    return setpointOf(profile, target.stepId, target.channelId);
-  const found = profile.earlyEnergy[target.bias].setpointOverrides.find(
-    (o) => o.stepId === target.stepId && o.channelId === target.channelId,
-  );
-  if (!found) throw new Error(`nothing at ${describeTarget(target)}`);
-  return found.value;
+): Sourced<number> | Sourced<Range> => {
+  switch (target.kind) {
+    case "PROFILE_FIELD": {
+      const found = profile[target.field];
+      if (!found) throw new Error(`no profile field "${target.field}"`);
+      return found;
+    }
+    case "CHARGE": {
+      const charge = profile.charge[target.bias].value;
+      return sourced(charge ? charge.value : null, profile.charge[target.bias].source);
+    }
+    case "BASE_SETPOINT":
+      return setpointOf(profile, target.stepId, target.channelId);
+    case "BASE_TRIGGER_VALUE": {
+      const leaf = triggerLeaf(stepOf(profile, target.stepId).trigger);
+      if (!leaf) throw new Error(`step "${target.stepId}" has no number to calibrate`);
+      return leaf;
+    }
+    case "EARLY_ENERGY_SETPOINT": {
+      const found = profile.earlyEnergy[target.bias].setpointOverrides.find(
+        (o) => o.stepId === target.stepId && o.channelId === target.channelId,
+      );
+      if (!found) throw new Error(`nothing at ${describeTarget(target)}`);
+      return found.value;
+    }
+  }
 };
 
 const guess = <T>(value: T | null): Sourced<T> => sourced(value, "STARTING_GUESS");

@@ -823,6 +823,45 @@ meant.
 
 Only this action may set `MACHINE_DEFAULT`, and it bumps `revision`.
 
+**Every write that could change a future resolved plan bumps the revision** —
+base setpoints, early-energy patch values, numeric trigger leaves, charge
+targets, phase anchors, phase windows and the ΔBT base. A branch that did not
+would let two materially different configurations both call themselves
+revision 4, and a decision record citing that revision would no longer identify
+what it was resolved against.
+
+**The record stores the claim, not just the result:**
+
+```ts
+interface CalibrationRecord {
+  profileId; fromRevision; toRevision;
+  target;                    // replayable
+  targetPath;                // readable: "STRONGER early energy · s6 · heater"
+  previousValue; previousSource;
+  approvedValue; approvedSource;   // always MACHINE_DEFAULT
+  evidenceReviewed;                // what the roaster was shown
+  approvedByUserAt;
+}
+```
+
+The question worth answering later is not *what is this number* but *why did
+this become a machine default* — and without `previousValue` the record cannot
+even say whether the approval changed anything.
+
+### What persistence must not quietly do
+
+| Stored as | Must never become | Because |
+|---|---|---|
+| `PHASE_FRACTION(MAILLARD, 0.45)` | `177.6 °C` | the row detaches from its anchors, and calibrating dry end then changes nothing |
+| `SENSOR_WINDOW 135–140` | `137` | a claim the instruction never made |
+| `ROAST_EVENT + afterSeconds 20` | an absolute time | there was no absolute time |
+| `{ setpointOverrides: [], triggerOverrides: [] }` | `null` | `[]` is *STANDARD means no difference from base*; `null` reads as *nobody configured this* — the same distinction corrections draw |
+
+**Calibrating an anchor must not write derived values back into the profile.**
+Promoting `dryEndTempC` leaves every Maillard fraction exactly as it was; those
+resolve afresh the next time a plan is made. Caching the resolved cue into
+machine memory would recreate the detachment the fraction exists to prevent.
+
 **One approval promotes one number.** `SEQUENCE_SETPOINT` names a step and a
 channel because that is the unit the evidence is about: six roasts supporting
 *heat 75 at s5* say nothing whatever about *air 35 at s2*, and promoting the
