@@ -28,7 +28,12 @@ architecture:
    `baseSequence`, and cup goals moving **target windows only**.
    A step carries a structured **`StepTrigger`**, not a nullable `atSeconds` —
    sixteen of the M10's seventeen stages run on cues, and a saved plan must say
-   what fired each one without consulting display code.
+   what fired each one without consulting display code. **A phase owns how its
+   own fraction resolves** (`MAILLARD` between sensor anchors, `DEVELOPMENT` as
+   a duration after first crack), so the trigger carries no arithmetic. The
+   **profile stores the relationship and the resolved plan snapshots the
+   result**, with its inputs and the weakest of their sources: calibrating an
+   anchor moves a NEW plan's cue and leaves every old one exactly as it was.
 4. **`MachineSensor` defined**, with `kind` and `unit`, and a charge target
    validated against it.
 5. **Legacy roasts get `machineBatchProfileId: null`**, never one guessed from

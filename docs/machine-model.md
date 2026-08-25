@@ -277,6 +277,64 @@ general workflow engine seemed nice:
 does: 165 °C on a bead probe is not 165 °C on an inlet probe. Same validation
 rule, same failure mode if skipped.
 
+**Every numeric component of a trigger is `Sourced`** — the window bounds, the
+`afterSeconds`, the fraction. They are authored numbers like any other, and
+labelling the trigger as a whole would recreate the container-level problem one
+level down.
+
+### A phase owns how its own fraction resolves
+
+`PHASE_FRACTION` is one shape doing two genuinely different jobs:
+
+| | Progress runs | Resolves to |
+|---|---|---|
+| `MAILLARD 0.45` | between two **sensor anchors** — dry end → first crack | a temperature |
+| `DEVELOPMENT 1.0` | as a **duration** after first crack | a window of seconds |
+
+**Defining `PHASE_FRACTION` as one arithmetic operation would force one of those
+to be expressed as the other.** So the basis belongs to the phase, not to the
+trigger:
+
+```ts
+const PHASE_PROGRESS_BASIS = {
+  DRYING:      { kind: "SENSOR_ANCHORS",  from: "chargeTempC",  to: "dryEndTempC" },
+  MAILLARD:    { kind: "SENSOR_ANCHORS",  from: "dryEndTempC",  to: "firstCrackTempC" },
+  DEVELOPMENT: { kind: "TARGET_DURATION", after: "FIRST_CRACK_START", window: "developmentSeconds" },
+};
+```
+
+Putting it on the trigger instead would make all four Maillard rows restate the
+same rule — and the day the rule changed, four triggers would have to agree to
+change with it. A trigger says only *which phase* and *how far through*, which
+is all the roast instruction ever said.
+
+### The profile stores the relationship; the plan snapshots the result
+
+Both, and for different reasons.
+
+```
+  MachineBatchProfile   PHASE_FRACTION(MAILLARD, 0.45)      the relationship
+  ResolvedPlan          177.6 °C at beadProbe               the result, frozen
+                        from dryEndTempC 165 · firstCrackTempC 193
+                        source: starting guess
+```
+
+Keeping only the relationship means an old plan silently re-reads today's
+anchors and stops describing the roast that was actually run. Keeping only the
+result detaches the profile's guidance from the anchors it came from, so
+calibrating dry end changes nothing. Keeping both gives the behaviour that
+matters:
+
+> Dry end is later calibrated 165 → 168. A **new** plan's Maillard cue moves.
+> The **old** saved plan's cue does not, and still names the two anchors and the
+> fraction it was worked out from.
+
+**A derived cue inherits the weakest of its inputs.** `177.6` looks far more
+exact than `165` and `193`; it is not better evidence, and labelling it
+`CALCULATED` while an input is still a guess would quietly promote it. And a cue
+whose anchor was never recorded does not resolve at all — a number interpolated
+from a missing endpoint looks exactly like one interpolated from a measurement.
+
 **`atSeconds` is gone from the profile.** It survives only where a clock time
 was genuinely *observed* — in the execution record of a roast that ran. `null`
 is not left doing double duty as *"cue-driven, cue stored somewhere else."*
