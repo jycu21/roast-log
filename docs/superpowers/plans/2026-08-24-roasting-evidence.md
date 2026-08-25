@@ -190,9 +190,13 @@ describe("machine control channels", () => {
   });
 
   it("does not reject a value floating-point division cannot represent", () => {
-    // 3.2 / 0.1 === 31.999999999999996. An exact test would reject a real setting.
+    // 2.9 / 0.1 === 28.999999999999996, so exact equality rejects a real
+    // setting. NOTE 3.2 / 0.1 lands exactly on 32 — the failure is sparse, so
+    // this case must be CHOSEN. A guessed value passes either way and proves
+    // nothing; verify by mutating the epsilon away and watching this go red.
     const gas = { id: "gas", unit: "KPA", min: 0, max: 5, increment: 0.1 };
-    expect(isReachable(gas, 3.2)).toBe(true);
+    expect(isReachable(gas, 2.9)).toBe(true);
+    expect(isReachable(gas, 2.95)).toBe(false);
   });
 
   it("stores a heating architecture nobody has named yet", () => {
@@ -307,7 +311,7 @@ export interface MachineTrait { type: MachineTraitType; label?: string }
 
 /**
  * The epsilon is not decoration. A 0.1 kPa gas channel gives
- * (3.2 - 0) / 0.1 === 31.999999999999996 in IEEE 754, and an exact test would
+ * (2.9 - 0) / 0.1 === 28.999999999999996 in IEEE 754, and an exact test would
  * reject a setting the machine can actually produce.
  */
 export const isReachable = (ch: MachineControlChannel, v: number | null): boolean => {

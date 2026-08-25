@@ -46,7 +46,12 @@ function readStored(): number {
   if (typeof window === "undefined") return DEFAULT_PANE_WIDTH;
   const raw = window.localStorage.getItem(STORAGE_KEY);
   const parsed = raw === null ? Number.NaN : Number(raw);
-  return Number.isFinite(parsed) ? clamp(parsed) : DEFAULT_PANE_WIDTH;
+  // Anything under the minimum is not a width this hook ever wrote — writes go
+  // through `clamp`. It is either hand-edited or a leftover 0 from the version
+  // that persisted before its updater had run, so fall back to the default
+  // rather than clamping garbage up into a real-looking 320.
+  if (!Number.isFinite(parsed) || parsed < MIN_WIDTH) return DEFAULT_PANE_WIDTH;
+  return clamp(parsed);
 }
 
 export function usePaneWidth() {
@@ -54,24 +59,45 @@ export function usePaneWidth() {
   const [width, setWidth] = useState(readStored);
 
   /**
+   * The live width, mirrored outside React.
+   *
+   * THIS REF IS THE SOURCE OF TRUTH FOR WRITES, NOT THE STATE. An earlier
+   * version read the current width by way of a `setWidth` updater and grabbed
+   * its result from a local variable on the next line. That only works while
+   * React happens to run the updater synchronously, which it does only as an
+   * eager bail-out check when the hook has no update queued yet. A drag always
+   * has one — `onMove` just fired — so on pointer-up the updater ran later,
+   * during render, and the write went out with the variable still at its
+   * initial 0. Every drag stored "0", and the next reload clamped that to the
+   * 320px minimum: the pane appeared to forget the resize entirely.
+   */
+  const widthRef = useRef(width);
+
+  /** The single place the width changes, so the ref can never drift. */
+  const apply = useCallback((next: number) => {
+    widthRef.current = next;
+    setWidth(next);
+  }, []);
+
+  /**
    * Takes an updater rather than a value so keyboard stepping stays correct
    * under batching: holding an arrow key fires faster than React re-renders,
    * and a handler closing over `width` would apply the same stale step over
    * and over — one press worth of movement for twenty presses of input.
    */
-  const persist = useCallback((next: (current: number) => number) => {
-    let settled = 0;
-    setWidth((current) => {
-      settled = next(current);
-      return settled;
-    });
-    try {
-      window.localStorage.setItem(STORAGE_KEY, String(settled));
-    } catch {
-      // Private browsing, quota, a blocked origin — none of which should stop
-      // the drag from working for the rest of the session.
-    }
-  }, []);
+  const persist = useCallback(
+    (next: (current: number) => number) => {
+      const settled = next(widthRef.current);
+      apply(settled);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, String(settled));
+      } catch {
+        // Private browsing, quota, a blocked origin — none of which should stop
+        // the drag from working for the rest of the session.
+      }
+    },
+    [apply],
+  );
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -89,7 +115,7 @@ export function usePaneWidth() {
       const available = box.width;
 
       const onMove = (move: PointerEvent) =>
-        setWidth(clamp(right - move.clientX, available));
+        apply(clamp(right - move.clientX, available));
 
       const onUp = (up: PointerEvent) => {
         handle.releasePointerCapture(up.pointerId);
@@ -101,7 +127,7 @@ export function usePaneWidth() {
       handle.addEventListener("pointermove", onMove);
       handle.addEventListener("pointerup", onUp);
     },
-    [persist],
+    [apply, persist],
   );
 
   const onKeyDown = useCallback(

@@ -398,8 +398,13 @@ const isReachable = (channel, value) => {
 ```
 
 The epsilon is not decoration. Example E's gas channel steps by `0.1 kPa`, and
-`(3.2 - 0) / 0.1` is `31.999999999999996` in IEEE 754 — an exact-equality test
+`(2.9 - 0) / 0.1` is `28.999999999999996` in IEEE 754 — an exact-equality test
 would reject a setting the machine can actually produce.
+
+**The failure is real but sparse**, which is the trap. `3.2 / 0.1` lands exactly
+on `32`, so a test written around a guessed value passes with or without the
+epsilon and proves nothing. `0.3`, `0.7` and `2.9` over `0.1` are the cases that
+actually bite, and one of those has to be the one in the test.
 
 **An unreachable value fails the resolution.** The plan is not saved, not
 rounded to the nearest reachable value, and not saved-with-a-warning. Rounding
