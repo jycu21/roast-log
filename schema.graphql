@@ -27,15 +27,119 @@ enum RoastStatus {
   CUPPED
 }
 
+"""
+A roasting machine.
+
+heat/air/drum are NOT domain concepts — they are three channels the Kaleido M10
+happens to expose. A fluid-bed roaster has no agitation channel and a gas
+roaster measures energy in kPa; both are representable here without a schema
+change. See docs/machine-model.md §2.
+"""
 type Roaster {
   id: ID!
   name: String!
-  "Free text — 'Drum', 'Fluid-bed / drum hybrid', 'Sample roaster'."
+  manufacturer: String
+  model: String
+  nominalCapacityMinG: Int
+  nominalCapacityMaxG: Int
+
+  "What this machine can be set to. Ordered by `ordinal`."
+  controlChannels: [MachineControlChannel!]!
+  "What this machine can be read from. A charge target names one of these."
+  sensors: [MachineSensor!]!
+  "How it delivers heat. A LIST — the M10 is electric AND direct-fire AND convective."
+  heatingTraits: [MachineTrait!]!
+
+  """
+  NULL means this machine generates no first-roast plans. It still logs roasts.
+  Auto-planning availability is a configured batch profile PLUS a selected
+  heuristic — never the mere existence of a machine.
+  """
+  firstRoastHeuristicId: String
+
+  """
+  LEGACY free text, e.g. 'Fluid-bed / drum hybrid'. Display fallback only —
+  never matching, control logic or heuristic choice. Remove or rename to an
+  optional descriptive field once trait migration is proven.
+  """
   type: String!
+
   "Retired machines stay attached to old roasts but leave the picker."
   active: Boolean!
   roastCount: Int!
   lastUsedAt: DateTime
+}
+
+enum ChannelRole {
+  ENERGY_INPUT
+  AIRFLOW
+  AGITATION
+  OTHER
+}
+
+enum ChannelUnit {
+  PERCENT
+  RPM
+  KPA
+  CELSIUS
+  OTHER
+}
+
+"""
+What a sensor measures. This carries the weight, not `unit`: bean temperature
+and inlet temperature are both CELSIUS and are still not the same quantity.
+"""
+enum SensorKind {
+  BEAN_TEMP
+  ENVIRONMENT_TEMP
+  INLET_TEMP
+  EXHAUST_TEMP
+  DRUM_TEMP
+  AMBIENT_TEMP
+  OTHER
+}
+
+enum MachineTraitType {
+  ELECTRIC
+  GAS
+  RADIANT
+  INFRARED
+  CONVECTIVE
+  HOT_AIR
+  FLUID_BED
+  DIRECT_FIRE
+  INDIRECT
+  HYBRID
+  OTHER
+}
+
+type MachineControlChannel {
+  "Stable key referenced by a control setpoint. Never the label."
+  id: ID!
+  role: ChannelRole!
+  "What the run sheet prints as a column heading."
+  label: String!
+  unit: ChannelUnit!
+  unitLabel: String
+  "Null means NOT VERIFIED. Never an invented range."
+  min: Float
+  max: Float
+  increment: Float!
+  ordinal: Int!
+}
+
+type MachineSensor {
+  id: ID!
+  label: String!
+  kind: SensorKind!
+  unit: ChannelUnit!
+  unitLabel: String
+}
+
+"An open list: `OTHER` plus `label` stores an architecture nobody has named yet."
+type MachineTrait {
+  type: MachineTraitType!
+  label: String
 }
 
 type GreenLot {
