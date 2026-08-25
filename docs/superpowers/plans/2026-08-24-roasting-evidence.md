@@ -14,9 +14,13 @@ advisory-only logic **do not appear in any task body**. There is one model.
 **What the seventh revision settled**, all of it execution contract rather than
 architecture:
 
-1. **Display relevance ≠ vote eligibility.** Only `NEAREST_DENSITY` and
-   `NEAREST_MOISTURE` grant a vote in `generic-v1`, and a vote reads a plan's
-   *stored* bias — never a bias inferred backwards from an old temperature.
+1. **Display relevance ≠ vote eligibility, and eligibility is per axis.** Only
+   `NEAREST_DENSITY` and `NEAREST_MOISTURE` grant a vote in `generic-v1`, and
+   a physically selected lot must additionally share the target's **density
+   band** to vote on charge, or its **moisture band** to vote on early energy —
+   the bands `generic-v1` already has, so no new threshold is introduced. A
+   vote reads a plan's *stored* bias, never one inferred backwards from an old
+   temperature.
 2. **The same-lot no-reference branch**, five outcomes, stated once. Branch 4
    is controlled iteration before cupping; branches 3 and 5 produce no plan and
    ask.
@@ -877,7 +881,7 @@ git add -A && git commit -m "Ask for machine and batch profile first, and match 
 ### Task 3d: The green-property rule, `generic-v1`
 
 **Files:** Create `src/features/roasts/lib/first-roast-rule.ts` + test.
-**Produces:** `greenPropertyChoice()` → `{ chargeBias, earlyEnergyBias, chargeRows, earlyEnergyRows, context, featuresUsed, featuresIgnored, heuristicId, heuristicVersion }`.
+**Produces:** `greenPropertyChoice()` → `{ chargeBias, earlyEnergyBias, chargeRows, earlyEnergyRows, context, featuresUsed, featuresIgnored, heuristicId, heuristicVersion }`, plus `densityBand()`, `moistureBand()`, `DENSITY_BANDS`, `MOISTURE_BANDS` — exported because Task 3e reuses them as the relevance boundary.
 
 Every case is worked in `first-roast-selection.md` §4b.
 
@@ -923,6 +927,29 @@ Every case is worked in `first-roast-selection.md` §4b.
     const out = greenPropertyChoice({ density: null, moisture: 11.4, base: "WASHED", traits: [] });
     expect(out.chargeRows.find((r) => r.signal === "Density")?.detail).toBe("not recorded");
     expect(out.chargeBias).toBe("STANDARD");
+  });
+
+  it("exposes its bands, because the history correction reuses them", () => {
+    // Task 3e gates voting on band equality. Reusing THESE bands rather than
+    // authoring a relevance threshold means replacing them replaces both, in
+    // one edit — the two cannot drift apart.
+    expect(densityBand(845)).toBe("HIGH");
+    expect(densityBand(806)).toBe("MID");
+    expect(densityBand(700)).toBe("LOW");
+    expect(moistureBand(11.4)).toBe("HIGH");
+    expect(moistureBand(10.2)).toBe("MID");
+    expect(moistureBand(9.5)).toBe("LOW");
+    expect(densityBand(null)).toBeNull();          // a missing value is not a band
+    expect(moistureBand(null)).toBeNull();
+  });
+
+  it("puts the band edges exactly where the table says", () => {
+    expect(densityBand(750)).toBe("MID");          // 750-820 inclusive
+    expect(densityBand(820)).toBe("MID");
+    expect(densityBand(820.1)).toBe("HIGH");
+    expect(moistureBand(10.0)).toBe("MID");        // 10.0-11.0 inclusive
+    expect(moistureBand(11.0)).toBe("MID");
+    expect(moistureBand(11.01)).toBe("HIGH");
   });
 
   it("records what it used, what it ignored, and its version", () => {
@@ -975,18 +1002,126 @@ git add -A && git commit -m "Choose first-roast biases from density and moisture
 
 ### Task 3e: History correction — physically selected lots only, one vote each
 
-Two separate gates, and they are often confused. **Reaching the shortlist** is
-about being worth looking at. **Voting** is about being allowed to change the
-plan. `generic-v1` moves a decision on density and moisture (Task 3d), so only
-the questions that compare measurements grant a vote.
+Three gates, and they are often collapsed into one. **Reaching the shortlist**
+is about being worth looking at. **Being physically selected** is about having
+contributed a measurement. **Being eligible for a particular bias** is about
+having contributed *the measurement that bias reads*.
+
+`generic-v1` says density decides charge and moisture decides early energy
+(Task 3d). So a lot that is nearest by moisture has demonstrated nothing about
+charge, and letting it correct charge would recombine the two axes the
+heuristic deliberately separated.
+
+**And "nearest" is not "near".** In a sparse database the nearest coffee by
+density may be 200 g/L away and still be the nearest. The band gate below
+handles both problems with the bands `generic-v1` already owns — **no new
+threshold is introduced.**
 
 **Files:** Create `src/features/roasts/lib/history-correction.ts` + test. Modify `schema.graphql` for `RoastPlan.finalChargeBias` / `finalEarlyEnergyBias`.
-**Consumes:** the shortlist and its `reasons[]` (Task 10), `generic-v1` (3d).
+**Consumes:** the shortlist and its `reasons[]` (Task 10); `densityBand()` and `moistureBand()` **imported from `generic-v1`** (3d) — never re-declared here.
+**Produces:** `VOTING_REASONS_GENERIC_V1`, `isEligibleFor()`, `correctFromHistory()` returning `chargeVotes` and `earlyEnergyVotes` separately.
 
 - [ ] **Step 1: Write the failing test**
 
 ```ts
 const VOTING_REASONS = ["NEAREST_DENSITY", "NEAREST_MOISTURE"];
+
+// target 845 g/L -> density HIGH, 11.4% -> moisture HIGH
+const target = { densityGramsPerLitre: 845, moisturePct: 11.4 };
+
+describe("eligibility is decided per axis, on the measurement that axis reads", () => {
+  it("does not let a moisture-selected lot correct charge from a different density band", () => {
+    // Example B. Guatemala is the nearest by moisture and shares the moisture
+    // band, so it speaks to early energy. Its density is a band away, so its
+    // charge result is a result for a different kind of coffee.
+    const guatemala = { lotId: "l2", batch: "C", densityGramsPerLitre: 806, moisturePct: 11.2,
+      finalChargeBias: "STANDARD", finalEarlyEnergyBias: "STANDARD",
+      isReference: true, verdict: "APPROVED", reasons: ["NEAREST_MOISTURE"] };
+    const out = correctFromHistory({ target, green: { chargeBias: "STRONGER" }, relevant: [guatemala] });
+    expect(out.chargeVotes).toEqual([]);
+    expect(out.earlyEnergyVotes.map((v) => v.lotId)).toEqual(["l2"]);
+    expect(out.displayed[0].chargeVoteBlockedBecause).toMatch(/density band/i);
+  });
+
+  it("does not let a density-selected lot correct early energy from a different moisture band", () => {
+    const colombia = { lotId: "l1", batch: "A", densityGramsPerLitre: 876, moisturePct: 10.2,
+      finalChargeBias: "STANDARD", finalEarlyEnergyBias: "STANDARD",
+      isReference: true, verdict: "APPROVED", reasons: ["NEAREST_DENSITY"] };
+    const out = correctFromHistory({ target, green: { chargeBias: "STRONGER" }, relevant: [colombia] });
+    expect(out.chargeVotes.map((v) => v.lotId)).toEqual(["l1"]);
+    expect(out.earlyEnergyVotes).toEqual([]);
+  });
+
+  it("reproduces Example B exactly: one voice per axis, so neither corrects", () => {
+    const out = correctFromHistory({ target,
+      green: { chargeBias: "STRONGER", earlyEnergyBias: "STRONGER" }, relevant: [
+      { lotId: "l1", batch: "A", densityGramsPerLitre: 876, moisturePct: 10.2,
+        finalChargeBias: "STANDARD", finalEarlyEnergyBias: "STANDARD",
+        isReference: true, verdict: "APPROVED", reasons: ["NEAREST_DENSITY"] },
+      { lotId: "l2", batch: "C", densityGramsPerLitre: 806, moisturePct: 11.2,
+        finalChargeBias: "STANDARD", finalEarlyEnergyBias: "STANDARD",
+        isReference: true, verdict: "APPROVED", reasons: ["NEAREST_MOISTURE"] },
+      { lotId: "l3", batch: "K", densityGramsPerLitre: 700, moisturePct: 9.5,
+        finalChargeBias: "STANDARD", finalEarlyEnergyBias: "STANDARD",
+        isReference: true, verdict: "APPROVED", reasons: ["SAME_BASE_PROCESS"] },
+    ]});
+    expect(out.chargeVotes).toHaveLength(1);
+    expect(out.earlyEnergyVotes).toHaveLength(1);
+    expect(out.corrected).toEqual([]);
+    expect(out.chargeBias).toBe("STRONGER");
+    expect(out.earlyEnergyBias).toBe("STRONGER");
+    // A single combined vote would have counted l1 and l2 as two agreeing lots
+    // and moved charge to STANDARD, on the strength of one coffee that has
+    // never demonstrated anything about charge.
+  });
+
+  it("reproduces Example B2: two lots in the target's density band do correct it", () => {
+    const out = correctFromHistory({ target, green: { chargeBias: "STRONGER" }, relevant: [
+      { lotId: "eth", batch: "14", densityGramsPerLitre: 858, moisturePct: 11.9,
+        finalChargeBias: "STANDARD", isReference: true, verdict: "APPROVED", reasons: ["NEAREST_DENSITY"] },
+      { lotId: "rwa", batch: "17", densityGramsPerLitre: 825, moisturePct: 11.5,
+        finalChargeBias: "STANDARD", isReference: true, verdict: "APPROVED", reasons: ["NEAREST_MOISTURE"] },
+    ]});
+    expect(out.chargeVotes.map((v) => v.lotId)).toEqual(["eth", "rwa"]);
+    expect(out.chargeBias).toBe("STANDARD");
+    // Rwanda reached the shortlist on MOISTURE and voted on CHARGE. Correct:
+    // eligibility asks whether its DENSITY is comparable, and it is.
+  });
+
+  it("lets one lot vote on charge and a different one on early energy", () => {
+    const out = correctFromHistory({ target,
+      green: { chargeBias: "STRONGER", earlyEnergyBias: "STRONGER" }, relevant: exampleBPlusTwoMore });
+    expect(out.chargeVotes.map((v) => v.lotId)).not.toEqual(out.earlyEnergyVotes.map((v) => v.lotId));
+  });
+
+  it("gives no vote on an axis whose measurement the candidate never recorded", () => {
+    const out = correctFromHistory({ target, green: { chargeBias: "STRONGER" }, relevant: [
+      { lotId: "l1", batch: "A", densityGramsPerLitre: null, moisturePct: 11.3,
+        finalChargeBias: "STANDARD", isReference: true, verdict: "APPROVED", reasons: ["NEAREST_MOISTURE"] },
+    ]});
+    expect(out.chargeVotes).toEqual([]);            // no density -> no band -> no charge vote
+  });
+
+  it("gives no vote on an axis whose measurement the TARGET never recorded", () => {
+    const out = correctFromHistory({ target: { densityGramsPerLitre: null, moisturePct: 11.4 },
+      green: { chargeBias: "STRONGER" }, relevant: [
+      { lotId: "l1", batch: "A", densityGramsPerLitre: 876, moisturePct: 11.3,
+        finalChargeBias: "STANDARD", isReference: true, verdict: "APPROVED", reasons: ["NEAREST_MOISTURE"] },
+    ]});
+    expect(out.chargeVotes).toEqual([]);
+  });
+
+  it("uses the SAME band edges as the green rule, not a copy of them", () => {
+    // 820 is MID and 820.1 is HIGH in both places, because there is one source.
+    expect(densityBand(820)).toBe("MID");
+    const out = correctFromHistory({ target: { densityGramsPerLitre: 820, moisturePct: 11.4 },
+      green: { chargeBias: "STANDARD" }, relevant: [
+      { lotId: "l1", batch: "A", densityGramsPerLitre: 821, moisturePct: 11.4,
+        finalChargeBias: "GENTLER", isReference: true, verdict: "APPROVED", reasons: ["NEAREST_DENSITY"] },
+    ]});
+    expect(out.chargeVotes).toEqual([]);            // 820 MID vs 821 HIGH
+  });
+});
 
 describe("who is allowed to vote", () => {
   it("does NOT let a lot vote for sharing a base process", () => {
@@ -1150,13 +1285,56 @@ Run: `pnpm vitest run src/features/roasts/lib/history-correction.test.ts` — FA
 export const VOTING_REASONS_GENERIC_V1 = ["NEAREST_DENSITY", "NEAREST_MOISTURE"] as const;
 
 /**
+ * Being physically selected is NECESSARY AND NOT SUFFICIENT. Eligibility is
+ * decided PER AXIS, on the measurement that axis actually reads:
+ *
+ *   charge        <- density   -> same DENSITY band as the target
+ *   early energy  <- moisture  -> same MOISTURE band as the target
+ *
+ * Two problems, one gate. First, a lot nearest by moisture has demonstrated
+ * nothing about charge, and letting it correct charge recombines the two axes
+ * generic-v1 deliberately separated — invisibly, under cover of "moisture is a
+ * real measurement". Second, NEAREST IS NOT NEAR: in a sparse database the
+ * nearest coffee by density may be 200 g/L away and still be the nearest.
+ *
+ * THE BANDS ARE THE GREEN RULE'S OWN (Task 3d) and are imported, not copied.
+ * They are already the boundary at which generic-v1 decides two coffees warrant
+ * the same treatment, so a lot outside the target's band is one the rule would
+ * have given a DIFFERENT bias — its result is not evidence about this coffee.
+ * Importing rather than duplicating means replacing the bands later replaces
+ * the relevance boundary in the same edit; the two cannot drift apart.
+ *
+ * A MISSING MEASUREMENT IS NOT A BAND. No density on either side means no
+ * charge vote, however near the lot is on moisture.
+ *
+ * GENERIC-V1 PRODUCT POLICY, NOT SCIENTIFIC PROOF. The band edges are authored
+ * and so is the decision to reuse them here. A future heuristic version may
+ * replace both from accumulated roast evidence — which is why every decision
+ * records its version and its inputs.
+ */
+export const isEligibleFor = (
+  axis: "charge" | "earlyEnergy",
+  target: GreenCoffeeFeatures,
+  candidate: ShortlistEntry,
+): boolean => {
+  if (!candidate.reasons.some((r) => VOTING_REASONS_GENERIC_V1.includes(r))) return false;
+  const band = axis === "charge" ? densityBand : moistureBand;
+  const t = axis === "charge" ? target.densityGramsPerLitre : target.moisturePct;
+  const c = axis === "charge" ? candidate.densityGramsPerLitre : candidate.moisturePct;
+  const tb = band(t);
+  return tb != null && tb === band(c);
+};
+
+/**
  * Correct the green-rule choice from what succeeded on THIS batch profile.
  *
- * ELIGIBILITY, then ONE VOTE PER LOT, then agreement. In that order.
+ * ELIGIBILITY, then ONE VOTE PER LOT, then agreement. In that order, and
+ * SEPARATELY FOR EACH AXIS — the two run over different eligible sets and may
+ * reach different answers.
  *
- * Eligible: the entry's reasons intersect VOTING_REASONS_GENERIC_V1. Entries
- * that fail are still DISPLAYED, with every reason they qualified on and a
- * plain sentence saying why they do not vote.
+ * Eligible for an axis: isEligibleFor(axis, target, entry) above. Entries that
+ * fail are still DISPLAYED, with every reason they qualified on and a plain
+ * sentence per axis saying why they do not vote on it.
  *
  * Representative per lot: its reference roast; else its single approved roast;
  * else it abstains (several approved, no reference = ambiguous). Rejected and
@@ -1168,14 +1346,19 @@ export const VOTING_REASONS_GENERIC_V1 = ["NEAREST_DENSITY", "NEAREST_MOISTURE"]
  * nobody adjusted it by hand — and it produces a confident answer when any of
  * those is false. A plan with no stored bias casts no vote.
  *
- * Agreement: at least TWO DISTINCT greenLotIds, unanimous, differing from the
- * green choice. PRODUCT POLICY, not statistical proof.
+ * Agreement, applied to each axis over ITS OWN eligible set: at least TWO
+ * DISTINCT greenLotIds, unanimous, differing from the green choice. PRODUCT
+ * POLICY, not statistical proof. Otherwise that axis keeps the green choice.
+ *
+ * A lot may therefore vote on charge only, on early energy only, on both, or
+ * on neither, depending entirely on its own measurements. All four are
+ * ordinary.
  *
  * A CONSEQUENCE WORTH KNOWING WHILE READING THIS: NEAREST_DENSITY selects one
  * coffee and NEAREST_MOISTURE selects one, so at most TWO lots are ever
- * eligible — and when one coffee wins both, only one is, and no correction is
- * possible at all. Automatic correction is uncommon by construction. That is
- * the intended trade: rare and always explainable in one sentence, over
+ * physically selected — and each axis then keeps only those in its own band,
+ * often leaving one or none. Automatic correction is uncommon by construction.
+ * That is the intended trade: rare and always explainable in one sentence, over
  * frequent and defensible by nobody.
  *
  * Compares BIASES, never numbers — 209 and 213 average to a value neither roast
@@ -1983,13 +2166,25 @@ git add -A && git commit -m "Support all eight promised measurements with per-me
     const bare = relevantCoffees({ target: noTraits, candidates });
     expect(bare.every((c) => !c.reasons.includes("SHARED_PROCESSING_TRAITS"))).toBe(true);
   });
-  it("marks which entries may vote, without dropping the ones that may not", () => {
-    const list = relevantCoffees({ target, candidates });
-    const kenya = list.find((c) => c.id === "kenya");
-    const washedOnly = list.find((c) => c.reasons.length === 1 && c.reasons[0] === "SAME_BASE_PROCESS");
-    expect(kenya.mayVote).toBe(true);
-    expect(washedOnly.mayVote).toBe(false);
-    expect(washedOnly.reasons).toEqual(["SAME_BASE_PROCESS"]);   // still listed, in full
+  it("marks voting rights PER AXIS, without dropping the entries that have none", () => {
+    // target 845 g/L (HIGH) / 11.4% (HIGH)
+    const list = relevantCoffees({ target: dense845wet114, candidates: exampleB });
+    const colombia  = list.find((c) => c.id === "colombia");   // 876 HIGH / 10.2 MID
+    const guatemala = list.find((c) => c.id === "guatemala");  // 806 MID  / 11.2 HIGH
+    const kenya     = list.find((c) => c.id === "kenya");      // process only
+
+    expect(colombia.mayVoteOnCharge).toBe(true);
+    expect(colombia.mayVoteOnEarlyEnergy).toBe(false);
+    expect(guatemala.mayVoteOnCharge).toBe(false);
+    expect(guatemala.mayVoteOnEarlyEnergy).toBe(true);
+    expect(kenya.mayVoteOnCharge).toBe(false);
+    expect(kenya.mayVoteOnEarlyEnergy).toBe(false);
+
+    expect(kenya.reasons).toEqual(["SAME_BASE_PROCESS"]);   // still listed, in full
+  });
+  it("gives no vote on an axis whose measurement was never recorded", () => {
+    const list = relevantCoffees({ target: dense845wet114, candidates: [noMoistureRecorded] });
+    expect(list[0].mayVoteOnEarlyEnergy).toBe(false);
   });
 ```
 
@@ -2019,10 +2214,14 @@ Run: `pnpm vitest run src/features/roasts/lib/coffee-similarity.test.ts` — FAI
  * SHORTLIST_PROCESS_LIMIT. The first two compare MEASUREMENTS; the last two
  * compare labels a human typed.
  *
- * That distinction is why each entry carries `mayVote` — the reasons intersect
- * the heuristic's voting set (Task 3e). Being worth looking at and being
- * allowed to change the plan are separate privileges, and an entry that cannot
- * vote is still shown in full.
+ * That distinction is why each entry carries mayVoteOnCharge and
+ * mayVoteOnEarlyEnergy — SEPARATELY. generic-v1 reads density for charge and
+ * moisture for early energy, so a lot that is nearest by moisture has
+ * demonstrated nothing about charge; each axis is judged on the measurement it
+ * actually reads, plus the band gate in Task 3e.
+ *
+ * Being worth looking at and being allowed to change the plan are separate
+ * privileges, and an entry that can vote on neither is still shown in full.
  */
 ```
 
@@ -2539,7 +2738,8 @@ planning (1, 14) · profile never inferred from a weight (3i).
 unverified and left null. The earlier "seven unreachable airflow values" finding
 was wrong and is withdrawn — every existing value is valid and none was changed.
 
-**Seventh-revision contracts, each with tests.** Vote eligibility (3e) · vote
+**Seventh-revision contracts, each with tests.** Per-axis vote eligibility with
+the green rule's own bands as the relevance boundary (3d, 3e, 10) · vote
 read from a stored bias (3e) · five same-lot branches (14) · early energy as a
 patch (3, 3h) · cup goal moves targets only (3h, 3i) · every setpoint reachable
 or the resolution fails (3h) · the plan snapshot survives a later profile edit

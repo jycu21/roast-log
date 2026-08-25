@@ -155,6 +155,10 @@ by sharing a process cannot go on to change the plan through the history
 correction either. Being interesting to look at and being allowed to vote are
 different privileges — see §4.
 
+**And line 3 is not one privilege but two.** Density decides charge and moisture
+decides early energy, so a lot earns a vote on each axis separately, judged on
+the measurement that axis reads. §4 states the rule.
+
 ### 2.1 The same-lot branch — controlled iteration, not averaging
 
 This branch is the one that makes the system get better at a specific coffee.
@@ -446,14 +450,68 @@ reason it also has. A future heuristic family that genuinely reads process may
 declare a different eligibility set; the set belongs to the heuristic, which is
 why it is versioned.
 
+### Eligibility is decided per axis, on the input that axis actually reads
+
+Being physically selected is necessary and **not sufficient**. `generic-v1`
+says exactly which measurement drives which decision:
+
+```
+  density   →  chargeBias
+  moisture  →  earlyEnergyBias
+```
+
+So a lot that is on the shortlist because it is the nearest by **moisture**
+has, so far, demonstrated nothing about **charge**. Letting it correct charge
+would recombine the two axes that §3 deliberately separated — and it would do
+so invisibly, under cover of "well, moisture is a real measurement".
+
+There is a second problem the first rule did not solve. **"Nearest" is not
+"near".** In a sparse database the nearest coffee by density may be 200 g/L
+away, and it is still the nearest. Something has to say how far is too far.
+
+**Both problems are solved by the bands `generic-v1` already has**, and no new
+number is introduced to do it:
+
+| Property | Low | Mid | High |
+|---|---|---|---|
+| Density | < 750 g/L | 750–820 g/L | > 820 g/L |
+| Moisture | < 10.0% | 10.0–11.0% | > 11.0% |
+
+> **Charge vote.** The candidate was selected by a physical question **and** its
+> recorded density falls in the **same density band** as the target.
+>
+> **Early-energy vote.** The candidate was selected by a physical question
+> **and** its recorded moisture falls in the **same moisture band** as the
+> target.
+
+Reusing the bands is the point. They are the boundary the heuristic already
+uses to decide that two coffees warrant the same treatment; a lot outside the
+target's band is one `generic-v1` would have given a *different* bias in the
+first place, so its result is not evidence about this one. And because the
+bands are the rule's own, replacing them later replaces the relevance boundary
+in the same edit — the two cannot drift apart.
+
+**A missing measurement is not a band.** A lot with no recorded density has no
+density band and cannot vote on charge, however near it is on moisture. Only
+explicit information contributes.
+
+**A lot may therefore vote on charge only, on early energy only, on both, or on
+neither**, depending entirely on its own measurements. The four outcomes are
+all ordinary.
+
+> **This is `generic-v1` product policy, not scientific proof.** The band edges
+> are authored (§3) and so is the decision to reuse them as the relevance
+> boundary. A future heuristic version may replace both from accumulated roast
+> evidence — which is the whole reason every decision records its version and
+> its inputs.
+
 **A consequence worth stating plainly.** `NEAREST_DENSITY` selects exactly one
 coffee and `NEAREST_MOISTURE` selects exactly one. So **at most two lots are
-ever eligible**, and when one coffee wins both questions, only one is — in
-which case no automatic correction is possible at all, because the agreement
-rule below needs two. This makes automatic correction uncommon by construction.
-That is the intended trade: a correction that fires rarely and is always
-explainable in one sentence, rather than one that fires often on reasons nobody
-can defend.
+ever physically selected**, and each axis then keeps only those in its own
+band — often leaving one, or none. Automatic correction is uncommon by
+construction. That is the intended trade: a correction that fires rarely and is
+always explainable in one sentence, rather than one that fires often on reasons
+nobody can defend.
 
 ### One lot, one vote
 
@@ -494,16 +552,20 @@ did. They contribute no vote, and the panel says why.
 
 ### The agreement rule
 
+Applied **separately to each axis**, over that axis's own eligible set.
+
 > **Product policy, not statistical proof.** At least **two distinct
-> `greenLotId`s**, each **eligible** and **physically selected**, each with an
-> unambiguous representative carrying a **stored** bias, **unanimous**, and
-> differing from the green-rule choice. Then the app adopts it.
+> `greenLotId`s** eligible **for that bias**, each with an unambiguous
+> representative carrying a **stored** value for **that bias**, **unanimous**,
+> and differing from the green-rule choice. Then the app adopts it.
 
-Anything else leaves the green choice standing — one eligible lot only, any
-disagreement, an ambiguous lot, or a representative with no recorded bias.
+Anything else leaves the green choice standing for that axis — fewer than two
+eligible lots, any disagreement, an ambiguous lot, or a representative with no
+recorded bias.
 
-Charge and early energy are evaluated **independently**; history may correct one
-and leave the other.
+Charge and early energy are evaluated **independently**, over **different
+eligible sets**, and may reach different answers. History may correct one and
+leave the other, or correct neither.
 
 Candidates come from the §2.2 shortlist, filtered first to entries carrying a
 physical reason, then to reference/approved roasts, then reduced to one
@@ -513,22 +575,30 @@ representative per lot.
 
 > **Starting charge: STANDARD · 211 °C**
 > Green-property rule suggested STRONGER.
-> Your two nearest 800 g lots by measurement both planned STANDARD — Colombia
-> El Paraiso (nearest by density, batch 08, reference) and Guatemala Huehue
-> (nearest by moisture, batch 04, approved).
+> Two of your 800 g lots in the same density band both planned STANDARD —
+> Ethiopia Sidama (nearest by density, batch 14, reference) and Rwanda
+> Nyamasheke (nearest by moisture, batch 17, approved).
 > Using STANDARD for this first roast.
 
 Mixed:
 
 > **Starting charge: STRONGER · 213 °C**
 > Green-property rule suggested STRONGER.
-> Your nearest lots by measurement disagree — Colombia El Paraiso planned
-> STANDARD, Kenya Kiambu AA planned STRONGER. No history correction applied.
+> Your two charge-eligible lots disagree — Ethiopia Sidama planned STANDARD,
+> Rwanda Nyamasheke planned STRONGER. No history correction applied.
+
+Not eligible at all:
+
+> **Starting charge: STRONGER · 213 °C**
+> Green-property rule suggested STRONGER — dense at 845 g/L.
+> Guatemala Huehue is your nearest lot by moisture, but its density is 806 g/L —
+> a different band from this coffee's 845, so its charge result is a result for
+> a different kind of coffee. No history correction applied.
 
 No correction ever applies without naming the lots and roasts that caused it,
-and **the reason each was allowed to vote.** "Two lots agreed" is not an
-explanation until the reader can see that both were nearest by a measured
-quantity.
+and **the reason each was allowed to vote on that axis.** "Two lots agreed" is
+not an explanation until the reader can see which measurement made each of them
+comparable *for the decision being made*.
 
 ---
 
@@ -580,63 +650,95 @@ one accepted change applied. **The green rule is not re-run.**
 > Cup goal Omni: development 1:15–1:30, ΔBT +0 — shapes the later roast only
 > *First-roast rule v1 · starting guesses · not yet confirmed for this lot*
 
-### B · Same coffee, two distinct lots agree on a correction
+### B · Physically selected, and still not eligible
 
 Same target as A: **845 g/L · 11.4% · `WASHED` · no traits recorded.**
+Target bands: density **HIGH** (> 820), moisture **HIGH** (> 11.0).
 
-**Shortlist at this profile, one representative each:**
+| Lot | Green | Bands | Why on the shortlist | Representative | Charge vote | Early-energy vote |
+|---|---|---|---|---|---|---|
+| Colombia El Paraiso | 876 g/L · 10.2% | density **HIGH** · moisture MID | **nearest by density** (31 g/L denser) | batch 08 · **reference** | **eligible** | not eligible — MID moisture |
+| Guatemala Huehue | 806 g/L · 11.2% | density MID · moisture **HIGH** | **nearest by moisture** (0.2 pp drier) · also washed | batch 04 · approved (only one) | not eligible — MID density | **eligible** |
+| Kenya Kiambu AA | 700 g/L · 9.5% | density LOW · moisture LOW | another washed coffee at this profile | batch 10 · reference | not eligible — process only | not eligible — process only |
 
-| Lot | Green | Why on the shortlist | Representative | Bias on its plan | Vote |
-|---|---|---|---|---|---|
-| Colombia El Paraiso | 876 g/L · 10.2% | **nearest by density** (31 g/L denser) | batch 08 · **reference** | `STANDARD` | **counts** |
-| Guatemala Huehue | 806 g/L · 11.2% | **nearest by moisture** (0.2 pp drier) · also washed | batch 04 · approved (only one) | `STANDARD` | **counts** |
-| Kenya Kiambu AA | 700 g/L · 9.5% | another washed coffee at this profile | batch 10 · reference | `STANDARD` | **none** |
-| Ethiopia Guji Uraga | 812 g/L · 11.3% | shares no recorded trait; not nearest on either | — | — | not shortlisted |
+**Charge: one eligible lot. Early energy: one eligible lot. Neither corrects.**
 
-**Kenya is the point of this example.** It has a reference roast, it is
-unambiguous, and it agrees. It still casts no vote, because the only reason it
-is on the list is that a human typed *"Washed"* on both lots. That is not a
-measurement, and `generic-v1` does not move a decision on it. Note also that
-Guatemala now votes on *nearest by moisture*, a measured quantity — **not** on
-also being washed, which grants nothing.
+This is the expected outcome, not a failure. Colombia is the nearest coffee by
+density and shares the target's density band, so it has something to say about
+**charge** — but its moisture sits a whole band away, so its early-energy result
+is a result for a different kind of coffee. Guatemala is the mirror image. Each
+axis ends up with a single voice, and one voice is not agreement.
 
-Two eligible lots, both physically selected, unanimous, differing from the
-rule → **adopt**.
-
-> **Charge: STANDARD → 211 °C**
-> Green-property rule suggested STRONGER — dense at 845 g/L.
-> Your two nearest 800 g lots by measurement both planned STANDARD: Colombia El
-> Paraiso (nearest by density, batch 08, reference) and Guatemala Huehue
-> (nearest by moisture, batch 04, approved).
-> Kenya Kiambu AA also planned STANDARD, but it is listed only as another washed
-> coffee — no measured basis, so no vote.
-> **Early energy: STRONGER** — unchanged. Colombia planned STANDARD and
-> Guatemala planned STRONGER; the two voters disagree, so nothing is corrected.
-
-**Charge and early energy were decided independently**, and here they came out
-differently: unanimous on one, split on the other. A single combined vote would
-have had to discard one of those two real results to produce one answer.
-
-Both charge votes were read from each plan's stored `finalChargeBias`. Neither
-was worked out from the 211 °C those roasts charged at.
-
-### C · Same coffee, relevant lots disagree
-
-| Lot | Why eligible | Representative | `finalChargeBias` on its plan |
-|---|---|---|---|
-| Colombia El Paraiso | nearest by density | batch 08 · reference | `STANDARD` |
-| Kenya Kiambu AA | nearest by moisture | batch 10 · reference | `STRONGER` |
-
-Two eligible lots, not unanimous → **no correction**.
+Kenya is the other lesson. It has a reference roast and is unambiguous, and it
+is on the list only because a human typed *"Washed"* on both lots. That is not a
+measurement, so it votes on nothing regardless of its bands.
 
 > **Charge: STRONGER → 213 °C**
 > Green-property rule suggested STRONGER — dense at 845 g/L.
-> Your nearest lots by measurement disagree — Colombia El Paraiso (nearest by
-> density) planned STANDARD, Kenya Kiambu AA (nearest by moisture) planned
-> STRONGER. No history correction applied.
+> Colombia El Paraiso is your nearest lot by density and shares its density band,
+> but one lot is not agreement. No history correction applied.
+> **Early energy: STRONGER**
+> Guatemala Huehue is your nearest by moisture and shares its moisture band —
+> again only one. No history correction applied.
+> Kenya Kiambu AA is listed as another washed coffee — no measured basis, no vote.
 
-Both are shown. Two successful lots disagreeing is real information about an
+**What a single combined vote would have done here.** It would have counted
+Colombia and Guatemala as two agreeing lots and moved charge to STANDARD — on
+the strength of one coffee that has never demonstrated anything about charge.
+
+### B2 · When a correction actually fires
+
+Same target, a different history. Two lots that both sit in the target's
+**density** band, both physically selected:
+
+| Lot | Green | Bands | Why on the shortlist | Representative | `finalChargeBias` |
+|---|---|---|---|---|---|
+| Ethiopia Sidama | 858 g/L · 11.9% | density **HIGH** · moisture **HIGH** | **nearest by density** (13 g/L denser) | batch 14 · **reference** | `STANDARD` |
+| Rwanda Nyamasheke | 825 g/L · 11.5% | density **HIGH** · moisture **HIGH** | **nearest by moisture** (0.1 pp wetter) | batch 17 · approved (only one) | `STANDARD` |
+
+Two distinct lots, both charge-eligible, unanimous, differing from the rule →
+**adopt**.
+
+> **Charge: STANDARD → 211 °C**
+> Green-property rule suggested STRONGER — dense at 845 g/L.
+> Two of your 800 g lots in the same density band both planned STANDARD:
+> Ethiopia Sidama (nearest by density, batch 14, reference) and Rwanda
+> Nyamasheke (nearest by moisture, batch 17, approved).
+> **Early energy: STRONGER** — both lots are early-energy-eligible too, and both
+> planned STRONGER, which is what the rule already chose. Nothing to correct.
+
+Note that Rwanda reached the shortlist on **moisture** and voted on **charge**.
+That is correct: eligibility asks whether its *density* is comparable, and it
+is. What earns the vote is the measurement the axis reads, not the question that
+put the lot on the screen.
+
+Both votes were read from each plan's stored `finalChargeBias`. Neither was
+worked out from the 211 °C those roasts charged at.
+
+### C · Same coffee, relevant lots disagree
+
+Same target and bands as B2 — both these lots clear the charge gate.
+
+| Lot | Green | Density band | Why on the shortlist | Representative | `finalChargeBias` |
+|---|---|---|---|---|---|
+| Ethiopia Sidama | 858 g/L · 11.9% | **HIGH** — same as target | nearest by density | batch 14 · reference | `STANDARD` |
+| Rwanda Nyamasheke | 825 g/L · 11.5% | **HIGH** — same as target | nearest by moisture | batch 17 · reference | `STRONGER` |
+
+Two charge-eligible lots, not unanimous → **no correction**.
+
+> **Charge: STRONGER → 213 °C**
+> Green-property rule suggested STRONGER — dense at 845 g/L.
+> Your two charge-eligible lots disagree — Ethiopia Sidama planned STANDARD,
+> Rwanda Nyamasheke planned STRONGER. No history correction applied.
+
+Both are shown. Two comparable lots disagreeing is real information about an
 ambiguous coffee; any tie-break here would be invented.
+
+**B, B2 and C differ only in the history**, deliberately. Same coffee, same
+bands, same shortlist questions — and no correction, a correction, and no
+correction. What changes the outcome is which lots were comparable *for that
+axis* and what their plans recorded, which is exactly what the explanation
+names.
 
 ### D · Roast #2 of the same lot
 
@@ -740,6 +842,11 @@ Two entries, every reason defensible, no claim that either is "closest".
 Guatemala carries only `SAME_BASE_PROCESS`. One eligible lot is not two, so this
 panel can inform the roaster but can never correct the green rule (§4). The
 shortlist is doing its job — showing what exists — while the vote stays shut.
+
+Kenya would also have to clear the band gate on each axis separately. It sits at
+exactly the target's density and moisture here, so it clears both; a coffee
+nearest by density but a band away on moisture would vote on charge and stay
+silent on early energy.
 
 Now the same panel for a target that does **not** collide — a new washed coffee
 at 800 g/L, 10.9%:

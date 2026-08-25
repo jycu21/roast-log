@@ -305,10 +305,15 @@ process, and coffees sharing an explicitly recorded processing trait —
 deduplicated by lot, each entry keeping **every** reason it qualified and
 showing its actual differences. See `first-roast-selection.md` §2.2.
 
-**Only the first two grant a vote.** Being on the shortlist and being allowed
-to correct the plan are separate privileges: `generic-v1` moves a decision on
-density and moisture, so a coffee listed only for sharing a process word
-displays but does not vote. See `first-roast-selection.md` §4.
+**Only the first two grant a vote, and then only on their own axis.** Being on
+the shortlist and being allowed to correct the plan are separate privileges: a
+coffee listed only for sharing a process word displays but never votes. Beyond
+that, `generic-v1` reads density for charge and moisture for early energy, so a
+candidate must additionally sit in the **same band as the target** on the
+measurement the axis reads — the bands from §3 of
+`first-roast-selection.md`, reused rather than replaced by a new threshold.
+A lot may end up voting on charge only, on early energy only, on both, or on
+neither. See `first-roast-selection.md` §4.
 
 - **No hidden score**, and no claim of a "closest" coffee. The UI is called
   **Relevant coffees at this batch size**.

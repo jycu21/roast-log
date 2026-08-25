@@ -622,7 +622,8 @@ interface RoastPlanDecisionRecord {
   resolvedCharge: ChargeTarget;
   resolvedTargets: PhaseTargets;           // after the cup-goal offsets
   cupGoal: CupGoalValue;
-  eligibleReasons: readonly ShortlistReason[];   // which questions could vote
+  chargeEligibleLots: readonly LotId[];          // in the target's density band
+  earlyEnergyEligibleLots: readonly LotId[];     // in the target's moisture band
 }
 ```
 
