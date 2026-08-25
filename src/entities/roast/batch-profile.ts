@@ -1,0 +1,323 @@
+import type { ChargeTarget, Machine } from "./machine";
+import { sourced, type NumberSourceValue, type Sourced } from "./number-source";
+
+/**
+ * A first-roast decision. NOT a measured property of the coffee.
+ * The heuristic returns one of these; the profile turns it into numbers.
+ */
+export const BIASES = ["GENTLER", "STANDARD", "STRONGER"] as const;
+export type BiasValue = (typeof BIASES)[number];
+
+export interface Range {
+  min: number;
+  max: number;
+}
+
+/**
+ * The source belongs to the NUMBER, not to the sequence.
+ *
+ * A profile's sequence is machine memory and is edited one value at a time.
+ * With one label on the container, changing a single setpoint from evidence
+ * leaves only two moves and both lie: ADJUSTED claims the untouched values were
+ * adjusted too, STARTING_GUESS hides that anything changed at all.
+ *
+ * Calibration is the sharper case. Approving one well-evidenced heater
+ * transition would otherwise promote all seventeen steps to MACHINE_DEFAULT,
+ * most of them still authored guesses — routing straight around the protection
+ * that exists to stop unearned machine defaults appearing.
+ */
+export interface ProfileControlSetpoint {
+  channelId: string;
+  value: Sourced<number>;
+}
+
+export interface ProfileControlStep {
+  stepId: string;
+  stage: string;
+  /** Null means the step runs on a cue rather than a clock. */
+  atSeconds: Sourced<number>;
+  setpoints: readonly ProfileControlSetpoint[];
+}
+
+export type ProfileControlSequence = readonly ProfileControlStep[];
+
+/**
+ * A PATCH onto baseSequence, not an alternate sequence.
+ *
+ * Three full sequences would be identical from the Maillard phase onward, so
+ * every later edit would have to be made three times — and the first time
+ * someone made it twice, the profile would encode a difference between biases
+ * nobody intended and nobody could see. A patch cannot drift from its base,
+ * because it IS the difference.
+ *
+ * It may override values. It may NOT add or remove steps: a bias changes how
+ * the machine is driven through the roast, not what the steps of the roast are.
+ */
+export interface SequencePatch {
+  setpointOverrides: readonly {
+    stepId: string;
+    channelId: string;
+    value: Sourced<number>;
+  }[];
+  timingOverrides: readonly {
+    stepId: string;
+    atSeconds: Sourced<number>;
+  }[];
+}
+
+/**
+ * One machine's configuration at one nominal batch size.
+ *
+ * `id` is THE numeric-evidence key for the whole app. Profile identity is
+ * recorded on the plan and never re-derived from greenInGrams — 598 g is a
+ * scale reading, not an intention, and no arithmetic recovers one from the
+ * other.
+ *
+ * Every value is a Sourced<T>: a profile routinely holds a calibrated dry end
+ * beside an unconfirmed charge, and calibration promotes one number at a time.
+ */
+export interface MachineBatchProfile {
+  id: string;
+  machineId: string;
+  nominalBatchSizeG: number;
+  /** Bumped on every calibration write, so a stale write is rejected. */
+  revision: number;
+
+  charge: Record<BiasValue, Sourced<ChargeTarget>>;
+  baseSequence: ProfileControlSequence;
+  earlyEnergy: Record<BiasValue, SequencePatch>;
+
+  dryingSeconds: Sourced<Range>;
+  maillardSeconds: Sourced<Range>;
+  developmentSeconds: Sourced<Range>;
+  /** Base that a cup goal's deltaBtOffsetC composes onto. Not optional. */
+  deltaBtC: Sourced<Range>;
+
+  turningPointSeconds: Sourced<number>;
+  turningPointTempC: Sourced<number>;
+  dryEndTempC: Sourced<number>;
+  firstCrackTempC: Sourced<number>;
+
+  /**
+   * Overrides the machine's default. NULL means INHERIT — a profile cannot opt
+   * out while its machine opts in. No such case exists yet.
+   */
+  firstRoastHeuristicId: string | null;
+}
+
+export const stepOf = (
+  profile: MachineBatchProfile,
+  stepId: string,
+): ProfileControlStep => {
+  const step = profile.baseSequence.find((s) => s.stepId === stepId);
+  if (!step) throw new Error(`profile ${profile.id} has no step "${stepId}"`);
+  return step;
+};
+
+export const setpointOf = (
+  profile: MachineBatchProfile,
+  stepId: string,
+  channelId: string,
+): Sourced<number> => {
+  const setpoint = stepOf(profile, stepId).setpoints.find(
+    (sp) => sp.channelId === channelId,
+  );
+  if (!setpoint)
+    throw new Error(`step "${stepId}" does not set channel "${channelId}"`);
+  return setpoint.value;
+};
+
+/**
+ * Replace exactly one setpoint, relabelling exactly that value.
+ *
+ * The narrowness is the point. Six roasts supporting "heat 95 at s5" say
+ * nothing whatever about "air 35 at s2", and a wider write would manufacture
+ * machine defaults nobody reviewed.
+ */
+const writeSetpoint = (
+  profile: MachineBatchProfile,
+  stepId: string,
+  channelId: string,
+  value: number,
+  source: NumberSourceValue,
+): MachineBatchProfile => {
+  setpointOf(profile, stepId, channelId); // throws if the address is wrong
+  return {
+    ...profile,
+    revision: profile.revision + 1,
+    baseSequence: profile.baseSequence.map((step) =>
+      step.stepId !== stepId
+        ? step
+        : {
+            ...step,
+            setpoints: step.setpoints.map((sp) =>
+              sp.channelId === channelId ? { ...sp, value: sourced(value, source) } : sp,
+            ),
+          },
+    ),
+  };
+};
+
+/**
+ * Promote one setpoint. Only this path may write MACHINE_DEFAULT — a claim
+ * about the machine must not be assertable by an ordinary profile edit.
+ */
+export const calibrateSetpoint = (
+  profile: MachineBatchProfile,
+  stepId: string,
+  channelId: string,
+  value: number,
+  source: Extract<NumberSourceValue, "MACHINE_DEFAULT" | "MEASURED">,
+): MachineBatchProfile => writeSetpoint(profile, stepId, channelId, value, source);
+
+/** A hand-typed value is an adjustment, never a machine default. */
+export const adjustSetpoint = (
+  profile: MachineBatchProfile,
+  stepId: string,
+  channelId: string,
+  value: number,
+): MachineBatchProfile =>
+  writeSetpoint(profile, stepId, channelId, value, "ADJUSTED");
+
+/**
+ * The seventeen authored stages, mirrored from `run-sheet.ts`.
+ *
+ * Verified against the machine: every heat value is a multiple of 5, every
+ * airflow value is a multiple of 5, and the drum sits at 80 RPM throughout. An
+ * earlier revision claimed seven airflow values were unreachable on a 10-step
+ * control. That was wrong, and NO VALUE HAS BEEN CHANGED to satisfy it.
+ *
+ * atSeconds is null nearly everywhere because these stages run on CUES — "BT
+ * 220°", "BT ~95°", "first crack" — not on a clock. The run sheet's ETAs are
+ * expectations derived from the phase ranges, not commands, and collapsing a
+ * 15–20 s window into a single stored number would invent precision the
+ * authored sequence never had.
+ */
+const AUTHORED_STAGES: readonly {
+  stepId: string;
+  stage: string;
+  atSeconds: number | null;
+  heater: number | null;
+  airflow: number;
+}[] = [
+  { stepId: "s1", stage: "Preheat", atSeconds: null, heater: null, airflow: 20 },
+  { stepId: "s2", stage: "Charge", atSeconds: 0, heater: 40, airflow: 10 },
+  { stepId: "s3", stage: "End soak", atSeconds: null, heater: 100, airflow: 10 },
+  { stepId: "s4", stage: "Turning point", atSeconds: null, heater: 100, airflow: 10 },
+  { stepId: "s5", stage: "Rise", atSeconds: null, heater: 100, airflow: 15 },
+  { stepId: "s6", stage: "Rise", atSeconds: null, heater: 95, airflow: 20 },
+  { stepId: "s7", stage: "Rise", atSeconds: null, heater: 90, airflow: 25 },
+  { stepId: "s8", stage: "Rise", atSeconds: null, heater: 85, airflow: 30 },
+  { stepId: "s9", stage: "Dry end", atSeconds: null, heater: 80, airflow: 40 },
+  { stepId: "s10", stage: "Early Maillard", atSeconds: null, heater: 75, airflow: 45 },
+  { stepId: "s11", stage: "Mid Maillard", atSeconds: null, heater: 65, airflow: 55 },
+  { stepId: "s12", stage: "Late Maillard", atSeconds: null, heater: 55, airflow: 65 },
+  { stepId: "s13", stage: "Approaching FC", atSeconds: null, heater: 50, airflow: 75 },
+  { stepId: "s14", stage: "First crack", atSeconds: null, heater: 50, airflow: 80 },
+  { stepId: "s15", stage: "FC + 0:20", atSeconds: null, heater: 40, airflow: 90 },
+  { stepId: "s16", stage: "FC + 0:50", atSeconds: null, heater: 30, airflow: 95 },
+  { stepId: "s17", stage: "Drop", atSeconds: null, heater: 0, airflow: 100 },
+];
+
+const DRUM_RPM = 80;
+
+const guess = <T>(value: T | null): Sourced<T> => sourced(value, "STARTING_GUESS");
+
+const authoredSequence = (): ProfileControlSequence =>
+  AUTHORED_STAGES.map((row) => ({
+    stepId: row.stepId,
+    stage: row.stage,
+    atSeconds: guess(row.atSeconds),
+    setpoints: [
+      { channelId: "heater", value: guess(row.heater) },
+      { channelId: "airflow", value: guess(row.airflow) },
+      { channelId: "drum", value: guess(DRUM_RPM) },
+    ],
+  }));
+
+const EMPTY_PATCH: SequencePatch = { setpointOverrides: [], timingOverrides: [] };
+
+/**
+ * GENTLER steps the early full-heat stages down by one increment.
+ *
+ * STRONGER cannot step them UP — the base sequence already peaks at 100, which
+ * is a real property of the machine, not an authored choice. So it holds full
+ * heat one stage longer instead, bringing s6 back up to 100.
+ *
+ * NO TIMING OVERRIDE IS AUTHORED, because these stages run on cues and there is
+ * no clock to move. The mechanism exists for a machine whose sequence is
+ * time-driven; nothing here pretends to use it.
+ *
+ * These two patches are the weakest guesses in the profile and are the first
+ * thing real roasts should overturn.
+ */
+const authoredEarlyEnergy = (): Record<BiasValue, SequencePatch> => ({
+  GENTLER: {
+    setpointOverrides: [
+      { stepId: "s3", channelId: "heater", value: guess(95) },
+      { stepId: "s4", channelId: "heater", value: guess(95) },
+      { stepId: "s5", channelId: "heater", value: guess(95) },
+    ],
+    timingOverrides: [],
+  },
+  STANDARD: EMPTY_PATCH,
+  STRONGER: {
+    setpointOverrides: [{ stepId: "s6", channelId: "heater", value: guess(100) }],
+    timingOverrides: [],
+  },
+});
+
+const chargeAt = (value: number): Sourced<ChargeTarget> =>
+  guess({ sensorId: "beadProbe", value, unit: "CELSIUS" });
+
+/** The six nominal batch sizes the M10 is used at. */
+const M10_BATCH_SIZES = [500, 600, 700, 800, 900, 1000] as const;
+
+/**
+ * What each profile holds before anyone has roasted at that size.
+ *
+ * ALL SIX IDENTICAL, deliberately. The test applied was: is there a written
+ * record of a control sequence genuinely used at this size? There is not — the
+ * only sequence in this repo is the one in run-sheet.ts, mirrored from a design
+ * mock that attaches no batch size to it. Authoring six DIFFERENT sequences
+ * would manufacture batch-specific detail no evidence supports.
+ *
+ * Identical VALUES, separate OWNERSHIP. Each profile gets its own objects so
+ * calibrating 500 g cannot silently move 1000 g.
+ *
+ * Nothing here is a machine default, and nothing becomes one by being seeded.
+ */
+export const authoredStartingProfiles = (
+  machine: Machine,
+): MachineBatchProfile[] =>
+  M10_BATCH_SIZES.map((nominalBatchSizeG) => ({
+    id: `${machine.name}:${nominalBatchSizeG}`,
+    machineId: machine.name,
+    nominalBatchSizeG,
+    revision: 0,
+
+    charge: {
+      GENTLER: chargeAt(209),
+      STANDARD: chargeAt(211),
+      STRONGER: chargeAt(213),
+    },
+    baseSequence: authoredSequence(),
+    earlyEnergy: authoredEarlyEnergy(),
+
+    // Today's authored windows, carried over unchanged. Drying comes from the
+    // middle row of the retiring heat-tolerance table; the rest from the omni
+    // cup goal, which becomes the zero point once goals turn into offsets.
+    dryingSeconds: guess({ min: 315, max: 335 }),
+    maillardSeconds: guess({ min: 185, max: 205 }),
+    developmentSeconds: guess({ min: 75, max: 90 }),
+    deltaBtC: guess({ min: 6, max: 7 }),
+
+    turningPointSeconds: guess(55),
+    turningPointTempC: guess(95),
+    // 165 is an authored starting point, not a calibrated reading. It has never
+    // been measured on this probe and is labelled accordingly.
+    dryEndTempC: guess(165),
+    firstCrackTempC: guess(193),
+
+    firstRoastHeuristicId: null,
+  }));
