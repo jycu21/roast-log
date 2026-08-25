@@ -3,13 +3,20 @@ import { describe, expect, it } from "vitest";
 import { isReachable, channel, M10_CONFIG } from "./machine";
 import { sourced } from "./number-source";
 import {
-  adjustSetpoint,
+  adjust,
   authoredStartingProfiles,
   BIASES,
-  calibrateSetpoint,
+  calibrate,
   setpointOf,
   stepOf,
+  valueAt,
+  type CalibrationTarget,
 } from "./batch-profile";
+import { assertValidTrigger, describeTrigger } from "./step-trigger";
+
+const baseAt = (stepId: string, channelId: string): CalibrationTarget => ({
+  kind: "BASE_SETPOINT", stepId, channelId,
+});
 
 const profiles = () => authoredStartingProfiles(M10_CONFIG);
 const profileAt = (g: number) => {
@@ -52,7 +59,6 @@ describe("machine batch profiles", () => {
     expect(p.charge.STANDARD.source).toBe("STARTING_GUESS");
     expect(p.dryEndTempC.source).toBe("STARTING_GUESS");
     for (const step of p.baseSequence) {
-      expect(step.atSeconds.source).toBe("STARTING_GUESS");
       for (const sp of step.setpoints) expect(sp.value.source).toBe("STARTING_GUESS");
     }
   });
@@ -64,30 +70,55 @@ describe("machine batch profiles", () => {
   });
 
   it("lets ONE SETPOINT be calibrated without relabelling the sequence", () => {
-    // Six roasts supporting "heat 75 at s5" say nothing about "air 35 at s2".
-    const p = calibrateSetpoint(profileAt(800), "s5", "heater", 95, "MACHINE_DEFAULT");
+    // Six roasts supporting "heat 95 at s5" say nothing about "air 35 at s2".
+    const p = calibrate(profileAt(800), baseAt("s5", "heater"), 95, "MACHINE_DEFAULT");
     expect(setpointOf(p, "s5", "heater")).toEqual({ value: 95, source: "MACHINE_DEFAULT" });
     expect(setpointOf(p, "s2", "airflow").source).toBe("STARTING_GUESS");
     expect(setpointOf(p, "s5", "airflow").source).toBe("STARTING_GUESS");
-    expect(stepOf(p, "s5").atSeconds.source).toBe("STARTING_GUESS");
   });
 
   it("does not let a hand edit of one value claim the others were adjusted", () => {
-    const p = adjustSetpoint(profileAt(800), "s5", "heater", 95);
+    const p = adjust(profileAt(800), baseAt("s5", "heater"), 95);
     expect(setpointOf(p, "s5", "heater").source).toBe("ADJUSTED");
     expect(setpointOf(p, "s2", "heater").source).toBe("STARTING_GUESS");
   });
 
   it("bumps the revision on a calibration, so a stale write is rejected", () => {
     const before = profileAt(800);
-    const after = calibrateSetpoint(before, "s5", "heater", 95, "MACHINE_DEFAULT");
+    const after = calibrate(before, baseAt("s5", "heater"), 95, "MACHINE_DEFAULT");
     expect(after.revision).toBe(before.revision + 1);
   });
 
   it("does not touch the profile it was given", () => {
     const before = profileAt(800);
-    calibrateSetpoint(before, "s5", "heater", 95, "MACHINE_DEFAULT");
+    calibrate(before, baseAt("s5", "heater"), 95, "MACHINE_DEFAULT");
     expect(setpointOf(before, "s5", "heater").source).toBe("STARTING_GUESS");
+  });
+
+  it("tells the base sequence and an early-energy patch apart at one address", () => {
+    // s6 / heater names TWO numbers: 95 in the base, 100 in the STRONGER patch.
+    // They are different calibration claims and must not collide.
+    const p = profileAt(800);
+    expect(valueAt(p, baseAt("s6", "heater")).value).toBe(95);
+    expect(valueAt(p, { kind: "EARLY_ENERGY_SETPOINT", bias: "STRONGER", stepId: "s6", channelId: "heater" }).value)
+      .toBe(100);
+  });
+
+  it("writes to the container the target names, and leaves the other alone", () => {
+    const strongerAtS6: CalibrationTarget = {
+      kind: "EARLY_ENERGY_SETPOINT", bias: "STRONGER", stepId: "s6", channelId: "heater",
+    };
+    const p = calibrate(profileAt(800), strongerAtS6, 100, "MACHINE_DEFAULT");
+    expect(valueAt(p, strongerAtS6).source).toBe("MACHINE_DEFAULT");
+    expect(valueAt(p, baseAt("s6", "heater")).source).toBe("STARTING_GUESS");
+  });
+
+  it("refuses a target the profile has no number for", () => {
+    expect(() =>
+      calibrate(profileAt(800), {
+        kind: "EARLY_ENERGY_SETPOINT", bias: "GENTLER", stepId: "s6", channelId: "heater",
+      }, 90, "MACHINE_DEFAULT"),
+    ).toThrow(/does not override/);
   });
 
   it("ties a charge target to the sensor that measures it", () => {
@@ -111,7 +142,7 @@ describe("machine batch profiles", () => {
 
   it("holds early energy as a patch, with STANDARD empty", () => {
     const p = profileAt(800);
-    expect(p.earlyEnergy.STANDARD).toEqual({ setpointOverrides: [], timingOverrides: [] });
+    expect(p.earlyEnergy.STANDARD).toEqual({ setpointOverrides: [], triggerOverrides: [] });
     expect(p.earlyEnergy.GENTLER.setpointOverrides.length).toBeGreaterThan(0);
     expect(p.earlyEnergy.GENTLER.setpointOverrides[0]!.value.source).toBe("STARTING_GUESS");
   });
@@ -122,7 +153,7 @@ describe("machine batch profiles", () => {
       for (const bias of BIASES)
         for (const o of [
           ...p.earlyEnergy[bias].setpointOverrides,
-          ...p.earlyEnergy[bias].timingOverrides,
+          ...p.earlyEnergy[bias].triggerOverrides,
         ])
           expect(ids.has(o.stepId)).toBe(true);
     }
@@ -165,6 +196,77 @@ describe("machine batch profiles", () => {
     expect(setpointOf(p, "s7", "airflow").value).toBe(25);
     expect(setpointOf(p, "s10", "airflow").value).toBe(45);
     expect(setpointOf(p, "s16", "airflow").value).toBe(95);
+  });
+
+  it("stores WHAT MAKES EACH STEP HAPPEN, not just that it has no clock time", () => {
+    // A saved plan must say what it meant without consulting run-sheet display
+    // code that may since have been rewritten.
+    const p = profileAt(800);
+    expect(stepOf(p, "s2").trigger).toMatchObject({ kind: "TIME" });
+    expect(stepOf(p, "s4").trigger).toMatchObject({ kind: "ROAST_EVENT", event: "TURNING_POINT" });
+    expect(stepOf(p, "s9").trigger).toMatchObject({ kind: "ROAST_EVENT", event: "DRY_END" });
+    expect(stepOf(p, "s14").trigger).toMatchObject({ kind: "ROAST_EVENT", event: "FIRST_CRACK_START" });
+  });
+
+  it("keeps a window a window, on the clock and on the probe", () => {
+    // "~0:15-0:20" is not 17, and "BT ~135-140" is not 137. Collapsing either
+    // would make the stored plan look more certain than the instruction was.
+    const p = profileAt(800);
+    expect(stepOf(p, "s3").trigger).toMatchObject({
+      kind: "TIME_WINDOW", seconds: { value: { min: 15, max: 20 } },
+    });
+    expect(stepOf(p, "s6").trigger).toMatchObject({
+      kind: "SENSOR_WINDOW", range: { value: { min: 135, max: 140 } },
+    });
+    expect(stepOf(p, "s8").trigger).toMatchObject({
+      kind: "SENSOR_WINDOW", range: { value: { min: 158, max: 160 } },
+    });
+  });
+
+  it("says WHICH PROBE a temperature trigger reads", () => {
+    // Same reason a charge target does: 165 on a bead probe is not 165 on an
+    // inlet probe, and a bare number invites the forbidden comparison.
+    const p = profileAt(800);
+    for (const step of p.baseSequence) {
+      const t = step.trigger;
+      if (t.kind === "SENSOR_VALUE" || t.kind === "SENSOR_WINDOW") {
+        expect(t.sensorId).toBe("beadProbe");
+        expect(() => assertValidTrigger(M10_CONFIG, t)).not.toThrow();
+      }
+    }
+  });
+
+  it("rejects a trigger reading a probe this machine does not have", () => {
+    expect(() =>
+      assertValidTrigger(M10_CONFIG, {
+        kind: "SENSOR_VALUE", sensorId: "inletProbe", unit: "CELSIUS",
+        value: { value: 198, source: "STARTING_GUESS" },
+      }),
+    ).toThrow(/inletProbe/);
+  });
+
+  it("expresses FC + 0:20 as an offset from the event, not an absolute time", () => {
+    const p = profileAt(800);
+    expect(stepOf(p, "s15").trigger).toMatchObject({
+      kind: "ROAST_EVENT", event: "FIRST_CRACK_START", afterSeconds: { value: 20 },
+    });
+    expect(stepOf(p, "s16").trigger).toMatchObject({
+      kind: "ROAST_EVENT", event: "FIRST_CRACK_START", afterSeconds: { value: 50 },
+    });
+  });
+
+  it("keeps the Maillard rows as fractions, so they follow their anchors", () => {
+    // Their displayed bead temperature is INTERPOLATED from this profile's
+    // dry-end and first-crack anchors. A frozen number would be left behind the
+    // moment either anchor is calibrated.
+    const p = profileAt(800);
+    expect(stepOf(p, "s10").trigger).toMatchObject({ kind: "PHASE_FRACTION", phase: "MAILLARD", fraction: { value: 0.2 } });
+    expect(stepOf(p, "s13").trigger).toMatchObject({ kind: "PHASE_FRACTION", phase: "MAILLARD", fraction: { value: 0.9 } });
+  });
+
+  it("describes every trigger in words for the run sheet", () => {
+    for (const step of profileAt(800).baseSequence)
+      expect(describeTrigger(step.trigger)).not.toBe("");
   });
 
   it("keeps the drum at 80 RPM throughout, because nothing says otherwise", () => {

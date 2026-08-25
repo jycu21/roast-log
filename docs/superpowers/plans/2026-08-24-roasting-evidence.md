@@ -26,6 +26,9 @@ architecture:
    ask.
 3. **One `resolvePlan()` order**, with early energy as a **patch** onto
    `baseSequence`, and cup goals moving **target windows only**.
+   A step carries a structured **`StepTrigger`**, not a nullable `atSeconds` —
+   sixteen of the M10's seventeen stages run on cues, and a saved plan must say
+   what fired each one without consulting display code.
 4. **`MachineSensor` defined**, with `kind` and `unit`, and a charge target
    validated against it.
 5. **Legacy roasts get `machineBatchProfileId: null`**, never one guessed from
@@ -568,7 +571,7 @@ git add -A && git commit -m "Make control steps and corrections machine-generic"
 
 **Files:** Create `src/entities/roast/batch-profile.ts` + test. Modify `schema.graphql`, `src/test/seed.ts`, `src/test/db.ts`.
 **Consumes:** `Sourced<T>` (0), `M10_CONFIG` (1), `ControlStep` (2).
-**Produces:** `MachineBatchProfile`, `ChargeTarget`, `BIASES`, `BiasValue`, `authoredStartingProfiles(machine)`.
+**Produces:** `MachineBatchProfile`, `ProfileControlStep`, `ProfileControlSequence`, `SequencePatch`, `StepTrigger`, `CalibrationTarget`, `calibrate()`, `adjust()`, `valueAt()`, `BIASES`, `BiasValue`, `authoredStartingProfiles(machine)`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -597,10 +600,8 @@ describe("machine batch profiles", () => {
     const p = profileAt(800);
     expect(p.charge.STANDARD.source).toBe("STARTING_GUESS");
     expect(p.dryEndTempC.source).toBe("STARTING_GUESS");
-    for (const step of p.baseSequence) {
-      expect(step.atSeconds.source).toBe("STARTING_GUESS");
+    for (const step of p.baseSequence)
       for (const sp of step.setpoints) expect(sp.value.source).toBe("STARTING_GUESS");
-    }
   });
 
   it("lets one field be calibrated while its neighbours stay guesses", () => {
@@ -615,7 +616,6 @@ describe("machine batch profiles", () => {
     expect(setpointOf(p, "s5", "heater")).toEqual({ value: 75, source: "MACHINE_DEFAULT" });
     expect(setpointOf(p, "s2", "airflow").source).toBe("STARTING_GUESS");
     expect(setpointOf(p, "s5", "airflow").source).toBe("STARTING_GUESS");
-    expect(stepOf(p, "s5").atSeconds.source).toBe("STARTING_GUESS");
   });
 
   it("does not let a hand edit of one value claim the others were adjusted", () => {
@@ -642,7 +642,7 @@ describe("machine batch profiles", () => {
 
   it("holds early energy as a patch, with STANDARD empty", () => {
     const p = profileAt(800);
-    expect(p.earlyEnergy.STANDARD).toEqual({ setpointOverrides: [], timingOverrides: [] });
+    expect(p.earlyEnergy.STANDARD).toEqual({ setpointOverrides: [], triggerOverrides: [] });
     expect(p.earlyEnergy.GENTLER.setpointOverrides.length).toBeGreaterThan(0);
     expect(p.earlyEnergy.GENTLER.setpointOverrides[0]!.value.source).toBe("STARTING_GUESS");
   });
@@ -652,7 +652,7 @@ describe("machine batch profiles", () => {
       const ids = new Set(p.baseSequence.map((st) => st.stepId));
       for (const bias of BIASES)
         for (const o of [...p.earlyEnergy[bias].setpointOverrides,
-                         ...p.earlyEnergy[bias].timingOverrides])
+                         ...p.earlyEnergy[bias].triggerOverrides])
           expect(ids.has(o.stepId)).toBe(true);
     }
   });
@@ -1632,10 +1632,14 @@ describe("resolvePlan", () => {
       r.resolvedSequence.find((x) => x.stepId === stepId)
         .setpoints.find((sp) => sp.channelId === "heater").value;   // plain number
 
-    expect(heatAt(g, "s2")).toBeLessThan(heatAt(s, "s2"));
-    // STRONGER cannot raise heat past the 100 ceiling, so it holds it longer.
-    const stepAt = (r, id) => r.resolvedSequence.find((x) => x.stepId === id).atSeconds;
-    expect(stepAt(t, "s4")).toBeGreaterThan(stepAt(s, "s4"));
+    // GENTLER steps the early full-heat stages down one increment.
+    expect(heatAt(g, "s5")).toBeLessThan(heatAt(s, "s5"));
+    // STRONGER cannot raise heat past the machine's real 100 ceiling, so it
+    // HOLDS full heat one stage longer by bringing the NEXT step back up.
+    // NOT a timing override: sixteen of seventeen M10 stages run on cues and
+    // have no clock position to move.
+    expect(heatAt(t, "s6")).toBeGreaterThan(heatAt(s, "s6"));
+    expect(heatAt(t, "s6")).toBe(100);
   });
 
   it("keeps STANDARD identical to the base sequence", () => {
@@ -1731,7 +1735,7 @@ Run: `pnpm vitest run src/entities/roast/resolve-plan.test.ts` — FAIL, module 
 ```ts
 /**
  * Early energy is a PATCH onto baseSequence, not an alternate sequence.
- * It may override setpoints and timings; it may NOT add or remove steps.
+ * It may override setpoints and triggers; it may NOT add or remove steps.
  *
  * A bias changes how the machine is driven through the roast, not what the
  * steps of the roast are. A bias needing its own step is a different base
@@ -1739,7 +1743,7 @@ Run: `pnpm vitest run src/entities/roast/resolve-plan.test.ts` — FAIL, module 
  */
 export interface SequencePatch {
   setpointOverrides: readonly { stepId: string; channelId: string; value: Sourced<number> }[];
-  timingOverrides:   readonly { stepId: string; atSeconds: Sourced<number> }[];
+  triggerOverrides:  readonly { stepId: string; trigger: StepTrigger }[];
 }
 
 /**
@@ -2509,6 +2513,23 @@ git add -A && git commit -m "Classify process into a base and an extensible trai
     expect(r.basis.kind).toBe("GREEN_RULE_ONLY");
     expect(r.finalChargeBias).toBe("STRONGER");
     expect(r.resolvedCharge).toEqual(profileAt(900).charge.STRONGER.value);
+  });
+
+  it("carries each step's TRIGGER through the resolution unchanged", () => {
+    // A resolved plan must be self-contained. If the trigger only lived in
+    // run-sheet display code, rewriting that code would change what an old
+    // saved plan meant, and a copied reference could not say what fired it.
+    const s = resolvePlan({ profile, chargeBias: "STANDARD", earlyEnergyBias: "STANDARD", cupGoal: OMNI, machine: M10 });
+    expect(stepById(s.resolvedSequence, "s4").trigger).toMatchObject({ kind: "ROAST_EVENT", event: "TURNING_POINT" });
+    expect(stepById(s.resolvedSequence, "s3").trigger).toMatchObject({ kind: "TIME_WINDOW" });
+    expect(stepById(s.resolvedSequence, "s15").trigger).toMatchObject({ afterSeconds: { value: 20 } });
+  });
+
+  it("validates every sensor trigger against the selected machine", () => {
+    const bad = withTrigger(profile, "s5",
+      { kind: "SENSOR_VALUE", sensorId: "inletProbe", unit: "CELSIUS", value: sourced(120, "STARTING_GUESS") });
+    expect(() => resolvePlan({ profile: bad, chargeBias: "STANDARD", earlyEnergyBias: "STANDARD", cupGoal: OMNI, machine: M10 }))
+      .toThrow(/inletProbe/);
   });
 
   it("resolves the same bias to different numbers on different profiles", () => {

@@ -1,5 +1,8 @@
 import type { ChargeTarget, Machine } from "./machine";
 import { sourced, type NumberSourceValue, type Sourced } from "./number-source";
+import type { Range, RoastEventValue, StepTrigger } from "./step-trigger";
+
+export type { Range } from "./step-trigger";
 
 /**
  * A first-roast decision. NOT a measured property of the coffee.
@@ -7,11 +10,6 @@ import { sourced, type NumberSourceValue, type Sourced } from "./number-source";
  */
 export const BIASES = ["GENTLER", "STANDARD", "STRONGER"] as const;
 export type BiasValue = (typeof BIASES)[number];
-
-export interface Range {
-  min: number;
-  max: number;
-}
 
 /**
  * The source belongs to the NUMBER, not to the sequence.
@@ -33,9 +31,14 @@ export interface ProfileControlSetpoint {
 
 export interface ProfileControlStep {
   stepId: string;
+  /** What the run sheet prints. Display only — corrections address stepId. */
   stage: string;
-  /** Null means the step runs on a cue rather than a clock. */
-  atSeconds: Sourced<number>;
+  /**
+   * WHAT MAKES THIS STEP HAPPEN. Structured, and stored here rather than
+   * implied by display code, so a saved plan says what it meant without
+   * consulting a run sheet that may since have been rewritten.
+   */
+  trigger: StepTrigger;
   setpoints: readonly ProfileControlSetpoint[];
 }
 
@@ -59,9 +62,9 @@ export interface SequencePatch {
     channelId: string;
     value: Sourced<number>;
   }[];
-  timingOverrides: readonly {
+  triggerOverrides: readonly {
     stepId: string;
-    atSeconds: Sourced<number>;
+    trigger: StepTrigger;
   }[];
 }
 
@@ -128,13 +131,30 @@ export const setpointOf = (
 };
 
 /**
- * Replace exactly one setpoint, relabelling exactly that value.
+ * Addresses exactly ONE number in a profile.
  *
- * The narrowness is the point. Six roasts supporting "heat 95 at s5" say
- * nothing whatever about "air 35 at s2", and a wider write would manufacture
- * machine defaults nobody reviewed.
+ * A step id and a channel id are NOT a complete address. After early energy
+ * became a patch, `s6 / heater` names two different numbers:
+ *
+ *   baseSequence          s6 heater  95
+ *   earlyEnergy.STRONGER  s6 heater  100
+ *
+ * Those are different calibration claims — one about the machine's standard
+ * sequence, one about the STRONGER deviation from it — and approving "s6 heater
+ * = machine default" without saying which would write to whichever the code
+ * happened to look at first.
  */
-const writeSetpoint = (
+export type CalibrationTarget =
+  | { kind: "BASE_SETPOINT"; stepId: string; channelId: string }
+  | { kind: "EARLY_ENERGY_SETPOINT"; bias: BiasValue; stepId: string; channelId: string };
+
+/** Where a target points, for error messages and audit lines. */
+export const describeTarget = (t: CalibrationTarget): string =>
+  t.kind === "BASE_SETPOINT"
+    ? `base sequence · ${t.stepId} · ${t.channelId}`
+    : `${t.bias} early energy · ${t.stepId} · ${t.channelId}`;
+
+const writeBaseSetpoint = (
   profile: MachineBatchProfile,
   stepId: string,
   channelId: string,
@@ -158,76 +178,169 @@ const writeSetpoint = (
   };
 };
 
-/**
- * Promote one setpoint. Only this path may write MACHINE_DEFAULT — a claim
- * about the machine must not be assertable by an ordinary profile edit.
- */
-export const calibrateSetpoint = (
+const writeEarlyEnergySetpoint = (
   profile: MachineBatchProfile,
+  bias: BiasValue,
   stepId: string,
   channelId: string,
+  value: number,
+  source: NumberSourceValue,
+): MachineBatchProfile => {
+  const patch = profile.earlyEnergy[bias];
+  const exists = patch.setpointOverrides.some(
+    (o) => o.stepId === stepId && o.channelId === channelId,
+  );
+  if (!exists)
+    throw new Error(
+      `${bias} early energy does not override ${stepId} · ${channelId}`,
+    );
+  return {
+    ...profile,
+    revision: profile.revision + 1,
+    earlyEnergy: {
+      ...profile.earlyEnergy,
+      [bias]: {
+        ...patch,
+        setpointOverrides: patch.setpointOverrides.map((o) =>
+          o.stepId === stepId && o.channelId === channelId
+            ? { ...o, value: sourced(value, source) }
+            : o,
+        ),
+      },
+    },
+  };
+};
+
+/**
+ * Replace exactly one number, relabelling exactly that number.
+ *
+ * The narrowness is the point. Six roasts supporting "heat 95 at s5" say
+ * nothing whatever about "air 35 at s2", and a wider write would manufacture
+ * machine defaults nobody reviewed.
+ */
+const write = (
+  profile: MachineBatchProfile,
+  target: CalibrationTarget,
+  value: number,
+  source: NumberSourceValue,
+): MachineBatchProfile =>
+  target.kind === "BASE_SETPOINT"
+    ? writeBaseSetpoint(profile, target.stepId, target.channelId, value, source)
+    : writeEarlyEnergySetpoint(
+        profile, target.bias, target.stepId, target.channelId, value, source,
+      );
+
+/**
+ * Promote one number. Only this path may write MACHINE_DEFAULT — a claim about
+ * the machine must not be assertable by an ordinary profile edit.
+ */
+export const calibrate = (
+  profile: MachineBatchProfile,
+  target: CalibrationTarget,
   value: number,
   source: Extract<NumberSourceValue, "MACHINE_DEFAULT" | "MEASURED">,
-): MachineBatchProfile => writeSetpoint(profile, stepId, channelId, value, source);
+): MachineBatchProfile => write(profile, target, value, source);
 
 /** A hand-typed value is an adjustment, never a machine default. */
-export const adjustSetpoint = (
+export const adjust = (
   profile: MachineBatchProfile,
-  stepId: string,
-  channelId: string,
+  target: CalibrationTarget,
   value: number,
-): MachineBatchProfile =>
-  writeSetpoint(profile, stepId, channelId, value, "ADJUSTED");
+): MachineBatchProfile => write(profile, target, value, "ADJUSTED");
+
+/** Reads the number a target addresses, from whichever container owns it. */
+export const valueAt = (
+  profile: MachineBatchProfile,
+  target: CalibrationTarget,
+): Sourced<number> => {
+  if (target.kind === "BASE_SETPOINT")
+    return setpointOf(profile, target.stepId, target.channelId);
+  const found = profile.earlyEnergy[target.bias].setpointOverrides.find(
+    (o) => o.stepId === target.stepId && o.channelId === target.channelId,
+  );
+  if (!found) throw new Error(`nothing at ${describeTarget(target)}`);
+  return found.value;
+};
+
+const guess = <T>(value: T | null): Sourced<T> => sourced(value, "STARTING_GUESS");
 
 /**
- * The seventeen authored stages, mirrored from `run-sheet.ts`.
+ * The seventeen authored stages, transcribed from `run-sheet.ts` — SETPOINTS
+ * AND TRIGGERS BOTH.
  *
  * Verified against the machine: every heat value is a multiple of 5, every
  * airflow value is a multiple of 5, and the drum sits at 80 RPM throughout. An
  * earlier revision claimed seven airflow values were unreachable on a 10-step
  * control. That was wrong, and NO VALUE HAS BEEN CHANGED to satisfy it.
  *
- * atSeconds is null nearly everywhere because these stages run on CUES — "BT
- * 220°", "BT ~95°", "first crack" — not on a clock. The run sheet's ETAs are
- * expectations derived from the phase ranges, not commands, and collapsing a
- * 15–20 s window into a single stored number would invent precision the
- * authored sequence never had.
+ * The triggers are transcribed from the run sheet's own `condition` column
+ * rather than reconstructed, because reading them turned up two shapes a
+ * scalar would have destroyed:
+ *
+ *   "BT ~135–140°"  is a WINDOW, and is not the same claim as 137
+ *   "~15–20 s"      is a WINDOW, and is not the same claim as 17
+ *
+ * and one that a fixed number would have quietly detached from its inputs: the
+ * Maillard rows are fractions THROUGH the phase, whose displayed bead
+ * temperature is interpolated from this profile's own dry-end and first-crack
+ * anchors. Freezing the interpolated value would leave it behind the moment
+ * either anchor is calibrated.
  */
+const BT = "beadProbe";
+const btAt = (value: number): StepTrigger => ({
+  kind: "SENSOR_VALUE", sensorId: BT, unit: "CELSIUS", value: guess(value),
+});
+const btBetween = (min: number, max: number): StepTrigger => ({
+  kind: "SENSOR_WINDOW", sensorId: BT, unit: "CELSIUS", range: guess({ min, max }),
+});
+const atEvent = (event: RoastEventValue, afterSeconds?: number): StepTrigger => ({
+  kind: "ROAST_EVENT", event,
+  ...(afterSeconds == null ? {} : { afterSeconds: guess(afterSeconds) }),
+});
+const throughMaillard = (fraction: number): StepTrigger => ({
+  kind: "PHASE_FRACTION", phase: "MAILLARD", fraction: guess(fraction),
+});
+
 const AUTHORED_STAGES: readonly {
   stepId: string;
   stage: string;
-  atSeconds: number | null;
+  trigger: StepTrigger;
   heater: number | null;
   airflow: number;
 }[] = [
-  { stepId: "s1", stage: "Preheat", atSeconds: null, heater: null, airflow: 20 },
-  { stepId: "s2", stage: "Charge", atSeconds: 0, heater: 40, airflow: 10 },
-  { stepId: "s3", stage: "End soak", atSeconds: null, heater: 100, airflow: 10 },
-  { stepId: "s4", stage: "Turning point", atSeconds: null, heater: 100, airflow: 10 },
-  { stepId: "s5", stage: "Rise", atSeconds: null, heater: 100, airflow: 15 },
-  { stepId: "s6", stage: "Rise", atSeconds: null, heater: 95, airflow: 20 },
-  { stepId: "s7", stage: "Rise", atSeconds: null, heater: 90, airflow: 25 },
-  { stepId: "s8", stage: "Rise", atSeconds: null, heater: 85, airflow: 30 },
-  { stepId: "s9", stage: "Dry end", atSeconds: null, heater: 80, airflow: 40 },
-  { stepId: "s10", stage: "Early Maillard", atSeconds: null, heater: 75, airflow: 45 },
-  { stepId: "s11", stage: "Mid Maillard", atSeconds: null, heater: 65, airflow: 55 },
-  { stepId: "s12", stage: "Late Maillard", atSeconds: null, heater: 55, airflow: 65 },
-  { stepId: "s13", stage: "Approaching FC", atSeconds: null, heater: 50, airflow: 75 },
-  { stepId: "s14", stage: "First crack", atSeconds: null, heater: 50, airflow: 80 },
-  { stepId: "s15", stage: "FC + 0:20", atSeconds: null, heater: 40, airflow: 90 },
-  { stepId: "s16", stage: "FC + 0:50", atSeconds: null, heater: 30, airflow: 95 },
-  { stepId: "s17", stage: "Drop", atSeconds: null, heater: 0, airflow: 100 },
+  // "BT 220°" — soak the drum until the reading settles.
+  { stepId: "s1", stage: "Preheat", trigger: btAt(220), heater: null, airflow: 20 },
+  // The only step with a clock position. Its BT target is the ChargeTarget.
+  { stepId: "s2", stage: "Charge", trigger: { kind: "TIME", atSeconds: guess(0) }, heater: 40, airflow: 10 },
+  // "~0:15–0:20", no condition. A window, stored as one.
+  { stepId: "s3", stage: "End soak", trigger: { kind: "TIME_WINDOW", seconds: guess({ min: 15, max: 20 }) }, heater: 100, airflow: 10 },
+  { stepId: "s4", stage: "Turning point", trigger: atEvent("TURNING_POINT"), heater: 100, airflow: 10 },
+  { stepId: "s5", stage: "Rise", trigger: btAt(120), heater: 100, airflow: 15 },
+  { stepId: "s6", stage: "Rise", trigger: btBetween(135, 140), heater: 95, airflow: 20 },
+  { stepId: "s7", stage: "Rise", trigger: btAt(150), heater: 90, airflow: 25 },
+  { stepId: "s8", stage: "Rise", trigger: btBetween(158, 160), heater: 85, airflow: 30 },
+  // The bead temperature for dry end lives in profile.dryEndTempC, labelled a
+  // starting guess. The step fires on the event; the anchor is calibratable.
+  { stepId: "s9", stage: "Dry end", trigger: atEvent("DRY_END"), heater: 80, airflow: 40 },
+  { stepId: "s10", stage: "Early Maillard", trigger: throughMaillard(0.2), heater: 75, airflow: 45 },
+  { stepId: "s11", stage: "Mid Maillard", trigger: throughMaillard(0.45), heater: 65, airflow: 55 },
+  { stepId: "s12", stage: "Late Maillard", trigger: throughMaillard(0.7), heater: 55, airflow: 65 },
+  { stepId: "s13", stage: "Approaching FC", trigger: throughMaillard(0.9), heater: 50, airflow: 75 },
+  { stepId: "s14", stage: "First crack", trigger: atEvent("FIRST_CRACK_START"), heater: 50, airflow: 80 },
+  { stepId: "s15", stage: "FC + 0:20", trigger: atEvent("FIRST_CRACK_START", 20), heater: 40, airflow: 90 },
+  { stepId: "s16", stage: "FC + 0:50", trigger: atEvent("FIRST_CRACK_START", 50), heater: 30, airflow: 95 },
+  // Drop closes the development window; its bead target is derived from the
+  // first-crack anchor and deltaBtC, both of which the profile owns.
+  { stepId: "s17", stage: "Drop", trigger: { kind: "PHASE_FRACTION", phase: "DEVELOPMENT", fraction: guess(1) }, heater: 0, airflow: 100 },
 ];
 
 const DRUM_RPM = 80;
-
-const guess = <T>(value: T | null): Sourced<T> => sourced(value, "STARTING_GUESS");
 
 const authoredSequence = (): ProfileControlSequence =>
   AUTHORED_STAGES.map((row) => ({
     stepId: row.stepId,
     stage: row.stage,
-    atSeconds: guess(row.atSeconds),
+    trigger: row.trigger,
     setpoints: [
       { channelId: "heater", value: guess(row.heater) },
       { channelId: "airflow", value: guess(row.airflow) },
@@ -235,7 +348,7 @@ const authoredSequence = (): ProfileControlSequence =>
     ],
   }));
 
-const EMPTY_PATCH: SequencePatch = { setpointOverrides: [], timingOverrides: [] };
+const EMPTY_PATCH: SequencePatch = { setpointOverrides: [], triggerOverrides: [] };
 
 /**
  * GENTLER steps the early full-heat stages down by one increment.
@@ -258,12 +371,12 @@ const authoredEarlyEnergy = (): Record<BiasValue, SequencePatch> => ({
       { stepId: "s4", channelId: "heater", value: guess(95) },
       { stepId: "s5", channelId: "heater", value: guess(95) },
     ],
-    timingOverrides: [],
+    triggerOverrides: [],
   },
   STANDARD: EMPTY_PATCH,
   STRONGER: {
     setpointOverrides: [{ stepId: "s6", channelId: "heater", value: guess(100) }],
-    timingOverrides: [],
+    triggerOverrides: [],
   },
 });
 

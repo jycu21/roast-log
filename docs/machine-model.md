@@ -234,13 +234,52 @@ interface ProfileControlSetpoint {
 
 interface ProfileControlStep {
   stepId: string;
-  stage: string;
-  atSeconds: Sourced<number | null>;
+  stage: string;                  // display only
+  trigger: StepTrigger;           // WHAT MAKES THIS STEP HAPPEN
   setpoints: readonly ProfileControlSetpoint[];
 }
 
 type ProfileControlSequence = readonly ProfileControlStep[];
 ```
+
+### A step says what makes it happen
+
+`atSeconds: number | null` was not enough, and transcribing the M10's real
+sequence is what exposed it. **Sixteen of seventeen authored stages have no
+clock position at all.** `null` was carrying the entire meaning of *"wait for
+BT ~95°"*, *"at dry end"*, *"20 s after first crack"* — and carrying it nowhere.
+The trigger lived in run-sheet display code, which made a saved plan **not
+self-contained**: rewriting that code would change what an old plan meant, and
+a copied reference roast could not say what caused its step to fire.
+
+```ts
+type StepTrigger =
+  | { kind: "TIME";          atSeconds: Sourced<number> }
+  | { kind: "TIME_WINDOW";   seconds: Sourced<Range> }
+  | { kind: "SENSOR_VALUE";  sensorId: string; unit: ChannelUnit; value: Sourced<number> }
+  | { kind: "SENSOR_WINDOW"; sensorId: string; unit: ChannelUnit; range: Sourced<Range> }
+  | { kind: "ROAST_EVENT";   event: RoastEventValue; afterSeconds?: Sourced<number> }
+  | { kind: "PHASE_FRACTION"; phase: RoastPhaseValue; fraction: Sourced<number> }
+  | { kind: "MANUAL_CUE";    label: string };
+```
+
+**Four of these exist because the authored sequence needs them**, not because a
+general workflow engine seemed nice:
+
+| The instruction says | Kind | Why not something simpler |
+|---|---|---|
+| `~0:15–0:20` | `TIME_WINDOW` | 17 is a claim the instruction never made |
+| `BT ~135–140°` | `SENSOR_WINDOW` | 137 is likewise not what it says |
+| `FC + 0:20` | `ROAST_EVENT` + `afterSeconds` | there is no absolute time to store |
+| Maillard rows | `PHASE_FRACTION` | the bead temperature is **interpolated** from this profile's dry-end and first-crack anchors — freezing it detaches it from the anchors the moment either is calibrated |
+
+**A sensor trigger names its probe**, for the identical reason `ChargeTarget`
+does: 165 °C on a bead probe is not 165 °C on an inlet probe. Same validation
+rule, same failure mode if skipped.
+
+**`atSeconds` is gone from the profile.** It survives only where a clock time
+was genuinely *observed* — in the execution record of a roast that ran. `null`
+is not left doing double duty as *"cue-driven, cue stored somewhere else."*
 
 **`Sourced<ControlSequence>` was too coarse and would have corrupted the label
 within months.** Suppose an 800 g base sequence holds four authored guesses and
@@ -266,8 +305,8 @@ interface SequencePatch {
   setpointOverrides: readonly {
     stepId: string; channelId: string; value: Sourced<number>;
   }[];
-  timingOverrides: readonly {
-    stepId: string; atSeconds: Sourced<number>;
+  triggerOverrides: readonly {
+    stepId: string; trigger: StepTrigger;
   }[];
 }
 ```
@@ -702,13 +741,27 @@ approveCalibration({
   approvedByUserAt,
 })
 
-/** Addresses one number. A sequence value is named down to the setpoint. */
+/** Addresses one number — INCLUDING which container owns it. */
 type CalibrationTarget =
   | { kind: "PROFILE_FIELD"; field: "dryEndTempC" | "firstCrackTempC" | /* … */ }
   | { kind: "CHARGE"; bias: BiasValue }
-  | { kind: "SEQUENCE_SETPOINT"; stepId: string; channelId: string }
-  | { kind: "SEQUENCE_TIMING"; stepId: string };
+  | { kind: "BASE_SETPOINT"; stepId: string; channelId: string }
+  | { kind: "EARLY_ENERGY_SETPOINT"; bias: BiasValue; stepId: string; channelId: string };
 ```
+
+**A step id and a channel id are not a complete address.** Once early energy
+became a patch, `s6 / heater` names two different numbers:
+
+```
+  baseSequence           s6  heater   95
+  earlyEnergy.STRONGER   s6  heater  100
+```
+
+Those are **different calibration claims** — one about the machine's standard
+sequence, one about the STRONGER deviation from it. Approving *"s6 heater =
+machine default"* without naming the container would write to whichever the
+code happened to reach first, and the audit line would not record which was
+meant.
 
 Only this action may set `MACHINE_DEFAULT`, and it bumps `revision`.
 
