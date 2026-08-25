@@ -318,6 +318,18 @@ type Roast {
   """
   isReference: Boolean!
 
+  """
+  Deviations from the plan's control sequence. THREE STATES, all distinct:
+    null  — not recorded. Nobody was asked, or the roast predates the field.
+    []    — the roaster confirmed the roast followed its plan.
+    [...] — recorded deviations.
+
+  Do NOT default to []. A missing answer is not a clean execution, and
+  collapsing the two would file every historical roast as textbook — then feed
+  those invented clean runs into the evidence that promotes machine defaults.
+  """
+  corrections: [RoastCorrection!]
+
   curvePhotoUrl: String
   notes: String
   tastingNotes: [String!]!
@@ -395,6 +407,70 @@ type RoastPlan {
 
   "A past roast of a similar coffee, by measured density, used as a start point."
   referenceRoast: Roast
+
+  """
+  The executable control sequence, machine-agnostic. Steps carry setpoints keyed
+  by the machine's own channel ids — there are no heat/air/drum fields, because
+  a fluid-bed roaster has no drum and a gas roaster measures energy in kPa.
+  """
+  controlSteps: [ControlStep!]!
+}
+
+"""
+One step of a control sequence.
+
+`stepId` is stable across edits and is what corrections address. Stage text is
+for humans and may be reworded at any time without re-targeting history.
+"""
+type ControlStep {
+  id: ID!
+  "Stable across edits. Corrections reference THIS, never the stage text."
+  stepId: String!
+  "What the run sheet prints. Display only — nothing keys off it."
+  stage: String!
+  "Null means the step runs on a cue rather than a clock."
+  atSeconds: Int
+  setpoints: [ControlSetpoint!]!
+}
+
+type ControlSetpoint {
+  "References MachineControlChannel.id on the machine this roast ran on."
+  channelId: String!
+  "Null means this step leaves the channel where it was."
+  value: Float
+}
+
+enum RoastCorrectionKind {
+  "A step happened earlier or later than planned."
+  STEP_TIMING_CHANGE
+  """
+  A channel was set to something other than planned. Generic over channels, so
+  it covers a machine with two energy inputs or none — no per-channel kinds.
+  """
+  CHANNEL_SETPOINT_CHANGE
+  "The drop happened earlier or later than planned."
+  DROP_TIMING_CHANGE
+  """
+  Anything unstructured. NEVER materialised into a sequence automatically —
+  guessing what a note meant would fabricate a roast nobody ran.
+  """
+  OTHER
+}
+
+"A deliberate departure from the plan, recorded while the roast ran."
+type RoastCorrection {
+  id: ID!
+  kind: RoastCorrectionKind!
+  "Which step. Null only for DROP_TIMING_CHANGE and some OTHER notes."
+  stepId: String
+  "Which channel. Present for CHANNEL_SETPOINT_CHANGE."
+  channelId: String
+  "Present for STEP_TIMING_CHANGE and DROP_TIMING_CHANGE."
+  deltaSeconds: Int
+  "Present for CHANNEL_SETPOINT_CHANGE: what the channel was actually set to."
+  actualValue: Float
+  "Present for OTHER."
+  note: String
 }
 
 """
