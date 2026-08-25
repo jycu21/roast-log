@@ -1,0 +1,855 @@
+# Choosing the first roast for a coffee we have never roasted
+
+**Written:** 2026-08-24 · **Reconciled** the same day
+**Authority:** on the coffee heuristic, similarity and process classification,
+**this document wins** over `docs/roasting-baseline.md` and the implementation
+plan. On machines, batch profiles and control channels, `docs/machine-model.md`
+wins over this one.
+
+**Scoping note.** Where this document says *"same batch line"*, the domain model
+means **same machine + same batch profile**. The shorthand is fine for a
+single-machine roaster; the boundary is the pair. See `machine-model.md` §5.
+
+Companion to `roasting-baseline.md` §4. Nothing implemented.
+
+---
+
+## 0. The governing rule
+
+> **For a coffee with no same-lot roast history, green properties choose the
+> initial charge and early-energy biases. Successful coffees at the same batch
+> line may correct those choices when the evidence is clear and explainable.
+> Once same-lot history exists, that direct evidence takes priority.**
+
+This replaces an earlier, over-cautious rule that said cross-lot similarity was
+advisory only and changed nothing. That was wrong in one specific way: **the
+app is expected to choose a first charge temperature and early heat setting for
+a coffee it has never roasted.** Handing back the generic line plan and a list
+of neighbours is not making that choice.
+
+What has *not* changed, and is not up for redesign:
+
+- Six independent batch lines. No cross-size maths, ever.
+- Same-lot controlled iteration — copy one roast, one accepted change.
+- Explicit machine-line calibration as the only path to a machine default.
+- Every number says where it came from.
+
+### The mechanism that makes this safe
+
+**Decisions are discrete, and the numbers live elsewhere.** The green rule and
+the history correction return a *bias*:
+
+```
+  chargeBias     GENTLER | STANDARD | STRONGER
+  earlyEnergyBias  GENTLER | STANDARD | STRONGER
+```
+
+They **never** return `213 °C` or `heat 80`. The selected batch line resolves a
+bias into real machine settings.
+
+This is what lets the same coffee decision be correct at 600 g and at 1000 g
+with no interpolation between them: the *choice* transfers, the *numbers* do
+not. Nothing is averaged across batch sizes, because nothing numeric crosses a
+batch size at all.
+
+**These are decision categories, not measured bean properties.** There is no
+"heat tolerance" score behind them, and they are not two names for one axis —
+see §3.
+
+---
+
+## 1. Process, normalised in two dimensions
+
+Free-text `process` is kept exactly as entered, for display and history. These
+classifications sit beside it and never replace it.
+
+### Base process
+
+| Value | Covers |
+|---|---|
+| `WASHED` | Washed, fully washed, wet process |
+| `NATURAL` | Natural, dry process |
+| `HONEY_PULPED_NATURAL` | Honey (all colours), pulped natural, semi-washed |
+| `WET_HULLED` | Wet-hulled, giling basah |
+| `UNKNOWN_OTHER` | Anything unrecognised, **including a bare "Anaerobic"** |
+
+### Processing traits — a list, not one enum
+
+A lot carries zero or more traits, each `{ type, label? }`:
+
+`ANAEROBIC` · `CARBONIC_MACERATION` · `EXTENDED_FERMENTATION` ·
+`YEAST_INOCULATED` · `THERMAL_SHOCK` · `CO_FERMENTED` · `DECAF` ·
+**`OTHER` + free-text label**
+
+**An empty list is the default**, and it means *nothing was stated* — never
+"conventional". A lot entered as *"Natural"* tells us its base process and says
+nothing whatever about fermentation; recording it as conventional would assert
+a fact nobody entered, in a field nobody would think to check.
+
+`OTHER` + `label` is the escape hatch: a method nobody has named yet is stored
+without a schema change. See `machine-model.md` §2 and Example I.
+
+Only explicit information contributes evidence — and in v1, traits contribute
+**nothing automatic at all** (§3). They are displayed as context.
+
+The two dimensions are **independent**. Anaerobic is a fermentation treatment
+that coexists with a base process, not a peer of washed and natural. An
+anaerobic natural belongs with naturals; an anaerobic washed belongs with
+washed. One flat "Anaerobic" bucket would put those two together, and they do
+not behave alike in the drum.
+
+### Unrecorded contributes nothing
+
+**There is no `UNSPECIFIED` value.** An empty `processingTraits[]` *is* the
+representation of nothing stated, and adding an enum member meaning "nothing
+stated" would create two spellings of one fact — one of which sorts, groups and
+matches like a real value. The list is the model; its length is the answer.
+
+`UNKNOWN_OTHER` and an empty trait list are **neither wildcards nor islands**. A
+coffee with unknown process is not "similar to everything" and not "similar only
+to other unknowns". Process contributes **zero** to its shortlist, which
+proceeds on density and moisture, and the explanation says so.
+
+### Worked examples
+
+**A plain natural** — *"Natural"* → `NATURAL`, `processingTraits: []`.
+Base process places it with naturals. No trait was stated, so no trait
+contributes — not because ordinary fermentation was confirmed.
+
+**An anaerobic natural** — *"Anaerobic Natural"* → `NATURAL` +
+`[{ type: ANAEROBIC }]`. Base process places it with naturals. The shared trait
+then favours other anaerobic naturals. It is **not** pulled toward an anaerobic
+washed merely because both are anaerobic.
+
+**A wet-hulled coffee** — *"Wet-hulled"* → `WET_HULLED`, `processingTraits: []`.
+Its own base family, and the family most likely to have no close neighbour in a
+small inventory. Fine: the shortlist still returns whatever coffees exist and shows
+how far away they are.
+
+**A coffee with unknown process** — *"Experimental"*, or blank →
+`UNKNOWN_OTHER`, `processingTraits: []`. Shortlisted on density and moisture
+alone. The explanation reads *"process not recorded — listed on density and
+moisture only."*
+
+The seeded Colombian, entered as *"Anaerobic"* with no base, classifies as
+`UNKNOWN_OTHER` + `[{ type: ANAEROBIC }]`. Correct behaviour on incomplete information —
+and a prompt to record *"Anaerobic Washed"* rather than to make the matcher
+guess.
+
+---
+
+## 2. The selection order
+
+```
+1. batch profile           HARD BOUNDARY. Never crossed, never interpolated.
+2. same lot on it          First priority. Changes the plan — see §2.1.
+3. density + moisture      PRIMARY. Builds the shortlist AND grants the vote.
+4. base process            Context. Adds a candidate. Grants no vote.
+5. shared processing traits  Context. Adds a candidate. Grants no vote.
+6. origin / region / producer   Explanation only.
+```
+
+**Lines 4 and 5 are display, not authority.** `generic-v1` moves a decision on
+density and moisture only (§3), so a coffee that reached the shortlist *only*
+by sharing a process cannot go on to change the plan through the history
+correction either. Being interesting to look at and being allowed to vote are
+different privileges — see §4.
+
+### 2.1 The same-lot branch — controlled iteration, not averaging
+
+This branch is the one that makes the system get better at a specific coffee.
+**It must change the plan.** But it changes it by copying one roast, never by
+averaging several.
+
+**Averaging same-lot history into a new recipe is forbidden.** Three roasts of
+a lot are three experiments, not a distribution; their mean is a profile nobody
+ran. Copying one real roast preserves a curve that actually happened.
+
+#### The branch, stated exactly
+
+Three earlier statements in this document disagreed: *"roast #2 copies the
+previous valid roast plus one accepted change"*, *"history with no approved or
+reference roast must not silently fall back to the generic line"*, and
+*"history with nothing approved → plan on the line"*. The first describes
+controlled iteration before anything has been cupped; the third contradicts the
+second outright. This is the single definition. **It replaces all three.**
+
+`APPROVED` and `REFERENCE` are different claims and stay so:
+
+- **APPROVED** — *this was a good roast.* Several can be true at once.
+- **REFERENCE** — *this is the one future plans start from.* At most one.
+
+Evaluated in order; the first match wins:
+
+| # | Condition | Basis for the new plan |
+|---|---|---|
+| 1 | An explicit `isReference` roast exists | Copy **its executed sequence** — even if other roasts are approved |
+| 2 | No reference, **exactly one** approved roast | Copy **that roast's executed sequence** |
+| 3 | No reference, **several** approved roasts | **None — require a choice.** |
+| 4 | No approved and no reference, but a **mechanically valid previous roast** carrying an **explicitly accepted** advisor suggestion or manual change | Copy **that roast's executed sequence**, plus that one accepted change |
+| 5 | History exists, nothing above matches | **None — require an explicit choice or adjustment.** |
+
+**Branch 4 is controlled iteration before cupping**, and it is the reason
+branches 3 and 5 do not swallow the whole no-reference case. Roast #2 of a lot
+normally lands here: roast #1 ran, the roaster accepted one change, and the
+next roast is roast #1's executed sequence plus that change. Nothing has been
+cupped yet and nothing needs to have been.
+
+**A roast is *mechanically valid* when all of these hold:**
+
+- it has a plan with a resolved control sequence;
+- it was not abandoned — it reached drop;
+- its `corrections` are `[]` or `[...]`, **never `null`** — `null` means nobody
+  recorded whether it ran clean, and an unknown deviation history cannot be
+  materialised into a sequence;
+- every correction it carries is deterministically applicable by `stepId` —
+  no `OTHER`, no correction naming a step or channel the sequence no longer has.
+
+Failing any of these does not hide the roast. It is shown, with the reason it
+cannot be built on.
+
+**Branches 3 and 5 produce no plan basis, and that is the point.** What they
+must not do, in either case:
+
+- **Never silently promote an unjudged roast to reference.** The roaster
+  decides what is worth building on; recency and score are not that decision.
+- **Never silently behave as though the coffee had never been roasted.** Falling
+  back to `generic-v1` here would answer a question about *this lot* with a
+  rule that has never seen it, while the lot's own roasts sit unread on the
+  screen.
+
+So they stop and ask, offering exactly two explicit actions:
+
+1. **build on one of these roasts** — the roaster names it, and it is copied
+   like branch 1 or 2; or
+2. **start fresh from the profile** — the roaster says so, and *then*
+   `generic-v1` runs, labelled as the deliberate choice it was.
+
+Either is a recorded action with a name on it. Neither happens by default.
+
+| Outcome | What the roaster sees |
+|---|---|
+| 1 · Reference | *"Copied from batch 10 · your reference for this lot"* |
+| 2 · One approved | *"Copied from batch 08 · your only roast of this lot marked worth repeating"* |
+| 3 · Several approved | *"3 roasts of this lot marked worth repeating — choose which one to build on"* |
+| 4 · Accepted change | *"Copied from batch 12 · your last roast of this lot, plus the change you accepted: development +10 s"* |
+| 5 · Nothing suitable | *"4 previous roasts of this lot at 800 g. None is marked worth repeating and none carries an accepted change — choose one to build on, or start fresh from the 800 g profile."* |
+
+#### Copy what the roast DID, not what it planned
+
+A reference roast has two parts: the plan it started from, and the corrections
+made while it ran. **The thing that worked is the combination.**
+
+```
+  old RoastPlan.controlSteps  +  that roast's corrections
+                              =  the executed sequence
+```
+
+The new plan is materialised from the **executed** sequence. Copying only the
+old plan would discard the very adjustment that made the roast worth repeating.
+
+Worked example, on the M10's `heater` channel:
+
+| | |
+|---|---|
+| Old plan | step `s9` *Approaching FC* at `7:40`, `heater → 40` |
+| What happened | `STEP_TIMING_CHANGE { stepId: "s9", deltaSeconds: +20 }` |
+| Executed | step `s9` at `8:00`, `heater → 40` |
+| **New plan** | **step `s9` at `8:00`** |
+
+The new roast starts with no corrections — its plan already contains what
+worked. A correction is a deviation from a plan, and this is now the plan.
+
+`STEP_TIMING_CHANGE`, `CHANNEL_SETPOINT_CHANGE` and `DROP_TIMING_CHANGE`
+materialise this way **on any machine and any channel**, because each names a
+`stepId` and, where relevant, a `channelId`. Nothing here knows what "heat" is.
+
+**A correction of kind `OTHER`, or one naming a step or channel the sequence no
+longer has, does not materialise.** Show it and ask the roaster to confirm —
+guessing what an unstructured note meant would fabricate a sequence nobody ran,
+which is the failure this whole document exists to prevent.
+
+**Arrival date is context only.** It is not reliable crop age — it records when
+the lot arrived here, not when it was harvested or how it was stored since. It
+may appear in the explanation. It never selects or orders anything.
+
+**Origin is never a recipe key.** "Ethiopia" must not imply a charge
+temperature. Origin, region and producer break ties between otherwise
+comparable coffees and give the explanation something human to say.
+
+### 2.2 A shortlist, not a ranking
+
+Two drafts have now failed here, in opposite directions.
+
+The first gated on tiers — *close* (±25 g/L, ±0.8 pp, same process) and *loose*
+(±50 g/L, ±1.5 pp). **All four thresholds are deleted**; they were authored
+guesses and §4 shows the close tier never fired once across ten pairs.
+
+The second replaced them with `RANK_BY: ["density", "moisture", …]`, which is
+**not a definition**. It does not say whether 5 g/L apart and 1.0 pp apart is
+nearer than 30 g/L apart and 0.1 pp apart. Any answer requires weighting
+density against moisture, and no evidence supports any particular weight.
+Choosing one silently would smuggle an authored constant into a scoring
+function, where it is even harder to see than in a table.
+
+**So there is no total ordering and no score.** Instead, build a shortlist by
+asking several separate, individually meaningful questions:
+
+| Question | Selects | Ties |
+|---|---|---|
+| `NEAREST_DENSITY` | **One** coffee, smallest absolute density difference | Most recent roast date |
+| `NEAREST_MOISTURE` | **One** coffee, smallest absolute moisture difference | Most recent roast date |
+| `SAME_BASE_PROCESS` | Up to `SHORTLIST_PROCESS_LIMIT` coffees sharing the base process, **preferring reference and approved roasts**, then most recent | — |
+| `SHARED_PROCESSING_TRAITS` | Same rule, over coffees sharing **at least one explicitly recorded trait type**. Two empty lists share nothing | — |
+
+`SHARED_PROCESSING_TRAITS` replaces the old `SAME_FERMENTATION` question. The
+old name implied one fermentation value per lot, which the trait list replaced;
+and it needed a special case for "unspecified on both sides", which now falls
+out of the rule — an empty list has no trait in common with anything, including
+another empty list.
+
+**The first two questions are the *physical* ones.** They compare measured
+quantities. The last two compare labels a human typed. §4 uses that distinction:
+only the physical questions grant a vote.
+
+Then **deduplicate the coffee while keeping every reason.** An entry carries
+`reasons: ShortlistReason[]`, so a coffee answering three questions reads
+*"nearest by density · nearest by moisture · also washed"* rather than losing
+two of the three. Discarding all but the first reason would throw away exactly
+the information that makes the panel worth reading.
+
+Display the **actual differences** for every entry.
+
+**The process questions are examples from the same family, not claims of
+physical closeness.** `SAME_BASE_PROCESS` does not assert that a washed coffee
+900 g/L away is comparable; it says *"here is another washed coffee at this
+line, and here is how far away it is."*
+
+Each entry can then say exactly why it is present: *"nearest by density"*,
+*"nearest by moisture"*, *"another wet-hulled coffee at this line"*. Every one
+is a claim the app can defend. "Closest coffee" is not.
+
+`SHORTLIST_PROCESS_LIMIT` is **UI display policy, not roasting science** — how
+many rows fit before the panel stops being readable. Set it to 3 and document
+it as such. It is not a statement that a fourth same-process coffee is
+incomparable.
+
+**The UI is called "Relevant coffees at this batch size"** — never "most
+similar", "closest match" or anything implying an established metric.
+
+Rules that survive from the previous draft:
+
+- **No hidden score.** Real quantities only — *"36 g/L denser, 0.2 pp drier,
+  also washed"*.
+- **No comparability cutoff.** A short list is a display limit, not a claim
+  that everything else is incomparable.
+- A distant coffee is still information if the reader can see it is distant.
+
+**If a single total ordering is ever wanted**, the exact deterministic rule must
+be written into this document first, with an argument for why it introduces no
+unsupported weighting. Until then, `rankNeighbours()` is not to be built.
+
+---
+
+## 3. The green-property first-roast rule (v1)
+
+A brand-new coffee does **not** get the STANDARD profile plan. The green
+information we hold picks both biases.
+
+> **Authored cold-start policy, not validated physics.** Every band edge below
+> is chosen. The v1 rules are deliberately conservative: only the two
+> measurements we actually trust drive a decision automatically.
+
+### v1 is deliberately narrow
+
+| Input | v1 role |
+|---|---|
+| **Density** | may influence **charge bias** |
+| **Moisture** | may influence **early-energy bias** |
+| Base process | **displayed as context. No automatic step in v1.** |
+| Processing traits | **displayed as context. No automatic step in v1.** |
+| Missing values | contribute nothing — never treated as mid-band |
+
+An earlier draft had process stepping charge down with the rationale *"a
+natural's sugars scorch easily"*. **That is removed.** It is plausible roasting
+folklore, it was stated as though it were an established machine rule, and
+nothing in this system has earned it. Naturals and honeys still surface, as a
+neutral context line the roaster may act on; they no longer move a number by
+themselves.
+
+The wording matters as much as the arithmetic. *"Natural — watch for
+scorching"* is the same unearned claim, merely demoted to advice — it still
+tells the roaster the app knows something it does not. The line reads
+**"Natural process — shown as context; no automatic adjustment in
+`generic-v1`."** It states what was recorded and what the app did with it, and
+stops there.
+
+If a process modifier is ever reinstated it must be labelled individually as an
+authored hypothesis, carry its own version, and be evaluable against outcomes.
+
+### The bands
+
+Cold-start policy. Placed near the middle of the common specialty range
+(roughly 650–900 g/L, 9–12.5%) and **explicitly replaceable from observed
+data** — they are the first thing real roasts should overturn.
+
+| Property | Low | Mid | High |
+|---|---|---|---|
+| Density | < 750 g/L | 750–820 g/L | > 820 g/L |
+| Moisture | < 10.0% | 10.0–11.0% | > 11.0% |
+
+**These are not scientifically established.** They are a starting partition
+chosen so the app can decide at all.
+
+### The table
+
+Both decisions start at `STANDARD`, take at most one step either way, and every
+row is displayed — **including rows contributing nothing**.
+
+**Charge bias:** density High `+1` · Low `−1` · Mid `0` · not recorded `0`
+**Early-energy bias:** moisture High `+1` · Low `−1` · Mid `0` · not recorded `0`
+
+Clamp to −1…+1 → `GENTLER` / `STANDARD` / `STRONGER`.
+
+Not a hidden score: the sum is a sum of displayed rows, each worth exactly one
+step or nothing, and the clamp is stated.
+
+### Storing enough to judge the rule later
+
+Every decision records the features used, the features present but ignored, the
+rows and their steps, and the version — so a future review can ask *"did the
+density rule actually predict good roasts?"* rather than guessing. See
+`machine-model.md` §6.
+
+---
+
+## 4. History correction — one vote per lot
+
+After the green-only choice, look at what worked on **this exact
+`MachineBatchProfile`**.
+
+### Only a physically selected lot may vote
+
+**Appearing on the shortlist and being allowed to change the plan are separate
+privileges.** `generic-v1` moves a decision on density and moisture alone (§3).
+A coffee that reached the shortlist only because a human typed the same process
+word has contributed no measurement, and letting it correct a
+density-and-moisture decision would smuggle in through the back door exactly
+the process rule §3 refused to admit through the front.
+
+> **For `generic-v1`, a lot is eligible to vote only if its shortlist reasons
+> include `NEAREST_DENSITY`, `NEAREST_MOISTURE`, or both.**
+
+`SAME_BASE_PROCESS` and `SHARED_PROCESSING_TRAITS` **never grant a vote in
+`generic-v1`.** They remain on the entry, displayed, alongside any physical
+reason it also has. A future heuristic family that genuinely reads process may
+declare a different eligibility set; the set belongs to the heuristic, which is
+why it is versioned.
+
+**A consequence worth stating plainly.** `NEAREST_DENSITY` selects exactly one
+coffee and `NEAREST_MOISTURE` selects exactly one. So **at most two lots are
+ever eligible**, and when one coffee wins both questions, only one is — in
+which case no automatic correction is possible at all, because the agreement
+rule below needs two. This makes automatic correction uncommon by construction.
+That is the intended trade: a correction that fires rarely and is always
+explainable in one sentence, rather than one that fires often on reasons nobody
+can defend.
+
+### One lot, one vote
+
+**Two roasts of one coffee are not two confirmations.** They are one coffee
+roasted twice, and counting them separately would let a single lot outvote the
+rule on its own. Deduplicate by `greenLotId` **before** counting; a lot winning
+both physical questions is still one vote.
+
+Select **one representative per eligible lot**:
+
+1. that lot's explicit **reference** roast, if it has one;
+2. otherwise its **single approved** roast, if there is exactly one;
+3. several approved and no reference → **ambiguous; that lot does not vote**;
+4. rejected and unjudged roasts never vote.
+
+A coffee selected by several shortlist questions still casts **one** vote.
+
+### What the vote actually reads
+
+> **A vote is that plan's stored `finalChargeBias` / `finalEarlyEnergyBias`.
+> Nothing else.**
+
+Both are recorded on the representative roast's `RoastPlanDecisionRecord`
+(`machine-model.md` §6). The vote is read straight out of that field.
+
+**A bias is never inferred backwards from a number.** Seeing `211 °C` and
+concluding *"that must have been `STANDARD`"* requires knowing which profile
+revision was in force, which sensor the target read, and that nobody had
+adjusted the value by hand — and it silently produces a confident answer when
+any of those is false. The plan recorded the decision at the time it was made.
+That record is the only source.
+
+**A roast whose plan has no stored bias cannot vote.** This is the honest
+outcome for roasts predating the decision record, for roasts imported without
+one, and for roasts whose plan was assembled by copying a reference rather than
+by running the rule. They still appear on the shortlist and still show what they
+did. They contribute no vote, and the panel says why.
+
+### The agreement rule
+
+> **Product policy, not statistical proof.** At least **two distinct
+> `greenLotId`s**, each **eligible** and **physically selected**, each with an
+> unambiguous representative carrying a **stored** bias, **unanimous**, and
+> differing from the green-rule choice. Then the app adopts it.
+
+Anything else leaves the green choice standing — one eligible lot only, any
+disagreement, an ambiguous lot, or a representative with no recorded bias.
+
+Charge and early energy are evaluated **independently**; history may correct one
+and leave the other.
+
+Candidates come from the §2.2 shortlist, filtered first to entries carrying a
+physical reason, then to reference/approved roasts, then reduced to one
+representative per lot.
+
+### What it looks like
+
+> **Starting charge: STANDARD · 211 °C**
+> Green-property rule suggested STRONGER.
+> Your two nearest 800 g lots by measurement both planned STANDARD — Colombia
+> El Paraiso (nearest by density, batch 08, reference) and Guatemala Huehue
+> (nearest by moisture, batch 04, approved).
+> Using STANDARD for this first roast.
+
+Mixed:
+
+> **Starting charge: STRONGER · 213 °C**
+> Green-property rule suggested STRONGER.
+> Your nearest lots by measurement disagree — Colombia El Paraiso planned
+> STANDARD, Kenya Kiambu AA planned STRONGER. No history correction applied.
+
+No correction ever applies without naming the lots and roasts that caused it,
+and **the reason each was allowed to vote.** "Two lots agreed" is not an
+explanation until the reader can see that both were nearest by a measured
+quantity.
+
+---
+
+## 4a. The order, end to end
+
+```
+Machine
+    ↓ MachineBatchProfile          machine + nominal batch size
+    ↓ green-property rule           chargeBias + earlyEnergyBias
+    ↓ same-profile history          one vote per lot, may correct either bias
+    ↓ cup-goal adjustment           later-roast intentions only
+    → profile resolves biases into executable controls
+```
+
+**Same-lot history outranks all of it.** Once this coffee has a usable roast on
+this profile, §2.1 applies: the reference wins, its executed sequence is copied,
+one accepted change applied. **The green rule is not re-run.**
+
+---
+
+## 4b. Worked examples A–D
+
+> Decision logic is real, computed from the §3 table. Lot values are
+> illustrative. M10 800 g profile, charge `GENTLER 209 / STANDARD 211 /
+> STRONGER 213` at `beadProbe`, all `STARTING_GUESS`.
+
+### A · Unknown dense, high-moisture coffee. No history
+
+**Green:** 845 g/L · 11.4% · `WASHED` · no traits recorded
+
+| | Row | Step |
+|---|---|---|
+| Charge | Dense at 845 g/L | **+1** |
+| Charge | Density recorded, process shown as context only | — |
+| Early energy | High moisture at 11.4% | **+1** |
+
+**Initial:** charge `STRONGER` · early energy `STRONGER`
+**Relevant lots at this profile:** none
+**History correction:** none available
+**Final:** charge `STRONGER` · early energy `STRONGER`
+
+> **Why this plan**
+> Kaleido M10 · 800 g profile · heuristic `generic-v1`
+> **Charge: STRONGER → 213 °C** (bead probe) — dense at 845 g/L
+> **Early energy: STRONGER** — high moisture at 11.4%
+> Washed · no processing traits recorded — shown as context, no automatic effect
+> Ignored by v1: none present
+> No relevant lots on this profile yet
+> Cup goal Omni: development 1:15–1:30, ΔBT +0 — shapes the later roast only
+> *First-roast rule v1 · starting guesses · not yet confirmed for this lot*
+
+### B · Same coffee, two distinct lots agree on a correction
+
+Same target as A: **845 g/L · 11.4% · `WASHED` · no traits recorded.**
+
+**Shortlist at this profile, one representative each:**
+
+| Lot | Green | Why on the shortlist | Representative | Bias on its plan | Vote |
+|---|---|---|---|---|---|
+| Colombia El Paraiso | 876 g/L · 10.2% | **nearest by density** (31 g/L denser) | batch 08 · **reference** | `STANDARD` | **counts** |
+| Guatemala Huehue | 806 g/L · 11.2% | **nearest by moisture** (0.2 pp drier) · also washed | batch 04 · approved (only one) | `STANDARD` | **counts** |
+| Kenya Kiambu AA | 700 g/L · 9.5% | another washed coffee at this profile | batch 10 · reference | `STANDARD` | **none** |
+| Ethiopia Guji Uraga | 812 g/L · 11.3% | shares no recorded trait; not nearest on either | — | — | not shortlisted |
+
+**Kenya is the point of this example.** It has a reference roast, it is
+unambiguous, and it agrees. It still casts no vote, because the only reason it
+is on the list is that a human typed *"Washed"* on both lots. That is not a
+measurement, and `generic-v1` does not move a decision on it. Note also that
+Guatemala now votes on *nearest by moisture*, a measured quantity — **not** on
+also being washed, which grants nothing.
+
+Two eligible lots, both physically selected, unanimous, differing from the
+rule → **adopt**.
+
+> **Charge: STANDARD → 211 °C**
+> Green-property rule suggested STRONGER — dense at 845 g/L.
+> Your two nearest 800 g lots by measurement both planned STANDARD: Colombia El
+> Paraiso (nearest by density, batch 08, reference) and Guatemala Huehue
+> (nearest by moisture, batch 04, approved).
+> Kenya Kiambu AA also planned STANDARD, but it is listed only as another washed
+> coffee — no measured basis, so no vote.
+> **Early energy: STRONGER** — unchanged. Colombia planned STANDARD and
+> Guatemala planned STRONGER; the two voters disagree, so nothing is corrected.
+
+**Charge and early energy were decided independently**, and here they came out
+differently: unanimous on one, split on the other. A single combined vote would
+have had to discard one of those two real results to produce one answer.
+
+Both charge votes were read from each plan's stored `finalChargeBias`. Neither
+was worked out from the 211 °C those roasts charged at.
+
+### C · Same coffee, relevant lots disagree
+
+| Lot | Why eligible | Representative | `finalChargeBias` on its plan |
+|---|---|---|---|
+| Colombia El Paraiso | nearest by density | batch 08 · reference | `STANDARD` |
+| Kenya Kiambu AA | nearest by moisture | batch 10 · reference | `STRONGER` |
+
+Two eligible lots, not unanimous → **no correction**.
+
+> **Charge: STRONGER → 213 °C**
+> Green-property rule suggested STRONGER — dense at 845 g/L.
+> Your nearest lots by measurement disagree — Colombia El Paraiso (nearest by
+> density) planned STANDARD, Kenya Kiambu AA (nearest by moisture) planned
+> STRONGER. No history correction applied.
+
+Both are shown. Two successful lots disagreeing is real information about an
+ambiguous coffee; any tie-break here would be invented.
+
+### D · Roast #2 of the same lot
+
+The Example A lot has now been roasted once on this profile, cupped well and
+marked `isReference`. The advisor's suggestion was accepted: *development +10 s*.
+
+**The green rule does not run.** Not the bands, not the vote — none of it.
+
+| | |
+|---|---|
+| Source | batch 21, this lot's reference at M10 · 800 g |
+| Plan | that roast's **executed** sequence — its plan plus deterministic corrections materialised by `stepId` |
+| Change | one accepted change: development +10 s |
+
+> **Why this plan**
+> Copied from batch 21 · your reference for this lot
+> Plus one accepted change: lengthen development by 10 s
+> Charge 213 °C — what batch 21 actually used
+> Its timing change at step `s9` *Approaching FC* is already folded in: the
+> heater step now sits at 8:00, not the 7:40 the old plan said
+> New plan starts with no corrections of its own
+
+### D2 · The same lot, before anything has been cupped
+
+Branch 4, and the common case for roast #2. Batch 21 has run, nothing is
+approved and nothing is a reference. The advisor proposed *charge 2 °C lower*
+and the roaster **accepted** it.
+
+> **Why this plan**
+> Copied from batch 21 · your last roast of this lot
+> Plus one accepted change: charge 2 °C lower → 211 °C
+> Not yet cupped — this is your accepted adjustment, not a proven roast
+> **The green rule did not run.** This lot has its own history.
+
+Had the roaster accepted nothing, this would be **branch 5**: batch 21 shown,
+no plan basis chosen, and two explicit buttons — *build on batch 21* or *start
+fresh from the 800 g profile*. The app would not quietly run `generic-v1` and
+present the result as though the lot were new.
+
+---
+
+## 5. Mechanism demonstration — on invented data
+
+> **This shows the matcher runs. It is not evidence about coffee.**
+> `src/test/seed.ts` is demo data ported from the design canvas. Every number
+> below is fiction, included only to show the shape of the output and to test
+> the matching logic against itself.
+
+All fourteen seeded roasts are 600 g green, so there is one line and five lots.
+
+| Lot | Density | Moisture | Free text | Base | `processingTraits[]` |
+|---|---|---|---|---|---|
+| Kenya Kiambu AA | 842 | 10.4 | Washed | `WASHED` | `[]` |
+| Colombia El Paraiso | 781 | 11.2 | Anaerobic | `UNKNOWN_OTHER` | `[{ ANAEROBIC }]` |
+| Ethiopia Guji Uraga | 724 | 10.9 | Natural | `NATURAL` | `[]` |
+| Guatemala Huehue | 806 | 10.6 | Washed | `WASHED` | `[]` |
+| Brazil Fazenda Rainha | 758 | 10.1 | Pulped natural | `HONEY_PULPED_NATURAL` | `[]` |
+
+All ten pairs, with the deleted tiers shown for the record:
+
+| Old tier | Pair | Δ density | Δ moisture | Same base |
+|---|---|---|---|---|
+| — | Kenya / Colombia | 61 | 0.8 | no |
+| — | Kenya / Ethiopia | 118 | 0.5 | no |
+| loose | Kenya / Guatemala | 36 | 0.2 | **yes** |
+| — | Kenya / Brazil | 84 | 0.3 | no |
+| — | Colombia / Ethiopia | 57 | 0.3 | no |
+| loose | Colombia / Guatemala | 25 | 0.6 | no |
+| loose | Colombia / Brazil | 23 | 1.1 | no |
+| — | Ethiopia / Guatemala | 82 | 0.3 | no |
+| loose | Ethiopia / Brazil | 34 | 0.8 | no |
+| loose | Guatemala / Brazil | 48 | 0.5 | no |
+
+**close = 0 · loose = 5 · no match = 5**
+
+Two findings about the mechanism, which is why the tiers were deleted:
+
+1. **The close tier never fires.** Even the only same-base pair — Kenya and
+   Guatemala, both washed, 0.2 pp apart — fails on density at 36 g/L. Five lots
+   across four base processes contain no close pair at all.
+2. **The loose tier makes process-blind matches.** Colombia (anaerobic,
+   unknown base) matched Guatemala (washed) and Brazil (pulped natural) on
+   density and moisture alone, because loose ignored process by construction.
+
+Under the shortlist, the same data behaves sensibly and says why. Planning a new
+washed coffee at 842 g/L, 10.4%:
+
+> **Relevant coffees at 600 g**
+> Kenya Kiambu AA — nearest by density (0 g/L) and by moisture (0.0 pp), also washed
+> Guatemala Huehue — another washed coffee at this line · 36 g/L lighter, 0.2 pp drier
+
+Kenya sits at exactly 842 g/L and 10.4%, so it wins `NEAREST_DENSITY` **and**
+`NEAREST_MOISTURE` and deduplicates to a single entry carrying both reasons.
+Guatemala arrives on `SAME_BASE_PROCESS` — *another washed coffee*, not a claim
+of physical closeness. `SHARED_PROCESSING_TRAITS` returns nothing: the target
+records no traits, and an empty list shares nothing with anything.
+
+Two entries, every reason defensible, no claim that either is "closest".
+
+**And only one of them could ever vote.** Kenya carries both physical reasons;
+Guatemala carries only `SAME_BASE_PROCESS`. One eligible lot is not two, so this
+panel can inform the roaster but can never correct the green rule (§4). The
+shortlist is doing its job — showing what exists — while the vote stays shut.
+
+Now the same panel for a target that does **not** collide — a new washed coffee
+at 800 g/L, 10.9%:
+
+> **Relevant coffees at 600 g**
+> Guatemala Huehue — nearest by density (6 g/L lighter), also washed
+> Ethiopia Guji Uraga — nearest by moisture (0.0 pp) · 76 g/L lighter, natural
+> Kenya Kiambu AA — another washed coffee at this line · 42 g/L denser, 0.5 pp drier
+
+Here the two nearest questions have **different winners**, which is exactly the
+information a single ordering would have destroyed by collapsing them into one
+sequence.
+
+---
+
+## 6. Why real-data validation still cannot be produced
+
+The request was: for two or three concrete lots, show the target's properties,
+the neighbours selected, **what those neighbours actually did** — charge,
+starting heat, dry-end time and temperature, first crack, corrections, cup
+result — and whether hindsight says an adjustment would have helped.
+
+Not runnable today, for two independent reasons.
+
+### 6.1 There is no real roast history in the repository
+
+`src/test/seed.ts` is invented. Running the exercise on it and presenting the
+result as guidance would repeat the exact failure this review has corrected
+twice. §4 is labelled a mechanism demonstration for that reason.
+
+### 6.2 Four of the requested columns have no field
+
+| Requested | Field | Status |
+|---|---|---|
+| Density | `GreenLot.densityGramsPerLitre` | Exists |
+| Moisture | `GreenLot.moisturePct` | Exists |
+| Base process / fermentation | derived from `process` | Derivable, §1 |
+| Arrival context | `GreenLot.arrivalDate` | Exists |
+| Charge temperature | `Roast.chargeTempC` | Exists |
+| Dry-end time | `Roast.dryEndSeconds` | Exists |
+| First crack time / temp | `Roast.firstCrackSeconds` / `TempC` | Exists |
+| Cup result, accepted / rejected | `Roast.cupping`, `cuppingVerdict` | Exists |
+| **Starting heat** | — | **No field** |
+| **Dry-end temperature** | — | **No field** |
+| **Corrections** | — | **No field** |
+| **Which batch line** | — | **No field.** `greenInGrams` is the scale reading |
+
+### 6.3 The build order this forces
+
+Those four are what plan Tasks 2, 6 and 7 add. The evidence needed to size any
+future similarity adjustment requires the measurement work to land first:
+
+```
+  Phase 0 + B   add the fields         ← plannedBatchSizeG, dryEndTempC, corrections
+       ↓
+  roast          accumulate history     ← months, not hours
+       ↓
+  this exercise  run it on real data
+       ↓
+  future         size an adjustment, if the evidence supports one
+```
+
+**The v1 heuristic's narrowness is what makes this survivable.** Density and
+moisture drive the two biases through cold-start bands that need no historical
+evidence to state — and the shortlist plus lot-voting correction needs only
+`machineBatchProfileId` and the bias each roast used, both of which the plan
+records from day one. Nothing here waits on the missing measurement columns;
+those gate the *review* of whether the bands were right, not the ability to
+decide.
+
+---
+
+## 7. Line seeding — settled by the evidence test
+
+The instruction was: privilege 600 g and 1000 g **only if** there is actual
+written evidence of heat/air/drum sequences genuinely used at those sizes.
+
+**There is none.** Checked across all TypeScript, markdown, GraphQL and HTML
+outside `node_modules`:
+
+- The only heat/air/drum sequence in the repository is the hardcoded `rows`
+  array in `src/features/roasts/lib/run-sheet.ts`.
+- It is mirrored from the design canvas, which states in its own footer:
+  *"Heat, air and drum are fixed for the M10."* — `docs/design/roast-log.dc.html`
+  lines **864** and **2006**, a static footer and a template string, both of
+  which render.
+- **No batch size is attached to it anywhere.** The design's position was that
+  one sequence covers the machine.
+- No roast record stores any control setting — there is no field.
+
+So there is no 600 g practice and no 1000 g practice to seed from. What exists
+is one generic sequence with no batch size, whose origin is a design mock.
+
+**Decision: seed all six lines with that generic sequence**, each independently
+editable, each labelled:
+
+> **Starting guess · never tested at this batch size**
+
+No line is privileged. **No line becomes a machine default by being seeded.**
+Each diverges from its own evidence as roasts accumulate.
+
+This resolves the earlier contradiction between "author six from real practice"
+and "don't manufacture differences you can't support" — on the roaster's own
+test. Real practice was the deciding criterion, and it is not written down
+anywhere.
+
+### A conflict this creates
+
+The design canvas asserts heat, air and drum are **fixed for the M10**. The
+six-line architecture holds the opposite: they vary by batch size, and a 600 g
+sequence is not evidence for the 700 g line. `SYSTEM.md` treats the design
+markup as authoritative, so that claim needs retiring in the same change —
+alongside the "heat tolerance" entry in `SYSTEM.md` §2.

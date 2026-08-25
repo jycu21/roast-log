@@ -1,0 +1,842 @@
+# Machines, batch profiles, and what may travel between them
+
+**Written:** 2026-08-24 · **Revised** the same day after machine verification
+**Governing principle:** **Coffee knowledge may be portable. Machine numbers are not.**
+
+Authoritative on machines, batch profiles, control channels, corrections and
+the portability boundary. `docs/first-roast-selection.md` owns the coffee
+heuristic; `docs/roasting-baseline.md` owns where every number came from.
+
+---
+
+## 0. What already exists — and one live bug
+
+**The Machine entity already exists.** It is called `Roaster`, it is
+first-class, `Roast.roaster` already links every roast to one, and the seed
+already carries three: a Kaleido M10, a Kaleido M2 sample roaster, and a
+**Probat P12 gas drum**. This refactor extends and renames it.
+
+### The bug
+
+**`observed-evidence.ts` does not know machines exist.** `EvidenceRoast` has no
+machine field; `db.ts:612` builds candidates from `greenInGrams` and `cupGoal`
+alone. So a **Probat P12 roast at 600 g pools with a Kaleido M10 roast at
+600 g** and their probe readings average together. Invisible only because the
+demo data never leaves the M10.
+
+### A vocabulary collision
+
+"Roaster" means two things here: the `Roaster` entity is the machine, while
+`observed-evidence.ts` says "the roaster" throughout meaning *the person*.
+Renaming the entity to `Machine` resolves an ambiguity that predates this work.
+
+---
+
+## 1. The Kaleido M10, as verified on the machine
+
+**These values are machine-observed and override any published source.**
+
+| Channel | Role | Unit | Increment | Min / Max |
+|---|---|---|---|---|
+| Heat | `ENERGY_INPUT` | percent | **5** | 0–100 |
+| Airflow | `AIRFLOW` | percent | **5** | 0–100 |
+| Drum | `AGITATION` | **RPM** | **10** | **not verified** |
+
+Two corrections to earlier revisions of this document:
+
+1. **Airflow increment is 5, not 10.** An earlier revision reported that seven
+   values in the authored sequence (15, 25, 45, 55, 65, 75, 95) were
+   unreachable. **That was wrong.** At a 5-step control every one is valid, and
+   **no airflow value is to be changed** to satisfy the mistaken assumption.
+2. **Drum is RPM, not percent.** The stored `80` is 80 RPM.
+
+**Drum min and max are not recorded here**, because they have not been
+verified. The unit and increment are known; the range is not. `min`/`max` stay
+null until measured — an invented range would be exactly the failure this
+project exists to prevent.
+
+Checked against the authored sequence: all heat values are multiples of 5, all
+airflow values are multiples of 5, drum is 80 throughout. **The existing
+sequence is fully reachable and needs no correction.**
+
+---
+
+## 2. The domain model
+
+### Machine
+
+```ts
+interface Machine {
+  id: MachineId;
+  name: string;                    // "Kaleido M10"
+  manufacturer: string;
+  model: string;
+  nominalCapacityMinG: number;
+  nominalCapacityMaxG: number;
+
+  heatingTraits: readonly MachineTrait[];
+  controlChannels: readonly MachineControlChannel[];
+  sensors: readonly MachineSensor[];
+
+  /**
+   * Which first-roast heuristic family this machine's profiles use by default.
+   * NULL = this machine generates no first-roast plans. It still logs roasts.
+   */
+  firstRoastHeuristicId: HeuristicId | null;
+
+  /** LEGACY. Display only — never matching, control logic or heuristic choice. */
+  legacyTypeText: string | null;
+  active: boolean;
+}
+```
+
+### Traits are open
+
+```ts
+interface MachineTrait {
+  type: MachineTraitType;   // ELECTRIC | GAS | RADIANT | INFRARED | CONVECTIVE
+                            // | HOT_AIR | FLUID_BED | DIRECT_FIRE | INDIRECT
+                            // | HYBRID | OTHER
+  label?: string;           // required when type is OTHER
+}
+```
+
+**`OTHER` + `label` is the escape hatch.** A heating architecture nobody has
+named yet is storable without touching the entity. Same rule as processing
+traits: unknown traits are stored, displayed, contribute nothing automatic, and
+never block roasting.
+
+### Control channels
+
+```ts
+interface MachineControlChannel {
+  id: string;               // stable key: "heater", "airflow", "drum"
+  role: ChannelRole;        // ENERGY_INPUT | AIRFLOW | AGITATION | OTHER
+  label: string;            // what the run sheet prints
+  unit: ChannelUnit;        // PERCENT | RPM | KPA | CELSIUS | OTHER
+  unitLabel?: string;
+  min: number | null;       // null = not verified
+  max: number | null;
+  increment: number;
+  ordinal: number;
+}
+```
+
+No `SECONDARY_ENERGY_INPUT` role: a machine with two elements gets **two
+channels with `role: ENERGY_INPUT`**, told apart by `id` and `ordinal`. A
+"secondary" role only defers the question to the third. `role` is a coarse hint
+for grouping and future analysis — **never a conversion between machines.**
+
+### Sensors
+
+A channel is something you set. A sensor is something you read, and a
+`ChargeTarget` is meaningless without knowing which one it read.
+
+```ts
+interface MachineSensor {
+  id: string;               // stable key: "beadProbe", "inletProbe"
+  label: string;            // what the run sheet prints: "Bead probe"
+  kind: SensorKind;
+  unit: ChannelUnit;        // CELSIUS for every probe we currently model
+  unitLabel?: string;
+}
+
+type SensorKind =
+  | "BEAN_TEMP" | "ENVIRONMENT_TEMP" | "INLET_TEMP" | "EXHAUST_TEMP"
+  | "DRUM_TEMP" | "AMBIENT_TEMP" | "OTHER";
+```
+
+`kind` says **what is being measured**, which is the part that makes two
+readings incomparable. `unit` says how it is expressed, and it is the weaker
+claim: bean temperature and inlet temperature are both °C and still are not the
+same quantity.
+
+**The M10 declares exactly one sensor:**
+
+```ts
+sensors: [
+  { id: "beadProbe", label: "Bead probe", kind: "BEAN_TEMP", unit: "CELSIUS" },
+]
+```
+
+One, not several, because one is what has been verified. The M10 shows other
+readings; nothing here records which probe produces them or what it is
+attached to, and a `MachineSensor` entry is a claim about the machine. The same
+rule that leaves drum min/max null (§1) leaves this list at length one.
+
+### Sensor validation
+
+Two rules, both enforced at machine-configuration time, not at plan time:
+
+1. **`ChargeTarget.sensorId` must name a sensor on that machine.** A profile
+   whose charge target reads `sensorId: "inletProbe"` on a machine declaring
+   only `beadProbe` is **invalid configuration and fails to load** — not a
+   warning, and not silently coerced to the first available sensor. A target
+   pointing at a probe the machine does not have is a number with no meaning,
+   and the failure mode of accepting it is that it looks exactly like a number
+   with a meaning.
+
+2. **`ChargeTarget.unit` must match `sensor.unit`.** A target in `CELSIUS`
+   against a sensor reporting `CELSIUS` passes; anything else is rejected
+   rather than converted. Unit conversion between a target and its own sensor
+   would mean one of the two was recorded wrongly, and quietly fixing that
+   destroys the evidence that it happened.
+
+Neither rule compares across machines, because neither needs to: a machine
+declares its sensors, and its own profiles must be consistent with them. **A
+different machine may name a completely different sensor** — Example E charges
+against `inletProbe` — and no rule anywhere relates the two.
+
+### MachineBatchProfile
+
+```ts
+interface MachineBatchProfile {
+  id: ProfileId;                  // THE numeric-evidence key
+  machineId: MachineId;
+  nominalBatchSizeG: number;
+  revision: number;               // bumped on every calibration write
+
+  charge: Record<BiasValue, Sourced<ChargeTarget>>;
+  baseSequence: Sourced<ControlSequence>;
+  /** A PATCH onto baseSequence, not an alternate sequence. STANDARD is empty. */
+  earlyEnergy: Record<BiasValue, Sourced<SequencePatch>>;
+
+  dryingSeconds: Sourced<Range>;
+  maillardSeconds: Sourced<Range>;
+  developmentSeconds: Sourced<Range>;
+  /** Base ΔBT that a cup goal's deltaBtOffsetC composes onto. */
+  deltaBtC: Sourced<Range>;
+
+  turningPointSeconds: Sourced<number>;
+  turningPointTempC: Sourced<number>;
+  dryEndTempC: Sourced<number>;
+  firstCrackTempC: Sourced<number>;
+
+  /**
+   * Overrides the machine's default. NULL means INHERIT — see §4 for the one
+   * limitation this creates and why it is not worth a three-state field yet.
+   */
+  firstRoastHeuristicId: HeuristicId | null;
+}
+```
+
+### ChargeTarget — a number with a measurement meaning
+
+```ts
+interface ChargeTarget {
+  sensorId: string;         // which of the machine's sensors this reads
+  value: number;
+  unit: ChannelUnit;
+}
+```
+
+A bare `211` loses what it means. **213 °C on an M10 bead probe is not 213 °C
+on another machine's inlet probe**, and storing both as plain numbers invites
+exactly the comparison this document forbids. Tying the target to a sensor
+makes the incomparability explicit in the type.
+
+### ControlSequence — replaces `{ heat, air, drum }`
+
+```ts
+interface ControlStep {
+  /** Stable across edits. Corrections reference THIS, never the display text. */
+  stepId: string;
+  stage: string;
+  atSeconds: number | null;
+  setpoints: readonly ControlSetpoint[];
+}
+
+interface ControlSetpoint {
+  channelId: string;
+  value: number | null;
+}
+```
+
+**This is the change that de-M10s the model.** `heat`, `air` and `drum` stop
+being domain fields and become three of the M10's configured channels.
+
+### Corrections — machine-generic
+
+```ts
+type RoastCorrection =
+  | { kind: "STEP_TIMING_CHANGE";      stepId: string; deltaSeconds: number }
+  | { kind: "CHANNEL_SETPOINT_CHANGE"; stepId: string; channelId: string; actualValue: number }
+  | { kind: "DROP_TIMING_CHANGE";      deltaSeconds: number }
+  | { kind: "OTHER";                   stepId?: string; note: string };
+```
+
+`RAISE_HEAT`, `HOLD_AIR` and `CHANGED_DRUM` are gone — they hard-coded three
+channels. `CHANNEL_SETPOINT_CHANGE` expresses any change to any channel on any
+machine, including a machine with two energy inputs or none.
+
+**Corrections address a `stepId`, never a stage string.** Renaming a stage must
+not silently re-target a historical correction.
+
+**`OTHER` is never materialised automatically.** It surfaces for confirmation.
+
+### GreenCoffeeFeatures
+
+```ts
+interface GreenCoffeeFeatures {
+  densityGramsPerLitre: number | null;
+  moisturePct: number | null;
+  baseProcess: BaseProcessValue;
+  processingTraits: readonly ProcessingTrait[];
+  extra: readonly GreenFeature[];        // escape hatch for future measurements
+}
+
+interface ProcessingTrait {
+  type: ProcessingTraitType;   // ANAEROBIC | CARBONIC_MACERATION | EXTENDED_FERMENTATION
+                               // | YEAST_INOCULATED | THERMAL_SHOCK | CO_FERMENTED
+                               // | DECAF | OTHER
+  label?: string;              // required when OTHER
+}
+```
+
+`GreenLot.originalProcessText` is kept verbatim, always.
+
+**`extra` is a bootstrap, not a permanent home.** A feature may live there while
+it is merely recorded. **The moment a heuristic reads it, it earns a typed,
+validated field** — a decision must never depend on an arbitrary string key
+whose spelling nothing enforces.
+
+### `resolvePlan()` — one sequence, one order, no alternatives
+
+Everything above produces two biases and a cup goal. This turns them into one
+immutable executable plan. **There is exactly one interpretation of each step
+below.** Where two were previously possible, one is chosen here and the other
+is closed.
+
+#### Early energy is a patch, not an alternate sequence
+
+```ts
+interface SequencePatch {
+  setpointOverrides: readonly { stepId: string; channelId: string; value: number }[];
+  timingOverrides:   readonly { stepId: string; atSeconds: number }[];
+}
+```
+
+`earlyEnergy.STANDARD` is `{ setpointOverrides: [], timingOverrides: [] }` — an
+empty patch, and a valid one. `STRONGER` and `GENTLER` change the few early
+steps that differ.
+
+**Three complete sequences was the alternative, and it is rejected.** The three
+would be identical from the Maillard phase onward, so every later edit would
+have to be made three times, and the first time someone made it twice the
+profile would encode a difference between biases that nobody intended and
+nobody could see. A patch cannot drift from its base, because it *is* the
+difference.
+
+The cost is real and worth naming: a patch cannot be read on its own — you
+resolve it to know what it does. That is a worse debugging experience and a
+better correctness guarantee, and correctness wins here.
+
+**A patch may only reference steps that exist.** An override naming a `stepId`
+absent from `baseSequence` fails resolution loudly. It may not add or remove
+steps: a bias changes how the machine is driven through the roast, not what the
+steps of the roast are. A bias needing its own step is a different base
+sequence, and therefore a different profile.
+
+#### The order, and what each stage may touch
+
+```
+1. base            sequence  = profile.baseSequence
+2. early energy    sequence  = applyPatch(sequence, profile.earlyEnergy[finalEarlyEnergyBias])
+3. cup goal        targets   = applyGoalOffsets(profile, cupGoal)        ← TARGETS ONLY
+4. charge          charge    = profile.charge[finalChargeBias]
+5. validate        every setpoint reachable; every stepId real; sensor exists
+6. snapshot        freeze all of the above onto the plan
+```
+
+Each stage may touch exactly what its row says and nothing else. Steps 1–2
+produce the sequence; step 3 does not touch it; step 4 does not touch it.
+
+#### Step 3 changes targets, never the sequence
+
+**Stated explicitly, because the previous wording allowed the wrong reading.**
+A cup goal's Maillard, development and ΔBT offsets **do not move any
+`ControlStep.atSeconds`.** They compose onto the profile's phase expectations
+to produce the windows the run sheet judges the roast against:
+
+```ts
+resolvedTargets = {
+  dryingSeconds:      profile.dryingSeconds,                              // unchanged by goal
+  maillardSeconds:    offset(profile.maillardSeconds,    goal.maillardOffsetSeconds),
+  developmentSeconds: offset(profile.developmentSeconds, goal.developmentOffsetSeconds),
+  deltaBtC:           offset(profile.deltaBtC,           goal.deltaBtOffsetC),
+}
+```
+
+So a cup goal changes **what the roaster is aiming at**, not **what the machine
+is set to**. That is the honest model of what a cup goal is: development time is
+an outcome the roaster steers toward by watching the roast, not a control
+setpoint that can be dialled in at 0:00. Pretending the goal edited a control
+step would fabricate a causal link the machine does not have — the app cannot
+make development last 1:30 by writing 1:30 into a sequence.
+
+Drying is deliberately excluded: it is where the profile's own energy delivery
+dominates, and no cup goal currently claims to move it.
+
+#### Step 5 — validation is a hard failure
+
+For every setpoint in the resolved sequence:
+
+| Check | Rule |
+|---|---|
+| Channel exists | `channelId` names a channel on **this** machine |
+| Within range | `min <= value <= max`, each bound skipped when null |
+| On the grid | reachable at the channel's `increment` |
+| Step exists | every patch and correction `stepId` is in the sequence |
+| Sensor | `charge.sensorId` exists on the machine, units match (§2) |
+
+```ts
+const isReachable = (channel, value) => {
+  const base = channel.min ?? 0;
+  const steps = (value - base) / channel.increment;
+  return Math.abs(steps - Math.round(steps)) < 1e-9;
+};
+```
+
+The epsilon is not decoration. Example E's gas channel steps by `0.1 kPa`, and
+`(3.2 - 0) / 0.1` is `31.999999999999996` in IEEE 754 — an exact-equality test
+would reject a setting the machine can actually produce.
+
+**An unreachable value fails the resolution.** The plan is not saved, not
+rounded to the nearest reachable value, and not saved-with-a-warning. Rounding
+silently would mean the plan says one thing and the machine does another, and
+every downstream comparison would then be against a number nobody ran.
+
+#### Step 6 — the snapshot is the plan
+
+```ts
+interface ResolvedPlan {
+  resolvedSequence: ControlSequence;   // after the patch
+  resolvedCharge: ChargeTarget;
+  resolvedTargets: PhaseTargets;       // after the goal offsets
+  machineSnapshot: MachineSnapshot;    // channels and sensors as they were
+  profileRevision: number;
+}
+```
+
+Stored by value on the plan (§6). Editing the profile afterwards, or calibrating
+one of its fields, **changes nothing about a plan already made**. The plan is a
+record of a decision, not a query that re-runs.
+
+---
+
+## 3. The evidence boundary
+
+```
+1. SAME LOT + same MachineBatchProfile.id          strongest
+2. OTHER LOTS + same MachineBatchProfile.id        local empirical evidence
+3. GENERIC GREEN-COFFEE HEURISTIC                  portable starting knowledge
+4. DIFFERENT machine, or different profile         NO numeric transfer
+```
+
+**`MachineBatchProfile.id` is the key.** Not batch size, not machine plus size
+inferred at read time. **Profile identity is never re-derived from
+`greenInGrams`** — the plan records `machineBatchProfileId` at planning time and
+that is the only thing matching consults.
+
+Never pooled across profiles: charge targets, any channel setpoint, phase
+times, turning point, dry-end and first-crack readings, ΔBT, weight loss.
+
+### Roasts with no machine
+
+`Roast.roaster` is nullable. Such a roast:
+
+- **remains visible** in the roast log,
+- **may appear** as same-lot historical context,
+- **is excluded from every machine/profile numeric pool**,
+- is labelled **"machine not recorded — excluded from machine evidence"** rather
+  than dropped silently.
+
+### Roasts with no batch profile
+
+Every **new** plan persists `machineBatchProfileId`. Every **existing** roast
+predates the field, and there is exactly one honest thing to do with most of
+them.
+
+| Case | Action |
+|---|---|
+| A trustworthy explicit record of the planned machine *and* batch size exists | Migrate deliberately to that profile |
+| Anything less | `machineBatchProfileId = null` |
+
+`null` is not a broken row. Such a roast:
+
+- **remains visible** in the log, with everything it recorded;
+- **may appear** as same-lot narrative history — *"you roasted this lot in
+  March"* — because that is a true statement needing no profile;
+- **is excluded from every profile numeric pool** — charge, setpoints, phase
+  times, probe readings, ΔBT, weight loss;
+- **casts no history vote**, having no stored bias either
+  (`first-roast-selection.md` §4);
+- **may be assigned a profile by hand later**, when a human knows what it was.
+
+> **`greenInGrams` is a scale reading, and it is never the profile.**
+
+A roast recording `598 g` **must not** map to the 600 g profile. It is what the
+scale said after the roaster stopped pouring, and 598 could have been a 600 g
+plan slightly under, a deliberate 595 g test, or a 1000 g profile abandoned
+early. The profile is what the roaster *intended*, the scale is what *happened*,
+and no arithmetic recovers the first from the second. Inferring it would fill
+the evidence pools with confident guesses, which is worse than leaving them
+empty — an empty pool says "no evidence" and a guessed one says "evidence".
+
+**Seed and fixture data may declare its profile explicitly**, because that is a
+fixture stating its own intent, not the app inferring one. What is forbidden is
+deriving profile identity from a recorded weight at runtime.
+
+### What may travel
+
+Abstract decisions. A future analysis might ask whether dense, high-moisture
+coffees benefit from `STRONGER` early energy across machine types. That is a
+hypothesis about a **decision**, and the model supports asking it because plans
+store biases, machine and outcome together. It is **not** permission to share
+the setpoints underneath.
+
+---
+
+## 4. Heuristics are selectable, not universal
+
+**Green features may be portable. That does not make one bias rule valid on
+every roasting technology.**
+
+`Machine.firstRoastHeuristicId`, optionally overridden per profile, names the
+family. The M10 uses `generic-v1`. A future fluid-bed machine **may** reuse
+`generic-v1`, or point at something else. Either way **no numeric setting
+transfers in either direction** — that is governed by §3 and is independent of
+which heuristic ran.
+
+No second family is built now. The domain only has to allow one.
+
+### A machine need not support first-roast planning at all
+
+**Existing as a `Machine` is not a claim that the app can plan on it.** Those
+are separate facts, and conflating them is how the M2 sample roaster would end
+up receiving M10 reasoning under a different name.
+
+```ts
+const effectiveHeuristicId = (machine, profile) =>
+  profile.firstRoastHeuristicId ?? machine.firstRoastHeuristicId;   // may be null
+
+const canGenerateFirstRoastPlan = (machine, profile) =>
+  profile != null && effectiveHeuristicId(machine, profile) != null;
+```
+
+**Availability is derived from a configured profile plus a selected heuristic**
+— never from the existence of a `Machine` row. Both halves are required, and
+each fails for its own honest reason:
+
+| State | Result |
+|---|---|
+| Profile exists, heuristic selected | Plans generated |
+| Profile exists, no heuristic anywhere | *"No first-roast rule is configured for this machine."* |
+| Heuristic selected, no profile for this batch size | *"No profile configured at this batch size."* |
+| Neither | Roasts log normally; nothing is generated |
+
+The seeded fleet, stated exactly:
+
+| Machine | Profiles | Heuristic | Auto-planning |
+|---|---|---|---|
+| Kaleido M10 | six authored | `generic-v1` | **yes** |
+| Kaleido M2 | none authored | `null` | no |
+| Probat P12 | none authored | `null` | no |
+
+The M2 and the P12 get `null` **because nobody has authored a profile or chosen
+a rule for them** — not because of anything about sample roasters or gas drums.
+The moment someone authors a profile and deliberately selects a heuristic, they
+plan. Until then the app declines to guess, which is the whole point: an M2 with
+`generic-v1` silently inherited would resolve its biases against numbers nobody
+has ever measured on an M2.
+
+**A roast still logs on all three today.** Machines that cannot plan are not
+second-class; they are machines the app has not been taught yet.
+
+**One limitation, stated rather than hidden.** `profile.firstRoastHeuristicId`
+uses `null` to mean *inherit from the machine*, so a single profile **cannot**
+opt out while its machine opts in. No such case exists, and inventing a
+three-state field to express one would cost more than it buys. If one ever
+arises, that is the change to make — deliberately, not by discovering it works
+by accident.
+
+---
+
+## 5. Calibration is a protected promotion
+
+**A client may not write `source: MACHINE_DEFAULT`.** "Machine default" is a
+claim about the machine, and a generic profile update must not be able to
+assert it.
+
+```ts
+approveCalibration({
+  profileId, revision,        // optimistic: rejects if the profile moved
+  field,                      // exactly one
+  proposedValue,
+  evidenceReviewed,           // measurement, n, distinct lots, the values seen
+  approvedByUserAt,
+})
+```
+
+Only this action may set `MACHINE_DEFAULT`, and it bumps `revision`.
+
+**The 6-roast / 2-lot threshold only exposes the review.** It writes nothing,
+ever. Crossing it makes a button appear.
+
+Ordinary edits still work and are labelled `ADJUSTED` — a hand-typed value is
+an adjustment, not a machine default.
+
+---
+
+## 6. Versioning — what a saved plan retains
+
+```ts
+interface RoastPlanDecisionRecord {
+  heuristicId: HeuristicId;
+  heuristicVersion: string;
+
+  featuresUsed: GreenCoffeeFeatures;
+  featuresIgnored: readonly string[];      // present, not understood by this version
+
+  initialChargeBias: BiasValue;
+  initialEarlyEnergyBias: BiasValue;
+  reasons: readonly DecisionRow[];         // every row, zero-contribution included
+
+  historyVotes: readonly LotVote[];        // one per contributing lot, with the roast cited
+  historyCorrection: HistoryCorrection | null;
+
+  finalChargeBias: BiasValue;
+  finalEarlyEnergyBias: BiasValue;
+
+  machineBatchProfileId: ProfileId;
+  profileRevision: number;
+  machineSnapshot: MachineSnapshot;        // channels and sensors as they were
+  nominalBatchSizeG: number;
+
+  resolvedSequence: ControlSequence;       // after the early-energy patch
+  resolvedCharge: ChargeTarget;
+  resolvedTargets: PhaseTargets;           // after the cup-goal offsets
+  cupGoal: CupGoalValue;
+  eligibleReasons: readonly ShortlistReason[];   // which questions could vote
+}
+```
+
+A later profile edit or heuristic change **never alters an old plan**. The
+record is what happened, not a function to re-run.
+
+---
+
+## 7. Renames and replacements
+
+| Today / previously planned | Becomes |
+|---|---|
+| `Roaster` | `Machine` — extended, not new |
+| `Roaster.type` free text | `Machine.heatingTraits[]`; string kept as `legacyTypeText`, display only |
+| `BatchLine` | `MachineBatchProfile` |
+| `BATCH_LINE_SIZES` global | `Machine`'s configured profiles |
+| `SEEDED_LINES` | `authoredStartingProfiles(machine)` |
+| `HEAT_INCREMENT` / `AIR_INCREMENT` / `DRUM_INCREMENT` | `channel.increment` |
+| `isReachable(control, value)` | `isReachable(channel, value)` |
+| `ControlStep { heat, air, drum }` | `ControlStep { stepId, stage, atSeconds, setpoints[] }` |
+| `RAISE_HEAT` / `HOLD_AIR` / `CHANGED_DRUM` | `CHANNEL_SETPOINT_CHANGE { stepId, channelId, actualValue }` |
+| `plannedBatchSizeG` as evidence key | `machineBatchProfileId` |
+| `charge: Sourced<number>` | `charge: Sourced<ChargeTarget>` |
+| `fermentation: FermentationValue` | `processingTraits: ProcessingTrait[]` |
+| `FermentationValue.UNSPECIFIED` | deleted — `processingTraits: []` is "nothing stated" |
+| `SAME_FERMENTATION` shortlist question | `SHARED_PROCESSING_TRAITS` |
+| `earlyHeatBias` | `earlyEnergyBias` |
+| `earlyEnergy: Record<Bias, Sourced<ControlSequence>>` | `Record<Bias, Sourced<SequencePatch>>` — a patch onto `baseSequence` |
+| `Machine.firstRoastHeuristicId: HeuristicId` | `HeuristicId \| null` — null means this machine generates no plans |
+| `MachineSensor` referenced but undefined | defined in §2, with `kind`, `unit` and two validation rules |
+| `GreenLot.heatTolerance` + `toleranceConfidence` | deleted — replaced by the two biases |
+
+**Unchanged:** `Sourced<T>` and the six labels, same-lot controlled iteration,
+reference copying with materialised corrections, shortlist-not-score, `null` vs
+`[]` for corrections.
+
+---
+
+## 8. Worked examples E–I
+
+Examples A–D (the M10 decision path) are in `first-roast-selection.md` §4b.
+
+### E · A second machine reusing `generic-v1`
+
+```ts
+{
+  name: "Hypothetical 5 kg gas drum",
+  nominalCapacityMinG: 2000, nominalCapacityMaxG: 5000,
+  heatingTraits: [{ type: "GAS" }, { type: "DIRECT_FIRE" }],
+  firstRoastHeuristicId: "generic-v1",          // opts in
+  controlChannels: [
+    { id: "gas",     role: "ENERGY_INPUT", label: "Gas",     unit: "KPA",     min: 0, max: 5, increment: 0.1, ordinal: 1 },
+    { id: "exhaust", role: "AIRFLOW",      label: "Exhaust", unit: "PERCENT", min: 0, max: 100, increment: 25, ordinal: 2 },
+    { id: "drum",    role: "AGITATION",    label: "Drum",    unit: "RPM",     min: null, max: null, increment: 1, ordinal: 3 },
+  ],
+  sensors: [
+    { id: "inletProbe", label: "Inlet probe", kind: "INLET_TEMP", unit: "CELSIUS" },
+  ],
+}
+```
+
+**This machine has no bead probe**, and nothing in the system needs it to. Its
+profiles charge against `inletProbe`; the M10's charge against `beadProbe`; a
+profile on this machine naming `beadProbe` fails configuration validation (§2)
+rather than reading a probe that is not there.
+
+Same coffee as Example A → **same abstract decision**: charge `STRONGER`, early
+energy `STRONGER`.
+
+> Machine: Hypothetical 5 kg gas drum · 5000 g profile · heuristic `generic-v1`
+> **Final: charge STRONGER · early energy STRONGER**
+> Charge → **198 °C at `inletProbe`** *(authored starting guess for this machine)*
+> Early energy → gas **3.2 kPa**, exhaust **25**, drum **52 RPM** *(authored)*
+
+**The decision transferred; not one number did.** 213 °C and 198 °C have no
+arithmetic relationship, and they are not even the same measurement — one is a
+bead probe, the other an inlet probe, which `ChargeTarget.sensorId` records.
+
+### F · A machine choosing a different heuristic family
+
+```ts
+{
+  name: "Hypothetical fluid-bed",
+  heatingTraits: [{ type: "FLUID_BED" }, { type: "HOT_AIR" }],
+  firstRoastHeuristicId: "fluid-bed-v1",        // opts OUT of generic-v1
+}
+```
+
+> Machine: Hypothetical fluid-bed · 250 g profile · heuristic `fluid-bed-v1`
+> This machine does not use the generic density/moisture bias rule. Its own
+> family decides, and its plan records `heuristicId: "fluid-bed-v1"`.
+
+**What E and F together prove:** reusing the generic heuristic is a machine's
+*choice*, not an assumption baked into the system — and the numeric boundary
+holds identically either way.
+
+`fluid-bed-v1` is not built. The point is that the domain has somewhere correct
+to put it.
+
+**And a third option, which the seeded M2 and P12 take:**
+
+```ts
+{ name: "Kaleido M2 sample roaster", firstRoastHeuristicId: null }
+```
+
+> Machine: Kaleido M2 · no batch profile configured
+> This machine has no first-roast rule configured. Roasts log normally; the app
+> generates no plan for it.
+
+E opts in, F opts into something else, and this opts out entirely. **All three
+are configuration**, and none of them is a special case in the planning code —
+`canGenerateFirstRoastPlan` (§4) is the single question asked.
+
+### G · A machine with no drum channel
+
+```ts
+controlChannels: [
+  { id: "element", role: "ENERGY_INPUT", label: "Element", unit: "PERCENT", min: 0, max: 100, increment: 1, ordinal: 1 },
+  { id: "blower",  role: "AIRFLOW",      label: "Air",     unit: "PERCENT", min: 0, max: 100, increment: 1, ordinal: 2 },
+]
+```
+
+```ts
+{ stepId: "s1", stage: "Charge", atSeconds: 0, setpoints: [
+    { channelId: "element", value: 70 },
+    { channelId: "blower",  value: 85 },
+] }
+```
+
+**No drum field is missing, because there is no drum field.** The run sheet
+renders two columns; nothing in the plan, corrections or evidence code asks
+about agitation.
+
+The old `ControlStep { heat, air, drum }` would have forced a null drum onto
+every row of every fluid-bed roast — a value reading *"not recorded"* when the
+truth is *"does not exist"*. The same distinction we protected with `null` vs
+`[]` for corrections.
+
+### H · A machine with two energy inputs
+
+```ts
+controlChannels: [
+  { id: "radiant",    role: "ENERGY_INPUT", label: "Radiant",    unit: "PERCENT", min: 0, max: 100, increment: 10, ordinal: 1 },
+  { id: "convective", role: "ENERGY_INPUT", label: "Convective", unit: "PERCENT", min: 0, max: 100, increment: 10, ordinal: 2 },
+  { id: "airflow",    role: "AIRFLOW",      label: "Air",        unit: "PERCENT", min: 0, max: 100, increment: 5,  ordinal: 3 },
+]
+```
+
+A correction names its channel, needing no new schema:
+
+```ts
+{ kind: "CHANNEL_SETPOINT_CHANGE", stepId: "s9", channelId: "convective", actualValue: 90 }
+```
+
+**No new fields, and no "primary element" concept.** A third element would need
+no change either.
+
+### I · An unknown future process
+
+Input: **`"72 h xyz-pressure enzymatic fermentation"`**
+
+```ts
+{
+  originalProcessText: "72 h xyz-pressure enzymatic fermentation",
+  baseProcess: "UNKNOWN_OTHER",
+  processingTraits: [
+    { type: "EXTENDED_FERMENTATION", label: "72 h" },
+    { type: "OTHER", label: "xyz-pressure enzymatic fermentation" },
+  ],
+}
+```
+
+The lot saves and roasts with **no schema change**, and the unknown trait
+contributes nothing:
+
+> `0` xyz-pressure enzymatic fermentation — no rule yet
+
+**Unknown does not mean irrelevant.** It means no rule has been earned. If such
+coffees later cluster on an outcome, a rule can be added deliberately and the
+heuristic version incremented — and every earlier plan still explains itself,
+because it recorded that its version ignored the trait.
+
+---
+
+## 9. Acceptance criteria
+
+| # | Criterion | Met by |
+|---|---|---|
+| 1 | M10 representable, six profiles | §1, §2; sizes unchanged |
+| 2 | Heat/air/drum are M10 channels | `ControlSetpoint.channelId` |
+| 3 | Zero, one or several energy channels | Examples G, H |
+| 4 | Profiles scoped to a machine | `MachineBatchProfile.machineId` |
+| 5 | No numeric transfer between machines | §3; fixes the §0 bug |
+| 6 | No numeric transfer between profiles | §3 — `MachineBatchProfile.id` |
+| 7 | Decisions resolved differently per machine | Examples A vs E |
+| 8 | New processes without schema change | Example I |
+| 9 | Unknown traits cause no adjustment | Example I |
+| 10 | Heuristic versioned | §6 |
+| 11 | Plans retain inputs, decisions, machine config | §6 |
+| 12 | Same-lot reference iteration strongest | §3 level 1 |
+| 13 | New coffee gets a real recommendation | `first-roast-selection.md` §4b |
+| 14 | New machine usable before history | Example E — authored profiles |
+| 15 | No rule depends on `"Kaleido M10"` | Config and M10 UI only |
+| 16 | A charge target names a sensor that exists, in matching units | §2 sensor validation |
+| 17 | Only one resolution order, with early energy as a patch | §2 `resolvePlan()` |
+| 18 | Cup goals move targets, never control steps | §2 `resolvePlan()` step 3 |
+| 19 | A machine may log roasts without generating plans | §4; M2 and P12 |
+| 20 | Profile identity is never inferred from `greenInGrams` | §3; legacy migration |
+
+---
+
+## 10. Scope guard
+
+**A domain-model refactor, not a platform build.** The first shipping machine is
+the Kaleido M10 with six profiles, and the UI stays M10-optimised — it may say
+*"800 g line"* while the domain means the M10's 800 g `MachineBatchProfile`.
+
+Generic **now**: domain model, persistence, evidence boundaries, control
+representation, corrections, heuristic output, process representation.
+
+**Not** now: machine editors, channel configuration UI, screens for hypothetical
+machines. Machines E–H exist to prove the model holds. They are not features.
