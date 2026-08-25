@@ -499,6 +499,12 @@ explicit information contributes.
 neither**, depending entirely on its own measurements. The four outcomes are
 all ordinary.
 
+**Each vote records the axis eligibility that allowed it**, not just the
+shortlist reasons — because the question that put a lot on the screen need not
+be the one that let it vote (Example B2). `machine-model.md` §6 `LotVote`
+carries the measurement, both values, the shared band and the heuristic version
+that judged them, so the record still reads correctly after the bands move.
+
 > **This is `generic-v1` product policy, not scientific proof.** The band edges
 > are authored (§3) and so is the decision to reuse them as the relevance
 > boundary. A future heuristic version may replace both from accumulated roast

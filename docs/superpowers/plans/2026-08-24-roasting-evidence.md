@@ -580,21 +580,48 @@ describe("machine batch profiles", () => {
   });
 
   it("seeds every profile identically — no invented batch-specific detail", () => {
-    const seqs = authoredStartingProfiles(M10_CONFIG).map((p) => p.baseSequence.value);
+    const seqs = authoredStartingProfiles(M10_CONFIG).map((p) => p.baseSequence);
     for (const seq of seqs) expect(seq).toEqual(seqs[0]);
   });
 
-  it("marks every VALUE a starting guess, field by field", () => {
+  it("gives each profile its OWN sequence objects, not a shared one", () => {
+    // Identical values are expected. Shared ownership is not: calibrating the
+    // 500 g profile must not silently move 1000 g.
+    const [a, b] = [profileAt(500), profileAt(1000)];
+    expect(a.baseSequence).not.toBe(b.baseSequence);
+    expect(a.baseSequence[0]).not.toBe(b.baseSequence[0]);
+    expect(a.baseSequence[0]!.setpoints[0]).not.toBe(b.baseSequence[0]!.setpoints[0]);
+  });
+
+  it("marks every VALUE a starting guess, down to each setpoint", () => {
     const p = profileAt(800);
     expect(p.charge.STANDARD.source).toBe("STARTING_GUESS");
     expect(p.dryEndTempC.source).toBe("STARTING_GUESS");
-    expect(p.baseSequence.source).toBe("STARTING_GUESS");
+    for (const step of p.baseSequence) {
+      expect(step.atSeconds.source).toBe("STARTING_GUESS");
+      for (const sp of step.setpoints) expect(sp.value.source).toBe("STARTING_GUESS");
+    }
   });
 
   it("lets one field be calibrated while its neighbours stay guesses", () => {
     const p = { ...profileAt(800), dryEndTempC: sourced(168, "MACHINE_DEFAULT") };
     expect(p.dryEndTempC.source).toBe("MACHINE_DEFAULT");
     expect(p.charge.STANDARD.source).toBe("STARTING_GUESS");
+  });
+
+  it("lets ONE SETPOINT be calibrated without relabelling the sequence", () => {
+    // Six roasts supporting "heat 75 at s5" say nothing about "air 35 at s2".
+    const p = calibrateSetpoint(profileAt(800), "s5", "heater", 75, "MACHINE_DEFAULT");
+    expect(setpointOf(p, "s5", "heater")).toEqual({ value: 75, source: "MACHINE_DEFAULT" });
+    expect(setpointOf(p, "s2", "airflow").source).toBe("STARTING_GUESS");
+    expect(setpointOf(p, "s5", "airflow").source).toBe("STARTING_GUESS");
+    expect(stepOf(p, "s5").atSeconds.source).toBe("STARTING_GUESS");
+  });
+
+  it("does not let a hand edit of one value claim the others were adjusted", () => {
+    const p = adjustSetpoint(profileAt(800), "s5", "heater", 75);
+    expect(setpointOf(p, "s5", "heater").source).toBe("ADJUSTED");
+    expect(setpointOf(p, "s2", "heater").source).toBe("STARTING_GUESS");
   });
 
   it("ties a charge target to the sensor that measures it", () => {
@@ -604,9 +631,9 @@ describe("machine batch profiles", () => {
 
   it("holds only settings this machine can accept", () => {
     for (const p of authoredStartingProfiles(M10_CONFIG))
-      for (const step of p.baseSequence.value ?? [])
+      for (const step of p.baseSequence)
         for (const sp of step.setpoints)
-          expect(isReachable(channel(M10_CONFIG, sp.channelId), sp.value)).toBe(true);
+          expect(isReachable(channel(M10_CONFIG, sp.channelId), sp.value.value)).toBe(true);
   });
 
   it("carries a base delta BT for cup-goal offsets to compose onto", () => {
@@ -615,16 +642,17 @@ describe("machine batch profiles", () => {
 
   it("holds early energy as a patch, with STANDARD empty", () => {
     const p = profileAt(800);
-    expect(p.earlyEnergy.STANDARD.value).toEqual({ setpointOverrides: [], timingOverrides: [] });
-    expect(p.earlyEnergy.GENTLER.value.setpointOverrides.length).toBeGreaterThan(0);
+    expect(p.earlyEnergy.STANDARD).toEqual({ setpointOverrides: [], timingOverrides: [] });
+    expect(p.earlyEnergy.GENTLER.setpointOverrides.length).toBeGreaterThan(0);
+    expect(p.earlyEnergy.GENTLER.setpointOverrides[0]!.value.source).toBe("STARTING_GUESS");
   });
 
   it("never lets a patch name a step the base sequence does not have", () => {
     for (const p of authoredStartingProfiles(M10_CONFIG)) {
-      const ids = new Set((p.baseSequence.value ?? []).map((st) => st.stepId));
+      const ids = new Set(p.baseSequence.map((st) => st.stepId));
       for (const bias of BIASES)
-        for (const o of [...p.earlyEnergy[bias].value.setpointOverrides,
-                         ...p.earlyEnergy[bias].value.timingOverrides])
+        for (const o of [...p.earlyEnergy[bias].setpointOverrides,
+                         ...p.earlyEnergy[bias].timingOverrides])
           expect(ids.has(o.stepId)).toBe(true);
     }
   });
@@ -651,7 +679,17 @@ Run: `pnpm vitest run src/entities/roast/batch-profile.test.ts` — FAIL, module
 export interface MachineBatchProfile {
   id: string; machineId: string; nominalBatchSizeG: number; revision: number;
   charge: Record<BiasValue, Sourced<ChargeTarget>>;
-  baseSequence: Sourced<readonly ControlStep[]>;
+  /**
+   * EVERY NUMBER carries its own source, not the container.
+   *
+   * Sourced<ControlSequence> was too coarse. Change one setpoint from evidence
+   * and the container-level label has only two moves, both false: ADJUSTED
+   * claims the untouched values were adjusted too, STARTING_GUESS hides that
+   * anything changed. Calibration is worse — approving one heater transition
+   * would promote all seventeen steps to Machine default, most of them still
+   * authored guesses, routing straight around the protection in Task 3b.
+   */
+  baseSequence: ProfileControlSequence;
   /**
    * A PATCH onto baseSequence, not an alternate sequence. STANDARD is empty.
    * Three full sequences would be identical from Maillard onward, so every
@@ -659,8 +697,10 @@ export interface MachineBatchProfile {
    * made it twice, the profile would encode a difference between biases nobody
    * intended and nobody could see. A patch cannot drift from its base because
    * it IS the difference.
+   *
+   * Each override carries its own source too, for the same reason.
    */
-  earlyEnergy: Record<BiasValue, Sourced<SequencePatch>>;
+  earlyEnergy: Record<BiasValue, SequencePatch>;
   dryingSeconds: Sourced<Range>;
   maillardSeconds: Sourced<Range>;
   developmentSeconds: Sourced<Range>;
@@ -1073,6 +1113,30 @@ describe("eligibility is decided per axis, on the measurement that axis reads", 
     // A single combined vote would have counted l1 and l2 as two agreeing lots
     // and moved charge to STANDARD, on the strength of one coffee that has
     // never demonstrated anything about charge.
+  });
+
+  it("records WHY each vote was eligible for that axis, not just its reasons", () => {
+    // "Rwanda · nearest by moisture · voted STANDARD on charge" reads like a bug
+    // years later. The eligibility basis is what makes it checkable — including
+    // after generic-v2 moves the bands, because the version is recorded too.
+    const out = correctFromHistory({ target, green: { chargeBias: "STRONGER" }, relevant: [
+      { lotId: "rwa", batch: "17", densityGramsPerLitre: 825, moisturePct: 11.5,
+        finalChargeBias: "STANDARD", isReference: true, verdict: "APPROVED", reasons: ["NEAREST_MOISTURE"] },
+    ]});
+    expect(out.chargeVotes[0]).toMatchObject({
+      lotId: "rwa",
+      axis: "charge",
+      bias: "STANDARD",
+      shortlistReasons: ["NEAREST_MOISTURE"],
+      eligibility: {
+        measurement: "density",
+        candidateValue: 825,
+        targetValue: 845,
+        band: "HIGH",
+        heuristicId: "generic-v1",
+        heuristicVersion: expect.any(String),
+      },
+    });
   });
 
   it("reproduces Example B2: two lots in the target's density band do correct it", () => {
@@ -1552,7 +1616,7 @@ this task closes one. See `machine-model.md` §2 `resolvePlan()`.
 
 **Files:** Create `src/entities/roast/resolve-plan.ts` + test.
 **Consumes:** `MachineBatchProfile`, `SequencePatch` (3), `isReachable`, `assertValidChargeTarget` (1).
-**Produces:** `SequencePatch`, `applyPatch()`, `resolvePlan()`, `ResolvedPlan`, `PhaseTargets`.
+**Produces:** `SequencePatch`, `applyPatch()`, `resolvePlan()`, `ResolvedPlan`, `ResolvedSourceEntry`, `PhaseTargets`, `strip()`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1566,7 +1630,7 @@ describe("resolvePlan", () => {
     // Not "the objects differ" — the DRIVEN BEHAVIOUR differs, on a named channel.
     const heatAt = (r, stepId) =>
       r.resolvedSequence.find((x) => x.stepId === stepId)
-        .setpoints.find((sp) => sp.channelId === "heater").value;
+        .setpoints.find((sp) => sp.channelId === "heater").value;   // plain number
 
     expect(heatAt(g, "s2")).toBeLessThan(heatAt(s, "s2"));
     // STRONGER cannot raise heat past the 100 ceiling, so it holds it longer.
@@ -1576,7 +1640,29 @@ describe("resolvePlan", () => {
 
   it("keeps STANDARD identical to the base sequence", () => {
     const s = resolvePlan({ profile, chargeBias: "STANDARD", earlyEnergyBias: "STANDARD", cupGoal: OMNI, machine: M10 });
-    expect(s.resolvedSequence).toEqual(profile.baseSequence.value);
+    expect(s.resolvedSequence).toEqual(strip(profile.baseSequence));
+  });
+
+  it("hands out an executable sequence with no labels on it", () => {
+    const s = resolvePlan({ profile, chargeBias: "STANDARD", earlyEnergyBias: "STANDARD", cupGoal: OMNI, machine: M10 });
+    expect(s.resolvedSequence[0]!.setpoints[0]!.value).toEqual(expect.any(Number));
+    expect(s.resolvedSequence[0]!.setpoints[0]).not.toHaveProperty("source");
+  });
+
+  it("carries a source for every resolved number, beside the sequence", () => {
+    const s = resolvePlan({ profile, chargeBias: "STANDARD", earlyEnergyBias: "STANDARD", cupGoal: OMNI, machine: M10 });
+    const numbers = s.resolvedSequence.flatMap((st) => [st, ...st.setpoints]).length;
+    expect(s.resolvedSources).toHaveLength(numbers);
+  });
+
+  it("lets the patch's source win for the values it replaced, and only those", () => {
+    // A profile calibrated in one place must read that way on the run sheet:
+    // one row "measured on batch 14", the row above still "starting guess".
+    const calibrated = withOverride(profile, "GENTLER", "s2", "heater", 75, "MACHINE_DEFAULT");
+    const g = resolvePlan({ profile: calibrated, chargeBias: "STANDARD", earlyEnergyBias: "GENTLER", cupGoal: OMNI, machine: M10 });
+    expect(sourceOf(g, "s2", "heater")).toMatchObject({ source: "MACHINE_DEFAULT", fromBias: "GENTLER" });
+    expect(sourceOf(g, "s2", "airflow").source).toBe("STARTING_GUESS");
+    expect(sourceOf(g, "s2", "airflow").fromBias).toBeUndefined();
   });
 
   it("puts the cup goal in the targets and NOWHERE in the sequence", () => {
@@ -1652,8 +1738,8 @@ Run: `pnpm vitest run src/entities/roast/resolve-plan.test.ts` — FAIL, module 
  * sequence, and therefore a different profile.
  */
 export interface SequencePatch {
-  setpointOverrides: readonly { stepId: string; channelId: string; value: number }[];
-  timingOverrides:   readonly { stepId: string; atSeconds: number }[];
+  setpointOverrides: readonly { stepId: string; channelId: string; value: Sourced<number> }[];
+  timingOverrides:   readonly { stepId: string; atSeconds: Sourced<number> }[];
 }
 
 /**
@@ -1686,7 +1772,12 @@ export function resolvePlan(input: ResolveInput): ResolvedPlan {
   // number nobody ran.
   assertSequenceExecutable(input.machine, sequence);
 
-  return freeze({ resolvedSequence: sequence, resolvedCharge, resolvedTargets,
+  // Step 6. The executable sequence is PLAIN — nothing driving the machine
+  // carries a label. The sources come out beside it so the run sheet can still
+  // explain each number, with the patch's source winning for exactly the values
+  // it replaced and every untouched number keeping the base sequence's own.
+  return freeze({ resolvedSequence: strip(sequence), resolvedCharge, resolvedTargets,
+                  resolvedSources: sourcesOf(sequence),
                   machineSnapshot: snapshot(input.machine),
                   profileRevision: input.profile.revision });
 }

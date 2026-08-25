@@ -197,9 +197,10 @@ interface MachineBatchProfile {
   revision: number;               // bumped on every calibration write
 
   charge: Record<BiasValue, Sourced<ChargeTarget>>;
-  baseSequence: Sourced<ControlSequence>;
+  /** Every NUMBER inside carries its own source — see below. */
+  baseSequence: ProfileControlSequence;
   /** A PATCH onto baseSequence, not an alternate sequence. STANDARD is empty. */
-  earlyEnergy: Record<BiasValue, Sourced<SequencePatch>>;
+  earlyEnergy: Record<BiasValue, SequencePatch>;
 
   dryingSeconds: Sourced<Range>;
   maillardSeconds: Sourced<Range>;
@@ -219,6 +220,65 @@ interface MachineBatchProfile {
   firstRoastHeuristicId: HeuristicId | null;
 }
 ```
+
+### The source belongs to the number, not to the sequence
+
+**A profile's sequence is machine memory, and it is edited one value at a
+time.** So the source lives on each value:
+
+```ts
+interface ProfileControlSetpoint {
+  channelId: string;
+  value: Sourced<number | null>;
+}
+
+interface ProfileControlStep {
+  stepId: string;
+  stage: string;
+  atSeconds: Sourced<number | null>;
+  setpoints: readonly ProfileControlSetpoint[];
+}
+
+type ProfileControlSequence = readonly ProfileControlStep[];
+```
+
+**`Sourced<ControlSequence>` was too coarse and would have corrupted the label
+within months.** Suppose an 800 g base sequence holds four authored guesses and
+real evidence justifies changing exactly one — `s5 heater 80 → 75`. With one
+source on the container there are only two moves, and both lie:
+
+| Choice | The lie it tells |
+|---|---|
+| `source = ADJUSTED` | the three untouched values were adjusted too |
+| `source = STARTING_GUESS` | the deliberate change never happened |
+
+Calibration makes it worse. Approving one well-evidenced heater transition would
+promote **all seventeen steps** to *Machine default*, most of them still the
+original authored guesses — and §5 exists precisely to stop unearned machine
+defaults appearing. A container-level source routes straight around it.
+
+So the rule that produced `Sourced<T>` in the first place — *a value and its
+origin must be hard to separate* — applies at the depth the value is actually
+editable. The same holds for a patch's overrides:
+
+```ts
+interface SequencePatch {
+  setpointOverrides: readonly {
+    stepId: string; channelId: string; value: Sourced<number>;
+  }[];
+  timingOverrides: readonly {
+    stepId: string; atSeconds: Sourced<number>;
+  }[];
+}
+```
+
+**The executable plan stays plain.** `resolvePlan()` strips the sources into a
+parallel list the run sheet can read, so nothing driving the machine carries a
+label.
+
+A keyed side-table of sources would also have worked, and is rejected for one
+reason: it makes copying a value *without* its origin the easy path, which is
+the mistake this type exists to prevent.
 
 ### ChargeTarget — a number with a measurement meaning
 
@@ -415,13 +475,73 @@ every downstream comparison would then be against a number nobody ran.
 
 ```ts
 interface ResolvedPlan {
-  resolvedSequence: ControlSequence;   // after the patch
-  resolvedCharge: ChargeTarget;
+  resolvedSequence: ControlSequence;   // PLAIN. Nothing driving the machine
+  resolvedCharge: ChargeTarget;        // needs to carry a label.
   resolvedTargets: PhaseTargets;       // after the goal offsets
+
+  /** One entry per resolved number, so the run sheet can still explain it. */
+  resolvedSources: readonly ResolvedSourceEntry[];
+
   machineSnapshot: MachineSnapshot;    // channels and sensors as they were
   profileRevision: number;
 }
+
+interface ResolvedSourceEntry {
+  stepId: string;
+  /** Null means the step's own timing rather than a channel setpoint. */
+  channelId: string | null;
+  source: NumberSourceValue;
+  /** Set when an early-energy patch supplied this value rather than the base. */
+  fromBias?: BiasValue;
+}
 ```
+
+### LotVote — records why a lot could speak to *that* decision
+
+```ts
+interface LotVote {
+  lotId: LotId;
+  roastId: RoastId;
+  batchLabel: string;
+  axis: "charge" | "earlyEnergy";
+  /** The STORED final bias for this axis. Never derived from a temperature. */
+  bias: BiasValue;
+  shortlistReasons: readonly ShortlistReason[];
+  eligibility: AxisEligibility;
+}
+
+interface AxisEligibility {
+  /** The measurement THIS axis reads: density for charge, moisture for early. */
+  measurement: "density" | "moisture";
+  candidateValue: number;
+  targetValue: number;
+  band: BandValue;              // shared by both, which is why it may vote
+  heuristicId: HeuristicId;     // whose bands these were
+  heuristicVersion: string;
+}
+```
+
+**`shortlistReasons` alone is not an explanation**, because the question that
+put a lot on the screen need not be the one that let it vote. A lot may enter on
+`NEAREST_MOISTURE` and vote on **charge**, because eligibility asks about its
+*density* (`first-roast-selection.md` §4, Example B2). A record saying only
+
+> Rwanda · nearest by moisture · voted STANDARD on charge
+
+reads like a bug years later, when the logic was correct. Storing the axis
+eligibility makes it read:
+
+> Rwanda · charge vote · density 825 g/L vs target 845 g/L — both HIGH under
+> `generic-v1`
+
+which is checkable by someone who has forgotten the rule, and still checkable
+after `generic-v2` moves the bands, because the version that judged it is
+recorded beside it.
+
+**A patch override's source wins for the value it replaced**, and only for that
+value. Every untouched number keeps the base sequence's own label. That is what
+lets one run sheet row read *"measured on batch 14"* while the row above still
+reads *"starting guess"* — the truth about a profile calibrated in one place.
 
 Stored by value on the plan (§6). Editing the profile afterwards, or calibrating
 one of its fields, **changes nothing about a plan already made**. The plan is a
@@ -576,14 +696,27 @@ assert it.
 ```ts
 approveCalibration({
   profileId, revision,        // optimistic: rejects if the profile moved
-  field,                      // exactly one
+  target: CalibrationTarget,  // exactly ONE number
   proposedValue,
   evidenceReviewed,           // measurement, n, distinct lots, the values seen
   approvedByUserAt,
 })
+
+/** Addresses one number. A sequence value is named down to the setpoint. */
+type CalibrationTarget =
+  | { kind: "PROFILE_FIELD"; field: "dryEndTempC" | "firstCrackTempC" | /* … */ }
+  | { kind: "CHARGE"; bias: BiasValue }
+  | { kind: "SEQUENCE_SETPOINT"; stepId: string; channelId: string }
+  | { kind: "SEQUENCE_TIMING"; stepId: string };
 ```
 
 Only this action may set `MACHINE_DEFAULT`, and it bumps `revision`.
+
+**One approval promotes one number.** `SEQUENCE_SETPOINT` names a step and a
+channel because that is the unit the evidence is about: six roasts supporting
+*heat 75 at s5* say nothing whatever about *air 35 at s2*, and promoting the
+whole sequence on that evidence would manufacture fifteen machine defaults
+nobody reviewed.
 
 **The 6-roast / 2-lot threshold only exposes the review.** It writes nothing,
 ever. Crossing it makes a button appear.
@@ -607,7 +740,7 @@ interface RoastPlanDecisionRecord {
   initialEarlyEnergyBias: BiasValue;
   reasons: readonly DecisionRow[];         // every row, zero-contribution included
 
-  historyVotes: readonly LotVote[];        // one per contributing lot, with the roast cited
+  historyVotes: readonly LotVote[];        // one per contributing lot, per axis
   historyCorrection: HistoryCorrection | null;
 
   finalChargeBias: BiasValue;
