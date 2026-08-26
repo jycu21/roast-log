@@ -18,7 +18,11 @@ import { projectRunSheet } from "./run-sheet-columns";
 import { selectFirstRoast, type SameLotRoast } from "./first-roast-selection";
 
 /**
- * THE ACCEPTANCE GATE.
+ * THE ENGINE-LEVEL ACCEPTANCE GATE.
+ *
+ * Engine-level, not product-level: it composes the modules directly. The live
+ * UI does not yet plan through them, so a second gate starting at quick entry
+ * is still owed — see docs/IMPLEMENTATION-REVIEW.md section 5.
  *
  * Every piece below is tested on its own elsewhere. What this proves is that
  * composing them preserves every semantic fact end to end — and that a later

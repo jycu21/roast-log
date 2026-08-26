@@ -1,5 +1,12 @@
 # Roasting evidence: what was built, and what was not
 
+> ## Core engine implemented and mutation-tested. **Product cutover not complete.**
+>
+> The live UI still plans through `heatTolerance`, still renders the old run
+> sheet, and does not call most of the new evidence machinery. Read §5 before
+> §1. The commit and test counts below describe the **engine**, not a shipped
+> feature.
+
 **Branch:** `roasting-evidence` · 29 commits off `main`
 **State:** `pnpm verify` green — 625 tests across 48 files, plus lint, dependency
 rules, typecheck, codegen check and build.
@@ -109,7 +116,7 @@ A roast at 600 g is real history and belongs on an 800 g plan's screen, but the
 lot is genuinely new to 800 g — the green rule is right there. A roast on **this**
 profile that merely cannot be copied means the lot is *not* new here.
 
-### 1.8 Two defects only the end-to-end gate could find
+### 1.8 Two defects only the engine-level end-to-end gate could find
 
 - The decision record stamped `GENERIC_V1`'s module constant rather than the
   policy actually invoked, because `choose` closes over its own version. A plan
