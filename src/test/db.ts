@@ -61,10 +61,31 @@ import {
 let data: SeedData = buildSeed();
 let sequence = data.roasts.length;
 
+/**
+ * Batch profiles, held as MUTABLE STATE rather than regenerated per read.
+ *
+ * `authoredStartingProfiles` returns fresh objects each call, so a calibration
+ * written against one would vanish on the next request — the write would look
+ * as if it had worked. Only the M10 has authored profiles; the M2 and P12 have
+ * none, which is a different fact from having none configured yet.
+ */
+let profiles: MachineBatchProfile[] = authoredStartingProfiles(M10_CONFIG);
+
 export function resetDb(): void {
   data = buildSeed();
   sequence = data.roasts.length;
+  profiles = authoredStartingProfiles(M10_CONFIG);
 }
+
+export const profileStore = {
+  all: () => profiles,
+  byId: (id: string) => profiles.find((p) => p.id === id) ?? null,
+  forMachineNamed: (name: string) => profiles.filter((p) => p.machineId === name),
+  replace: (next: MachineBatchProfile) => {
+    profiles = profiles.map((p) => (p.id === next.id ? next : p));
+    return next;
+  },
+};
 
 export const db = {
   get roasts() {
@@ -134,11 +155,7 @@ const shapeRange = (range: TargetRange) => ({
  */
 function profileForRoast(record: RoastRecord): MachineBatchProfile | null {
   if (record.machineBatchProfileId == null) return null;
-  return (
-    authoredStartingProfiles(M10_CONFIG).find(
-      (p) => p.id === record.machineBatchProfileId,
-    ) ?? null
-  );
+  return profileStore.byId(record.machineBatchProfileId);
 }
 
 function shapePlan(record: RoastRecord) {
@@ -246,8 +263,8 @@ const MACHINE_CONFIGS: Record<string, Machine | undefined> = {
  */
 export function queryMachineBatchProfiles(machineId: string) {
   const machine = data.roasters.find((r) => r.id === machineId);
-  if (!machine || machine.name !== M10_CONFIG.name) return [];
-  return authoredStartingProfiles(M10_CONFIG).map((p) => ({
+  if (!machine) return [];
+  return profileStore.forMachineNamed(machine.name).map((p) => ({
     __typename: "MachineBatchProfile" as const,
     id: p.id,
     machineId,

@@ -1,0 +1,162 @@
+import { z } from "zod";
+
+/**
+ * The wire contract, once, shared by client and handler.
+ *
+ * These replace the GraphQL schema plus generated types plus query documents
+ * with one artefact that is also a runtime validator. The point is not that
+ * Zod is nicer than codegen — it is that there is a single place to read what
+ * an endpoint accepts, and the same object enforces it at the boundary.
+ *
+ * NOTHING HERE KNOWS ANYTHING ABOUT ROASTING. These describe transport shapes;
+ * the rules live in the domain modules and are not restated.
+ */
+
+export const BiasSchema = z.enum(["GENTLER", "STANDARD", "STRONGER"]);
+
+export const ChannelUnitSchema = z.enum([
+  "PERCENT",
+  "RPM",
+  "KPA",
+  "CELSIUS",
+  "OTHER",
+]);
+
+export const MachineControlChannelSchema = z.object({
+  id: z.string(),
+  role: z.enum(["ENERGY_INPUT", "AIRFLOW", "AGITATION", "OTHER"]),
+  label: z.string(),
+  unit: ChannelUnitSchema,
+  unitLabel: z.string().optional(),
+  /** Null means NOT VERIFIED. Never an invented range. */
+  min: z.number().nullable(),
+  max: z.number().nullable(),
+  increment: z.number(),
+  ordinal: z.number().int(),
+});
+
+export const MachineSensorSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum([
+    "BEAN_TEMP",
+    "ENVIRONMENT_TEMP",
+    "INLET_TEMP",
+    "EXHAUST_TEMP",
+    "DRUM_TEMP",
+    "AMBIENT_TEMP",
+    "OTHER",
+  ]),
+  unit: ChannelUnitSchema,
+  unitLabel: z.string().optional(),
+});
+
+export const MachineSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Null means this machine generates no first-roast plans. It still logs. */
+  firstRoastHeuristicId: z.string().nullable(),
+  active: z.boolean(),
+  controlChannels: z.array(MachineControlChannelSchema),
+  sensors: z.array(MachineSensorSchema),
+});
+
+export const MachineBatchProfileSchema = z.object({
+  id: z.string(),
+  machineId: z.string(),
+  /** Display and input context. NOT identity — `id` is. */
+  nominalBatchSizeG: z.number().int(),
+  revision: z.number().int(),
+  firstRoastHeuristicId: z.string().nullable(),
+});
+
+/**
+ * Addresses ONE number. The container is part of the address: after early
+ * energy became a patch, `s6 / heater` names two different values.
+ */
+export const CalibrationTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("PROFILE_FIELD"), field: z.string() }),
+  z.object({ kind: z.literal("CHARGE"), bias: BiasSchema }),
+  z.object({
+    kind: z.literal("BASE_SETPOINT"),
+    stepId: z.string(),
+    channelId: z.string(),
+  }),
+  z.object({
+    kind: z.literal("EARLY_ENERGY_SETPOINT"),
+    bias: BiasSchema,
+    stepId: z.string(),
+    channelId: z.string(),
+  }),
+  z.object({ kind: z.literal("BASE_TRIGGER_VALUE"), stepId: z.string() }),
+]);
+
+export const RangeSchema = z.object({ min: z.number(), max: z.number() });
+
+/** A profile value is a scalar or a range, depending on which one it is. */
+export const CalibrationValueSchema = z.union([z.number(), RangeSchema]);
+
+export const EvidenceReviewedSchema = z.object({
+  measurement: z.string(),
+  n: z.number().int(),
+  distinctLots: z.number().int(),
+  values: z.array(z.number()),
+});
+
+/**
+ * The ONLY request that may produce a MACHINE_DEFAULT.
+ *
+ * `revision` is required and not optional: an approval against a profile that
+ * has since moved is rejected rather than overwriting, because two people
+ * reading the same review may have been reading two different profiles.
+ */
+export const ApproveCalibrationRequestSchema = z.object({
+  revision: z.number().int(),
+  target: CalibrationTargetSchema,
+  proposedValue: CalibrationValueSchema,
+  evidenceReviewed: EvidenceReviewedSchema,
+});
+
+export const CalibrationRecordSchema = z.object({
+  profileId: z.string(),
+  fromRevision: z.number().int(),
+  toRevision: z.number().int(),
+  target: CalibrationTargetSchema,
+  /** Readable once targets point deep into sequences and patches. */
+  targetPath: z.string(),
+  previousValue: CalibrationValueSchema.nullable(),
+  previousSource: z.string(),
+  approvedValue: CalibrationValueSchema,
+  approvedSource: z.literal("MACHINE_DEFAULT"),
+  evidenceReviewed: EvidenceReviewedSchema,
+  approvedByUserAt: z.string(),
+});
+
+export const ApproveCalibrationResponseSchema = z.object({
+  profile: MachineBatchProfileSchema,
+  record: CalibrationRecordSchema,
+});
+
+/** What a handler returns when it refuses. Never a bare string. */
+export const ApiErrorSchema = z.object({
+  error: z.object({
+    code: z.enum([
+      "NOT_FOUND",
+      "STALE_REVISION",
+      "INVALID_TARGET",
+      "INVALID_REQUEST",
+    ]),
+    message: z.string(),
+  }),
+});
+
+export type Machine = z.infer<typeof MachineSchema>;
+export type MachineBatchProfile = z.infer<typeof MachineBatchProfileSchema>;
+export type CalibrationTarget = z.infer<typeof CalibrationTargetSchema>;
+export type ApproveCalibrationRequest = z.infer<
+  typeof ApproveCalibrationRequestSchema
+>;
+export type ApproveCalibrationResponse = z.infer<
+  typeof ApproveCalibrationResponseSchema
+>;
+export type ApiError = z.infer<typeof ApiErrorSchema>;

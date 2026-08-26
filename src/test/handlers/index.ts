@@ -4,6 +4,7 @@ import schemaSource from "../../../schema.graphql?raw";
 import { roastResolvers } from "./roasts";
 import { greenLotResolvers } from "./green-lots";
 import { roasterResolvers } from "./roasters";
+import { restHandlers } from "./rest";
 
 /**
  * One handler, executing real GraphQL against the checked-in SDL.
@@ -30,6 +31,8 @@ const rootValue = {
 };
 
 export const handlers = [
+  // REST first: MSW matches in order, and these are specific paths.
+  ...restHandlers,
   mswGraphQL.operation(async ({ query, variables, operationName }) => {
     const result = await executeGraphQL({
       schema,

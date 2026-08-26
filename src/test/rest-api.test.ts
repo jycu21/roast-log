@@ -1,0 +1,168 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { api } from "../shared/api/client";
+import { resetDb } from "./db";
+
+/**
+ * The first REST vertical slice, exercised end to end through MSW.
+ *
+ * Calibration is the endpoint worth proving first because it carries
+ * everything the transport must not flatten: profile identity, an optimistic
+ * revision, a deep target, the protected promotion, and refusals a caller has
+ * to be able to tell apart.
+ */
+beforeEach(() => resetDb());
+
+describe("machines and profiles", () => {
+  it("lists machines with their channels and planning capability", async () => {
+    const machines = await api.machines();
+    const m10 = machines.find((m) => m.name === "Kaleido M10")!;
+
+    expect(m10.firstRoastHeuristicId).toBe("generic-v1");
+    expect(m10.controlChannels.map((c) => c.label)).toEqual(["Heat", "Air", "Drum"]);
+    expect(m10.sensors.map((s) => s.id)).toEqual(["beadProbe"]);
+  });
+
+  it("says a machine has no first-roast rule rather than inventing one", async () => {
+    const machines = await api.machines();
+    for (const name of ["Kaleido M2", "Probat P12"]) {
+      expect(machines.find((m) => m.name === name)!.firstRoastHeuristicId).toBeNull();
+    }
+    // The M2 is in service and simply has no rule configured. Being unable to
+    // plan is not the same as being retired — the P12 is seeded inactive, and
+    // the two facts must not be read off each other.
+    expect(machines.find((m) => m.name === "Kaleido M2")!.active).toBe(true);
+    expect(machines.find((m) => m.name === "Probat P12")!.active).toBe(false);
+  });
+
+  it("returns a machine's own profiles, and nobody else's", async () => {
+    const machines = await api.machines();
+    const m10 = machines.find((m) => m.name === "Kaleido M10")!;
+    const m2 = machines.find((m) => m.name === "Kaleido M2")!;
+
+    const profiles = await api.profilesFor(m10.id);
+    expect(profiles.map((p) => p.nominalBatchSizeG)).toEqual([500, 600, 700, 800, 900, 1000]);
+    expect(profiles.every((p) => p.machineId === "Kaleido M10")).toBe(true);
+
+    // Empty, not an error: nobody has authored a profile for the M2.
+    expect(await api.profilesFor(m2.id)).toEqual([]);
+  });
+
+  it("refuses a machine that does not exist, with a code", async () => {
+    await expect(api.profilesFor("nope")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("the protected calibration path", () => {
+  const evidenceReviewed = {
+    measurement: "FIRST_CRACK_TEMP_C",
+    n: 8,
+    distinctLots: 3,
+    values: [192, 193, 193, 194],
+  };
+
+  it("promotes one number and bumps the revision", async () => {
+    const before = await api.profile("Kaleido M10:800");
+    const { profile, record } = await api.approveCalibration("Kaleido M10:800", {
+      revision: before.revision,
+      target: { kind: "BASE_SETPOINT", stepId: "s5", channelId: "heater" },
+      proposedValue: 95,
+      evidenceReviewed,
+    });
+
+    expect(profile.revision).toBe(before.revision + 1);
+    expect(record.approvedSource).toBe("MACHINE_DEFAULT");
+    expect(record.approvedValue).toBe(95);
+    expect(record.previousValue).toBe(100);
+    expect(record.targetPath).toBe("base sequence · s5 · heater");
+  });
+
+  it("PERSISTS it — the next read sees the new revision", async () => {
+    // The failure this catches: profiles regenerated per request, so the write
+    // looks as if it worked and vanishes.
+    await api.approveCalibration("Kaleido M10:800", {
+      revision: 0,
+      target: { kind: "BASE_SETPOINT", stepId: "s5", channelId: "heater" },
+      proposedValue: 95,
+      evidenceReviewed,
+    });
+    expect((await api.profile("Kaleido M10:800")).revision).toBe(1);
+  });
+
+  it("leaves every other profile alone", async () => {
+    await api.approveCalibration("Kaleido M10:800", {
+      revision: 0,
+      target: { kind: "BASE_SETPOINT", stepId: "s5", channelId: "heater" },
+      proposedValue: 95,
+      evidenceReviewed,
+    });
+    expect((await api.profile("Kaleido M10:700")).revision).toBe(0);
+  });
+
+  it("carries a DEEP target through the wire intact", async () => {
+    // s6/heater names two numbers: 95 in the base, 100 in the STRONGER patch.
+    // If the container were lost in transport they would collide.
+    const { record } = await api.approveCalibration("Kaleido M10:800", {
+      revision: 0,
+      target: { kind: "EARLY_ENERGY_SETPOINT", bias: "STRONGER", stepId: "s6", channelId: "heater" },
+      proposedValue: 100,
+      evidenceReviewed,
+    });
+    expect(record.targetPath).toBe("STRONGER early energy · s6 · heater");
+    expect(record.previousValue).toBe(100);
+  });
+
+  it("rejects a stale revision with a code that says to reload", async () => {
+    await api.approveCalibration("Kaleido M10:800", {
+      revision: 0,
+      target: { kind: "BASE_SETPOINT", stepId: "s5", channelId: "heater" },
+      proposedValue: 95,
+      evidenceReviewed,
+    });
+
+    await expect(
+      api.approveCalibration("Kaleido M10:800", {
+        revision: 0,
+        target: { kind: "BASE_SETPOINT", stepId: "s5", channelId: "heater" },
+        proposedValue: 90,
+        evidenceReviewed,
+      }),
+    ).rejects.toMatchObject({ code: "STALE_REVISION", status: 409 });
+  });
+
+  it("tells a stale revision apart from a target that does not exist", async () => {
+    // Different fixes: one means reload the review, the other means the
+    // profile has no such number and reloading will not help.
+    await expect(
+      api.approveCalibration("Kaleido M10:800", {
+        revision: 0,
+        target: { kind: "EARLY_ENERGY_SETPOINT", bias: "GENTLER", stepId: "s6", channelId: "heater" },
+        proposedValue: 90,
+        evidenceReviewed,
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_TARGET", status: 422 });
+  });
+
+  it("refuses a malformed request before it reaches the domain", async () => {
+    await expect(
+      api.approveCalibration("Kaleido M10:800", {
+        revision: 0,
+        // @ts-expect-error deliberately wrong: no such target kind.
+        target: { kind: "WHATEVER" },
+        proposedValue: 95,
+        evidenceReviewed,
+      }),
+    ).rejects.toBeInstanceOf(Error);
+  });
+
+  it("refuses a profile that does not exist", async () => {
+    await expect(
+      api.approveCalibration("Kaleido M10:650", {
+        revision: 0,
+        target: { kind: "BASE_SETPOINT", stepId: "s5", channelId: "heater" },
+        proposedValue: 95,
+        evidenceReviewed,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
