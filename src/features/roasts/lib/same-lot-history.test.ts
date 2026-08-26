@@ -56,3 +56,55 @@ describe("narrative history is not numeric evidence", () => {
     expect(shown.every((r) => r.numericEvidence === false)).toBe(true);
   });
 });
+
+describe("visible is not copyable", () => {
+  const planning = "Kaleido M10:800";
+
+  it("shows a reference roast from another profile but refuses to copy it", () => {
+    // "Batch 10 · reference at 600 g" is worth seeing on an 800 g plan. Its
+    // numbers are 600 g numbers, so it must not win the reference branch.
+    const [entry] = sameLotHistory(
+      [roast({ id: "10", isReference: true, cuppingVerdict: "APPROVED", machineBatchProfileId: "Kaleido M10:600" })],
+      "kenya",
+      planning,
+    );
+    expect(entry!.isReference).toBe(true);
+    expect(entry!.copyable).toBe(false);
+    expect(entry!.excludedBecause).toMatch(/different batch profile/i);
+  });
+
+  it("refuses to copy a legacy roast even when it is flagged a reference", () => {
+    // The flag is a judgement about the coffee, not permission to copy readings
+    // across a boundary nobody recorded.
+    const [entry] = sameLotHistory(
+      [roast({ id: "3", isReference: true, cuppingVerdict: "APPROVED", machineBatchProfileId: null })],
+      "kenya",
+      planning,
+    );
+    expect(entry!.copyable).toBe(false);
+    expect(entry!.excludedBecause).toMatch(/not recorded/i);
+  });
+
+  it("copies a reference on the profile being planned", () => {
+    const [entry] = sameLotHistory(
+      [roast({ id: "21", isReference: true, cuppingVerdict: "APPROVED", machineBatchProfileId: planning })],
+      "kenya",
+      planning,
+    );
+    expect(entry!.copyable).toBe(true);
+    expect(entry!.excludedBecause).toBeNull();
+  });
+
+  it("never lets the two answers disagree", () => {
+    const shown = sameLotHistory(
+      [
+        roast({ id: "a", machineBatchProfileId: planning }),
+        roast({ id: "b", machineBatchProfileId: null }),
+        roast({ id: "c", machineBatchProfileId: "Kaleido M10:600" }),
+      ],
+      "kenya",
+      planning,
+    );
+    for (const entry of shown) expect(entry.copyable).toBe(entry.numericEvidence);
+  });
+});

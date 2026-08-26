@@ -709,6 +709,36 @@ empty — an empty pool says "no evidence" and a guessed one says "evidence".
 fixture stating its own intent, not the app inferring one. What is forbidden is
 deriving profile identity from a recorded weight at runtime.
 
+**Explicit intent must still RESOLVE.** A record naming machine `m10` and size
+`650 g` says what the roaster meant; it does not conjure a `MachineBatchProfile`
+that never existed. Assigning a phantom `m10-650` would give it an evidence pool
+of its own, anchored to a configuration nobody ever ran — so migration looks the
+pair up among **configured** profiles and falls back to `null` when it finds
+nothing. The unresolved pair is kept as context, because *"you planned 650 g on
+the M10"* stays true and a human may still act on it. The same check guards a
+hand assignment: knowing which drum you used does not prevent mistyping an id.
+
+### Visible is not copyable
+
+Three questions live close together, and the last two share one boundary:
+
+| | May be shown | May be pooled | May be a plan basis |
+|---|---|---|---|
+| Same lot, **same profile** | yes | yes | yes |
+| Same lot, **other profile** | yes | no | **no** |
+| Same lot, **no profile recorded** | yes | no | **no** |
+
+A reference roast of this lot at 600 g belongs on an 800 g plan's screen —
+*"batch 10 · reference at 600 g"* is worth seeing. It must not win the reference
+branch, because its numbers are 600 g numbers. The same holds for a legacy roast
+still carrying an `APPROVED` flag: that flag is a judgement about the coffee,
+not permission to copy readings across a boundary nobody recorded.
+
+**The boundary is checked before any reference or approval flag is consulted**,
+so `first-roast-selection.md` §2.1 never sees a reference it is not allowed to
+use. Both answers derive from one evaluation rather than being computed twice —
+they cannot disagree.
+
 ### What may travel
 
 Abstract decisions. A future analysis might ask whether dense, high-moisture
