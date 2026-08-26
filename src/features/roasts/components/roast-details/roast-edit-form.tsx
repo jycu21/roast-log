@@ -19,6 +19,8 @@ import { Modal } from "../../../../shared/ui/modal";
 import { RouteNotFound, RoutePending } from "../../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
 import { onSaved } from "../../../../shared/lib/on-saved";
+import { profileById } from "../../../../entities/roast/batch-profile";
+import { M10_CONFIG } from "../../../../entities/roast/machine";
 import { EMPTY, formatDayMonth, formatPercent } from "../../../../shared/lib/format";
 import { formatClock, parseClock, parseCelsius, parseGrams } from "../../../../entities/measurement";
 import {
@@ -169,7 +171,8 @@ export function RoastEditForm({
   // The strip runs against the PREVIEW, not the saved roast, so correcting a
   // dry end moves the drying delta while you are still typing. That is the one
   // place §6 allows client-side derivation — nothing here is persisted.
-  const plan = resolvePlan(roast.plan, roast.greenLot.heatTolerance);
+  const batchProfile = profileById(M10_CONFIG, roast.machineBatchProfileId);
+  const plan = resolvePlan(roast.plan, batchProfile);
   const strip = comparisonStrip(
     {
       dryEndSeconds: preview.dryEndSeconds,
@@ -182,6 +185,11 @@ export function RoastEditForm({
     },
     plan,
   );
+
+  // Null when the roast has neither a plan nor a recorded batch profile —
+  // there is nothing to build a sheet from, and one built from nothing would
+  // look exactly like one built from something.
+  const sheet = runSheetForRoast({ ...roast, batchProfile });
 
   const advisor = advisorCard({
     primaryOutcome: roast.cupping?.primaryOutcome,
@@ -409,11 +417,11 @@ export function RoastEditForm({
         </button>
       </div>
 
-      {runSheetOpen ? (
+      {runSheetOpen && sheet ? (
         // Stays a sub-overlay rather than a link to the route: navigating away
         // from a half-filled form to read a document would discard the edits.
         <RunSheetView
-          sheet={runSheetForRoast(roast)}
+          sheet={sheet}
           onDismiss={() => setRunSheetOpen(false)}
         />
       ) : null}

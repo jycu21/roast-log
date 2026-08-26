@@ -68,7 +68,6 @@ export function Worklist() {
   const rechecks = (data?.attention.recheckTolerance ?? []).map((row) => ({
     lotId: row.greenLot.id,
     lotName: row.greenLot.name,
-    heatTolerance: row.greenLot.heatTolerance,
     missedCount: row.missedCount,
     worstDryDeltaSeconds: row.worstDryDeltaSeconds,
   }));

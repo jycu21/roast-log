@@ -5,6 +5,8 @@ import { RunSheetView } from "./run-sheet";
 import { RouteNotFound, RoutePending } from "../../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
 import { Modal } from "../../../../shared/ui/modal";
+import { profileById } from "../../../../entities/roast/batch-profile";
+import { M10_CONFIG } from "../../../../entities/roast/machine";
 
 /**
  * The run sheet for a saved roast, fetched by id.
@@ -54,7 +56,23 @@ export function RoastRunSheet({
     );
   }
 
-  return (
-    <RunSheetView sheet={runSheetForRoast(roast)} onDismiss={onDismiss} />
-  );
+  const sheet = runSheetForRoast({
+    ...roast,
+    batchProfile: profileById(M10_CONFIG, roast.machineBatchProfileId),
+  });
+
+  // No plan and no recorded batch profile means no targets — and a sheet built
+  // from nothing would look exactly like a sheet built from something.
+  if (!sheet) {
+    return (
+      <Modal onDismiss={onDismiss}>
+        <RouteNotFound
+          title="No run sheet for this roast."
+          detail="It has no plan, and no batch profile was recorded — so there is nothing to build a sheet from."
+        />
+      </Modal>
+    );
+  }
+
+  return <RunSheetView sheet={sheet} onDismiss={onDismiss} />;
 }

@@ -1,14 +1,15 @@
 import {
   addClockRanges,
-  toRange,
   type TargetRange,
 } from "../../../entities/measurement";
+import { formatClock } from "../../../entities/measurement/duration";
+import type {
+  BiasValue,
+  MachineBatchProfile,
+  Range,
+} from "../../../entities/roast/batch-profile";
 import {
-  HEAT_TOLERANCE_META,
-  type HeatToleranceValue,
-} from "../../../entities/green-lot/heat-tolerance";
-import {
-  CUP_GOAL_META,
+  CUP_GOAL_OFFSETS,
   DEFAULT_CUP_GOAL,
   type CupGoalValue,
 } from "../../../entities/roast/cup-goal";
@@ -19,21 +20,40 @@ import {
  * A roast may or may not have a saved plan: planning is optional and Skip is a
  * first-class action in quick entry. Everything downstream (the comparison
  * strip, the advisor) needs targets regardless, so an unplanned roast falls
- * back to its lot's heat-tolerance defaults and SAYS SO — the strip's hint line
- * reads "· lot default" rather than "· planned". Silently pretending an
+ * back to its BATCH PROFILE's own numbers and SAYS SO — the strip's hint line
+ * reads "· profile default" rather than "· planned". Silently pretending an
  * unplanned roast had targets is the failure mode this function exists to
  * prevent.
  *
- * Defaults come from two independent sources:
- *   tolerance → charge, drying
- *   cup goal  → Maillard, development, ΔBT
+ * EVERY NUMBER COMES FROM THE PROFILE. There is no heat-tolerance table and no
+ * fallback to one: a roast whose profile was never recorded gets NO targets
+ * rather than targets borrowed from a classification nobody should have been
+ * asked for.
+ *
+ *   profile      charge, drying, Maillard, development, ΔBT
+ *   charge bias  which of the profile's three charge targets
+ *   cup goal     OFFSETS onto Maillard, development and ΔBT — never drying
  *
  * The first crack target is DERIVED (drying + Maillard) and never stored, so
  * editing either phase moves the window with it.
  */
 
+/** Profile ranges are seconds; plan targets are clock text the user edits. */
+const clockRange = (range: Range | null): TargetRange =>
+  range == null
+    ? { low: "", high: "" }
+    : { low: formatClock(range.min), high: formatClock(range.max) };
+
+const plainRange = (range: Range | null): TargetRange =>
+  range == null ? { low: "", high: "" } : { low: String(range.min), high: String(range.max) };
+
+const offsetBy = (base: Range | null, offset: Range | null): Range | null =>
+  base == null || offset == null
+    ? null
+    : { min: base.min + offset.min, max: base.max + offset.max };
+
 export interface ResolvedPlan {
-  heatTolerance: HeatToleranceValue;
+  chargeBias: BiasValue;
   cupGoal: CupGoalValue;
   chargeTempC: TargetRange;
   drying: TargetRange;
@@ -48,7 +68,7 @@ export interface ResolvedPlan {
 
 /** The shape a saved plan arrives in. Loose so the generated type can satisfy it. */
 export interface SavedPlanFields {
-  heatTolerance: HeatToleranceValue;
+  chargeBias: BiasValue;
   cupGoal: CupGoalValue;
   chargeTempC: TargetRange;
   drying: TargetRange;
@@ -57,48 +77,52 @@ export interface SavedPlanFields {
   deltaBtC: TargetRange;
 }
 
-/** Targets implied by a tolerance and goal, before any editing. */
+/** Targets implied by a profile, a charge bias and a goal, before any editing. */
 export function planDefaults(
-  heatTolerance: HeatToleranceValue,
+  profile: MachineBatchProfile,
+  chargeBias: BiasValue = "STANDARD",
   cupGoal: CupGoalValue = DEFAULT_CUP_GOAL,
 ): SavedPlanFields {
-  const tolerance = HEAT_TOLERANCE_META[heatTolerance];
-  const goal = CUP_GOAL_META[cupGoal];
+  const offsets = CUP_GOAL_OFFSETS[cupGoal];
+  const charge = profile.charge[chargeBias].value;
   return {
-    heatTolerance,
+    chargeBias,
     cupGoal,
-    chargeTempC: toRange(tolerance.chargeRange),
-    drying: toRange(tolerance.dryingRange),
-    maillard: toRange(goal.maillardRange),
-    development: toRange(goal.developmentRange),
-    deltaBtC: toRange(goal.deltaBtRange),
+    // One number, not a range: the profile holds a single target per bias, and
+    // widening it into a window here would invent a tolerance nobody set.
+    chargeTempC: charge
+      ? { low: String(charge.value), high: String(charge.value) }
+      : { low: "", high: "" },
+    // Drying takes no cup-goal offset — no goal claims to move it.
+    drying: clockRange(profile.dryingSeconds.value),
+    maillard: clockRange(offsetBy(profile.maillardSeconds.value, offsets.maillardSeconds.value)),
+    development: clockRange(offsetBy(profile.developmentSeconds.value, offsets.developmentSeconds.value)),
+    deltaBtC: plainRange(offsetBy(profile.deltaBtC.value, offsets.deltaBtC.value)),
   };
 }
 
-/**
- * A fresh plan draft for a lot — what the plan step opens on.
- *
- * The tolerance is pre-selected from the lot but stays overridable: the lot's
- * filing is a starting guess, and the whole point of the "Re-check bean
- * hardness" worklist panel is that it is sometimes wrong.
- */
-export const newPlanDraft = (
-  lotTolerance: HeatToleranceValue,
-): SavedPlanFields => planDefaults(lotTolerance, DEFAULT_CUP_GOAL);
+/** A fresh plan draft — what the plan step opens on once a profile is chosen. */
+export const newPlanDraft = (profile: MachineBatchProfile): SavedPlanFields =>
+  planDefaults(profile, "STANDARD", DEFAULT_CUP_GOAL);
 
 /**
  * Resolve the targets a roast is judged against.
  *
- * `saved` is the roast's own plan if it has one; `lotTolerance` is the lot's
- * current filing, used only as a fallback. A saved plan is a SNAPSHOT — it
- * carries its own tolerance, so re-filing the lot later does not retroactively
- * rewrite what was planned.
+ * `saved` is the roast's own plan if it has one; `profile` is the batch profile
+ * it ran on, used only as a fallback. A saved plan is a SNAPSHOT — it carries
+ * its own bias and goal, so calibrating the profile later does not
+ * retroactively rewrite what was planned.
+ *
+ * NULL when there is neither. A roast with no plan and no recorded profile has
+ * no targets, and inventing some would be the failure this whole design exists
+ * to prevent.
  */
 export function resolvePlan(
   saved: SavedPlanFields | null | undefined,
-  lotTolerance: HeatToleranceValue,
-): ResolvedPlan {
-  const base = saved ?? planDefaults(lotTolerance);
+  profile: MachineBatchProfile | null,
+): ResolvedPlan | null {
+  if (!saved && !profile) return null;
+  const base = saved ?? planDefaults(profile!);
   const firstCrackProjected = addClockRanges(base.drying, base.maillard);
   return {
     ...base,

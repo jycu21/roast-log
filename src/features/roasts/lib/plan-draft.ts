@@ -2,8 +2,8 @@ import {
   formatRange,
   parseRange,
 } from "../../../entities/measurement";
-import type { HeatToleranceValue } from "../../../entities/green-lot/heat-tolerance";
-import type { CupGoalValue } from "../../../entities/roast/cup-goal";
+import type { BiasValue, MachineBatchProfile } from "../../../entities/roast/batch-profile";
+import { DEFAULT_CUP_GOAL, type CupGoalValue } from "../../../entities/roast/cup-goal";
 import { planDefaults, type SavedPlanFields } from "./roast-plan";
 
 /**
@@ -26,7 +26,7 @@ export interface PlanDraft {
    */
   machineId: string | null;
   machineBatchProfileId: string | null;
-  heatTolerance: HeatToleranceValue;
+  chargeBias: BiasValue;
   cupGoal: CupGoalValue;
   chargeTempC: string;
   drying: string;
@@ -36,37 +36,68 @@ export interface PlanDraft {
   referenceRoastId: string | null;
 }
 
-export const newPlanDraft = (
-  lotTolerance: HeatToleranceValue,
-  lastUsedMachineId: string | null = null,
-): PlanDraft => {
-  const defaults = planDefaults(lotTolerance);
+/**
+ * An EMPTY draft. There are no numbers yet, and there cannot be: every one of
+ * them belongs to a batch profile the roaster has not chosen.
+ *
+ * The old draft opened pre-filled from the lot's heat tolerance, which is
+ * exactly the thing that made the numbers look like properties of the coffee.
+ */
+export const newPlanDraft = (lastUsedMachineId: string | null = null): PlanDraft => {
   return {
     // The machine may default from last use; the batch profile may not.
     // Choosing 800 g when the roaster meant 1000 g contaminates the evidence
     // pool far more seriously than defaulting to the usual drum.
     machineId: lastUsedMachineId,
     machineBatchProfileId: null,
-    heatTolerance: defaults.heatTolerance,
-    cupGoal: defaults.cupGoal,
-    chargeTempC: formatRange(defaults.chargeTempC),
-    drying: formatRange(defaults.drying),
-    maillard: formatRange(defaults.maillard),
-    development: formatRange(defaults.development),
-    deltaBtC: formatRange(defaults.deltaBtC),
+    chargeBias: "STANDARD",
+    cupGoal: DEFAULT_CUP_GOAL,
+    chargeTempC: "",
+    drying: "",
+    maillard: "",
+    development: "",
+    deltaBtC: "",
     referenceRoastId: null,
   };
 };
 
 /**
+ * Fill a draft from the profile the roaster just chose.
+ *
+ * Called when the batch profile changes, which is also when everything decided
+ * against the previous one is cleared — see machine-selection.
+ */
+export const withProfileDefaults = (
+  draft: PlanDraft,
+  profile: MachineBatchProfile,
+): PlanDraft => {
+  const defaults = planDefaults(profile, draft.chargeBias, draft.cupGoal);
+  // The profile holds ONE charge target per bias, so it renders as one number.
+  // "211–211" would read as a window the profile never claimed.
+  const charge = defaults.chargeTempC;
+  return {
+    ...draft,
+    chargeTempC:
+      charge.low === charge.high ? charge.low : formatRange(charge),
+    drying: formatRange(defaults.drying),
+    maillard: formatRange(defaults.maillard),
+    development: formatRange(defaults.development),
+    deltaBtC: formatRange(defaults.deltaBtC),
+  };
+};
+
+/**
  * Parse a draft back into bounds for the mutation. Unparseable text falls back
- * to the tolerance/goal default rather than blocking the save — a half-typed
+ * to the profile/goal default rather than blocking the save — a half-typed
  * range should not trap the user in the form.
  */
-export function draftToPlan(draft: PlanDraft): SavedPlanFields {
-  const defaults = planDefaults(draft.heatTolerance, draft.cupGoal);
+export function draftToPlan(
+  draft: PlanDraft,
+  profile: MachineBatchProfile,
+): SavedPlanFields {
+  const defaults = planDefaults(profile, draft.chargeBias, draft.cupGoal);
   return {
-    heatTolerance: draft.heatTolerance,
+    chargeBias: draft.chargeBias,
     cupGoal: draft.cupGoal,
     chargeTempC: parseRange(draft.chargeTempC) ?? defaults.chargeTempC,
     drying: parseRange(draft.drying) ?? defaults.drying,

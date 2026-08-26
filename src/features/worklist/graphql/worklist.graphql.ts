@@ -26,7 +26,6 @@ export const WorkListQuery = graphql(`
         greenLot {
           id
           name
-          heatTolerance
         }
       }
     }

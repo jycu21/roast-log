@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { formatSigned } from "../../../entities/measurement";
-import { HEAT_TOLERANCE_META } from "../../../entities/green-lot/heat-tolerance";
 import { formatReferenceStatus } from "../../../entities/roast/execution";
 import { formatDayMonth, formatPercent } from "../../../shared/lib/format";
 import type {
@@ -126,7 +125,7 @@ export function MobileBoard({
         ))}
       </Group>
 
-      <Group label="Re-check heat tolerance" count={recheckTolerance.length}>
+      <Group label="Drying disagrees with the profile" count={recheckTolerance.length}>
         {recheckTolerance.map((lot) => (
           <Link
             key={lot.lotId}
@@ -145,7 +144,6 @@ export function MobileBoard({
               </span>
               <span className="text-11 text-muted">
                 {[
-                  `Set to ${HEAT_TOLERANCE_META[lot.heatTolerance].label}`,
                   `${lot.missedCount} ${lot.missedCount === 1 ? "roast" : "roasts"} off`,
                   `worst ${formatSigned(lot.worstDryDeltaSeconds)} s`,
                 ].join(" · ")}

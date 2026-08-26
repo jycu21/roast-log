@@ -11,6 +11,13 @@ export type { Range } from "./step-trigger";
 export const BIASES = ["GENTLER", "STANDARD", "STRONGER"] as const;
 export type BiasValue = (typeof BIASES)[number];
 
+/** Display text. The enum never reaches the screen. */
+export const BIAS_LABEL: Record<BiasValue, string> = {
+  GENTLER: "Gentler",
+  STANDARD: "Standard",
+  STRONGER: "Stronger",
+};
+
 /**
  * The source belongs to the NUMBER, not to the sequence.
  *
@@ -107,6 +114,18 @@ export interface MachineBatchProfile {
    */
   firstRoastHeuristicId: string | null;
 }
+
+/**
+ * A configured profile by id, or null.
+ *
+ * The authored profiles are pure constants, so the client may resolve one
+ * without a round trip. It may NOT construct one from a batch size.
+ */
+export const profileById = (
+  machine: Machine,
+  id: string | null | undefined,
+): MachineBatchProfile | null =>
+  id == null ? null : (authoredStartingProfiles(machine).find((p) => p.id === id) ?? null);
 
 export const stepOf = (
   profile: MachineBatchProfile,

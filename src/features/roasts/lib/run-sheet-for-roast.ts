@@ -1,6 +1,6 @@
 import { buildRunSheet, type RunSheet } from "./run-sheet";
 import { resolvePlan, type SavedPlanFields } from "./roast-plan";
-import type { HeatToleranceValue } from "../../../entities/green-lot/heat-tolerance";
+import type { MachineBatchProfile } from "../../../entities/roast/batch-profile";
 
 /**
  * Build a run sheet from a saved roast.
@@ -17,7 +17,9 @@ export interface RunSheetRoast {
   batch: string;
   firstCrackTempC?: number | null;
   dropTempC?: number | null;
-  greenLot: { name: string; heatTolerance: HeatToleranceValue };
+  greenLot: { name: string };
+  /** Null when the roast has no recorded batch profile. */
+  batchProfile?: MachineBatchProfile | null;
   plan?:
     | (SavedPlanFields & {
         referenceRoast?: {
@@ -35,13 +37,18 @@ export interface RunSheetRoast {
     | null;
 }
 
-export function runSheetForRoast(roast: RunSheetRoast): RunSheet {
+export function runSheetForRoast(roast: RunSheetRoast): RunSheet | null {
   const reference = roast.plan?.referenceRoast ?? null;
+  const plan = resolvePlan(roast.plan ?? null, roast.batchProfile ?? null);
+  // No plan and no profile means no targets. A sheet built from nothing would
+  // look exactly like a sheet built from something.
+  if (!plan) return null;
 
   return buildRunSheet({
-    // A roast with no plan still gets a sheet, off the lot's tolerance
-    // defaults — and the header says which it is rather than pretending.
-    plan: resolvePlan(roast.plan ?? null, roast.greenLot.heatTolerance),
+    // A roast with no plan still gets a sheet off its BATCH PROFILE's own
+    // defaults, and the header says which it is rather than pretending. With
+    // neither there is no sheet — see runSheetForRoast's return type.
+    plan,
     lotName: roast.greenLot.name,
     batch: roast.batch,
     reference: reference

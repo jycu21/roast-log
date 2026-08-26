@@ -1,10 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { formatSigned } from "../../../entities/measurement";
 import {
-  HEAT_TOLERANCE_META,
-  type HeatToleranceValue,
-} from "../../../entities/green-lot/heat-tolerance";
-import {
   formatReferenceStatus,
   type CuppingVerdictValue,
   type RoastExecutionValue,
@@ -38,7 +34,6 @@ export interface CupReferenceItem {
 export interface ToleranceRecheckItem {
   lotId: string;
   lotName: string;
-  heatTolerance: HeatToleranceValue;
   missedCount: number;
   worstDryDeltaSeconds: number;
 }
@@ -83,7 +78,7 @@ export function AttentionBand({
       </Panel>
 
       <Panel
-        title="Re-check heat tolerance"
+        title="Drying disagrees with the profile"
         why="drying missing its expected range by more than ±30 s"
         count={recheckTolerance.length}
       >
@@ -101,7 +96,6 @@ export function AttentionBand({
               tag={pad2(lot.missedCount)}
               title={lot.lotName}
               note={[
-                `Set to ${HEAT_TOLERANCE_META[lot.heatTolerance].label}`,
                 `${lot.missedCount} ${lot.missedCount === 1 ? "roast" : "roasts"} off`,
                 `worst ${formatSigned(lot.worstDryDeltaSeconds)} s`,
               ].join(" · ")}

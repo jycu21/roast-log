@@ -8,7 +8,7 @@ import {
   withinRange,
 } from "../../../entities/measurement";
 import { EMPTY } from "../../../shared/lib/format";
-import { HEAT_TOLERANCE_META } from "../../../entities/green-lot/heat-tolerance";
+import { BIAS_LABEL } from "../../../entities/roast/batch-profile";
 import { CUP_GOAL_META } from "../../../entities/roast/cup-goal";
 import type { RoastExecutionValue } from "../../../entities/roast/execution";
 import { weightLossPct } from "./roast-metrics";
@@ -79,9 +79,10 @@ export const DRY_TOLERANCE_SECONDS = 30;
 /** Actual dry end minus the midpoint of the drying target, in whole seconds. */
 export function dryDeltaSeconds(
   dryEndSeconds: number | null | undefined,
-  plan: ResolvedPlan,
+  /** Null when the roast has neither a plan nor a recorded batch profile. */
+  plan: ResolvedPlan | null,
 ): number | null {
-  if (dryEndSeconds == null || dryEndSeconds <= 0) return null;
+  if (dryEndSeconds == null || dryEndSeconds <= 0 || plan == null) return null;
   const mid = rangeMidSeconds(plan.drying);
   if (mid === undefined) return null;
   return Math.round(dryEndSeconds - mid);
@@ -104,25 +105,33 @@ export function deltaBtC(
 
 export function comparisonStrip(
   roast: StripInput,
-  plan: ResolvedPlan,
+  /**
+   * Null when the roast has neither a plan nor a recorded batch profile.
+   *
+   * The strip still renders — the measurements are real and worth seeing — but
+   * every comparison reads "no targets" rather than being scored against
+   * numbers borrowed from somewhere else.
+   */
+  plan: ResolvedPlan | null,
 ): ComparisonStrip {
   const delta = dryDeltaSeconds(roast.dryEndSeconds, plan);
   const dryOk = delta !== null && Math.abs(delta) <= DRY_TOLERANCE_SECONDS;
 
   const fc = roast.firstCrackSeconds;
   const fcLogged = fc != null && fc > 0;
-  const fcIn = fcLogged && withinRange(plan.firstCrackProjected, fc);
+  const fcIn = plan != null && fcLogged && withinRange(plan.firstCrackProjected, fc);
 
   const dbt = deltaBtC(roast.firstCrackTempC, roast.dropTempC);
-  const dbtIn = dbt !== undefined && withinNumericRange(plan.deltaBtC, dbt);
+  const dbtIn = plan != null && dbt !== undefined && withinNumericRange(plan.deltaBtC, dbt);
 
   const loss = weightLossPct(roast);
 
   const dryTone: StripTone =
-    delta === null ? "muted" : dryOk ? "good" : "flag";
-  const fcTone: StripTone = !fcLogged ? "muted" : fcIn ? "good" : "flag";
+    delta === null || plan == null ? "muted" : dryOk ? "good" : "flag";
+  const fcTone: StripTone =
+    !fcLogged || plan == null ? "muted" : fcIn ? "good" : "flag";
   const dbtTone: StripTone =
-    dbt === undefined ? "muted" : dbtIn ? "good" : "flag";
+    dbt === undefined || plan == null ? "muted" : dbtIn ? "good" : "flag";
 
   const cells: StripCell[] = [
     {
@@ -130,7 +139,7 @@ export function comparisonStrip(
       value: delta === null ? EMPTY : `${formatSigned(delta)} s`,
       sub:
         delta === null
-          ? "no dry end logged"
+          ? (plan == null ? "no target — batch profile not recorded" : "no dry end logged")
           : dryOk
             ? "within expected"
             : `past ±${DRY_TOLERANCE_SECONDS} s`,
@@ -142,14 +151,19 @@ export function comparisonStrip(
       value: fcLogged ? formatClock(fc) : EMPTY,
       sub: !fcLogged
         ? "not logged"
-        : `${fcIn ? "within" : "outside"} ${formatRange(plan.firstCrackProjected)}`,
+        : plan == null
+          ? "no target — batch profile not recorded"
+          : `${fcIn ? "within" : "outside"} ${formatRange(plan.firstCrackProjected)}`,
       tone: fcTone,
       subTone: fcTone,
     },
     {
       label: "ΔBT",
       value: dbt === undefined ? EMPTY : `+${dbt}°`,
-      sub: `expected +${formatRange(plan.deltaBtC)}°C`,
+      sub:
+        plan == null
+          ? "no target — batch profile not recorded"
+          : `expected +${formatRange(plan.deltaBtC)}°C`,
       tone: dbtTone,
       subTone: dbtTone,
     },
@@ -165,11 +179,16 @@ export function comparisonStrip(
 
   return {
     cells,
-    hint: [
-      `${HEAT_TOLERANCE_META[plan.heatTolerance].label} heat tolerance`,
-      CUP_GOAL_META[plan.cupGoal].label.toLowerCase(),
-      plan.saved ? "planned" : "lot default",
-    ].join(" · "),
+    hint:
+      plan == null
+        ? "No plan, and no batch profile recorded — nothing to compare against."
+        : [
+            `${BIAS_LABEL[plan.chargeBias]} charge`,
+            CUP_GOAL_META[plan.cupGoal].label.toLowerCase(),
+            // "profile default" rather than "lot default": an unplanned roast
+            // is judged against its batch profile, not a classification.
+            plan.saved ? "planned" : "profile default",
+          ].join(" · "),
     dryDeltaSeconds: delta,
     dryWithinTolerance: dryOk,
     stalled: roast.execution === "STALLED",

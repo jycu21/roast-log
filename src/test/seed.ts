@@ -1,16 +1,14 @@
 import { slugify } from "../shared/lib/slug";
 import { parseClock } from "../entities/measurement";
 import type { RoastStatusValue } from "../entities/roast/status";
-import type {
-  ConfidenceValue,
-  HeatToleranceValue,
-} from "../entities/green-lot/heat-tolerance";
 import type { OutcomeValue } from "../entities/roast/outcome";
 import type {
   CuppingVerdictValue,
   RoastExecutionValue,
 } from "../entities/roast/execution";
 import type { AdvisorStateValue } from "../features/roasts/lib/advisor";
+import { M10_CONFIG } from "../entities/roast/machine";
+import { authoredStartingProfiles } from "../entities/roast/batch-profile";
 import {
   planDefaults,
   type SavedPlanFields,
@@ -106,12 +104,12 @@ const SEED_ROASTS: SeedRoast[] = [
   { batch: "12", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 208, tp: "1:02", dry: "5:36", fc: "8:58", drop: "10:20", fcTemp: 196, dropTemp: 202, status: "READY", score: null, notes: "Rested 6 days. On the table Monday.", tags: [] },
   { batch: "11", date: "31 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 209, tp: "1:00", dry: "5:41", fc: "9:04", drop: "10:26", fcTemp: 195, dropTemp: 202, status: "CUPPED", score: 86.5, notes: "Blueberry compote, jasmine top note, syrupy. Slightly baked finish — drying ran long.", tags: ["Blueberry", "Jasmine", "Syrupy"] },
   { batch: "10", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 214, tp: "1:06", dry: "5:06", fc: "8:31", drop: "9:43", fcTemp: 196, dropTemp: 201, status: "CUPPED", score: 87.25, notes: "Blackcurrant, tomato leaf, hard candy sweetness. The one to copy.", tags: ["Blackcurrant", "Tomato leaf", "Juicy"] },
-  { batch: "09", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 212, tp: "1:08", dry: "5:52", fc: "9:12", drop: "10:28", fcTemp: 193, dropTemp: 197, status: "CUPPED", score: 84.0, notes: "Milk chocolate, green apple acidity, thin body. Stalled before first crack — marked by hand.", tags: ["Cocoa", "Apple", "Thin"] },
+  { batch: "09", date: "29 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 212, tp: "1:08", dry: "6:04", fc: "9:12", drop: "10:28", fcTemp: 193, dropTemp: 197, status: "CUPPED", score: 84.0, notes: "Milk chocolate, green apple acidity, thin body. Stalled before first crack — marked by hand.", tags: ["Cocoa", "Apple", "Thin"] },
   { batch: "08", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 210, tp: "1:14", dry: "5:22", fc: "8:44", drop: "10:02", fcTemp: 195, dropTemp: 201, status: "CUPPED", score: 88.0, notes: "Lychee, rose, candied ginger. Ferment is loud but clean. Keep this profile.", tags: ["Lychee", "Rose", "Ferment"] },
   { batch: "07", date: "28 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 211, tp: "0:58", dry: "5:20", fc: "8:40", drop: "10:06", fcTemp: 196, dropTemp: 203, status: "CUPPED", score: 83.5, notes: "Peanut, cane sugar, low acidity. Fine for the espresso blend base.", tags: ["Peanut", "Cane sugar"] },
   { batch: "06", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 210, tp: "0:56", dry: "5:14", fc: "8:26", drop: "9:36", fcTemp: 197, dropTemp: 204, status: "CUPPED", score: 85.0, notes: "Strawberry, faint ash on the finish. Charge too hot for this lot.", tags: ["Strawberry", "Ashy"] },
   { batch: "05", date: "26 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Kenya Kiambu AA", origin: "Kenya", process: "Washed", charge: 213, tp: "1:07", dry: "5:12", fc: "8:34", drop: "9:52", fcTemp: 196, dropTemp: 202, status: "CUPPED", score: 86.0, notes: "Grapefruit, brown sugar, big body. A touch roasty at the end of the cup.", tags: ["Grapefruit", "Brown sugar"] },
-  { batch: "04", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 211, tp: "1:10", dry: "5:44", fc: "9:06", drop: "10:22", fcTemp: 194, dropTemp: 200, status: "CUPPED", score: 85.5, notes: "Caramel, red apple, almond. Rounder than batch 09 — the longer dev fixed it.", tags: ["Caramel", "Almond"] },
+  { batch: "04", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Guatemala Huehue", origin: "Huehuetenango", process: "Washed", charge: 211, tp: "1:10", dry: "6:00", fc: "9:06", drop: "10:22", fcTemp: 194, dropTemp: 200, status: "CUPPED", score: 85.5, notes: "Caramel, red apple, almond. Rounder than batch 09 — the longer dev fixed it.", tags: ["Caramel", "Almond"] },
   { batch: "03", date: "24 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Brazil Fazenda Rainha", origin: "Sul de Minas", process: "Pulped natural", charge: 212, tp: "1:01", dry: "5:18", fc: "8:36", drop: "9:58", fcTemp: 195, dropTemp: 202, status: "CUPPED", score: 82.75, notes: "Flat. Green coffee is tired — last of this lot.", tags: ["Flat", "Woody"] },
   { batch: "02", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Colombia El Paraiso", origin: "Cauca", process: "Anaerobic", charge: 209, tp: "1:12", dry: "5:30", fc: "8:48", drop: "10:12", fcTemp: 194, dropTemp: 201, status: "CUPPED", score: 86.75, notes: "Tropical, boozy, sweet. Slightly under — ferment reads muddled.", tags: ["Tropical", "Boozy"] },
   { batch: "01", date: "22 JUL", roaster: "Kaleido M10", green: 600, out: 512, bean: "Ethiopia Guji Uraga", origin: "Guji", process: "Natural", charge: 207, tp: "0:59", dry: "5:46", fc: "9:10", drop: "10:24", fcTemp: 196, dropTemp: 202, status: "CUPPED", score: 87.0, notes: "Benchmark roast. Blueberry, dark chocolate, dense sweetness.", tags: ["Blueberry", "Chocolate", "Dense"] },
@@ -136,37 +134,45 @@ const LOT_DETAIL: Record<
 };
 
 /**
- * Measured properties and the filed heat tolerance, per lot.
+ * Measured properties, per lot.
  *
- * Guatemala Huehue is filed HIGH at LOW confidence and its drying runs long on
- * every batch (09 at +42 s, 04 at +34 s against a 5:10 midpoint) — that pair is
- * the standing "Re-check bean hardness" case on the Today board, and the seed
- * exists to make it appear without anyone having to log a roast first.
+ * Guatemala Huehue's drying runs long on every batch — 09 at +39 s and 04 at
+ * +35 s against the 600 g profile's 5:25 midpoint. That pair is the standing
+ * "this lot disagrees with its neighbours" case on the Today board, and the
+ * seed exists to make it appear without anyone having to log a roast first.
+ *
+ * Both were pushed out by ~12 s when drying moved from the heat-tolerance
+ * table (5:00-5:20) onto the batch profile (5:15-5:35). The roasts did not
+ * change; what they are judged against did, and the demo has to keep
+ * demonstrating the state it was written for.
  */
 const LOT_META: Record<
   string,
   {
     density: number;
     moisture: number;
-    tolerance: HeatToleranceValue;
-    confidence: ConfidenceValue;
   }
 > = {
-  "Kenya Kiambu AA": { density: 842, moisture: 10.4, tolerance: "HIGH", confidence: "HIGH" },
-  "Colombia El Paraiso": { density: 781, moisture: 11.2, tolerance: "LOW", confidence: "MEDIUM" },
-  "Ethiopia Guji Uraga": { density: 724, moisture: 10.9, tolerance: "LOW", confidence: "MEDIUM" },
-  "Guatemala Huehue": { density: 806, moisture: 10.6, tolerance: "HIGH", confidence: "LOW" },
-  "Brazil Fazenda Rainha": { density: 758, moisture: 10.1, tolerance: "MEDIUM", confidence: "HIGH" },
+  "Kenya Kiambu AA": { density: 842, moisture: 10.4 },
+  "Colombia El Paraiso": { density: 781, moisture: 11.2 },
+  "Ethiopia Guji Uraga": { density: 724, moisture: 10.9 },
+  "Guatemala Huehue": { density: 806, moisture: 10.6 },
+  "Brazil Fazenda Rainha": { density: 758, moisture: 10.1 },
 };
 
 /**
  * Saved plans, by batch. Only batch 10 has one — every other roast falls back
- * to its lot's tolerance defaults, which is what exercises the strip's
- * "· lot default" hint.
+ * to its BATCH PROFILE's own defaults, which is what exercises the strip's
+ * "· profile default" hint.
  */
+/** Every seeded roast is the M10 at 600 g — declared by the fixture, not inferred. */
+const SEEDED_PROFILE = authoredStartingProfiles(M10_CONFIG).find(
+  (p) => p.nominalBatchSizeG === 600,
+)!;
+
 const SEED_PLANS: Record<string, StoredPlan> = {
   "10": {
-    ...planDefaults("HIGH", "FRUITY_BLACK"),
+    ...planDefaults(SEEDED_PROFILE, "STRONGER", "FRUITY_BLACK"),
     referenceRoastId: null,
   },
 };
@@ -226,8 +232,6 @@ export interface GreenLotRecord {
   remainingGrams: number;
   densityGramsPerLitre: number | null;
   moisturePct: number | null;
-  heatTolerance: HeatToleranceValue;
-  toleranceConfidence: ConfidenceValue;
 }
 
 export interface CuppingRecord extends CupValues {
@@ -323,8 +327,6 @@ export function buildSeed(): SeedData {
       moisturePct: meta?.moisture ?? null,
       // A lot with nothing measured still has to answer the tolerance question;
       // MEDIUM at LOW confidence is the "unsure" default the design describes.
-      heatTolerance: meta?.tolerance ?? "MEDIUM",
-      toleranceConfidence: meta?.confidence ?? "LOW",
     });
   }
 

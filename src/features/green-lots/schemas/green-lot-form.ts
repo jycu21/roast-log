@@ -1,8 +1,4 @@
 import { z } from "zod";
-import {
-  CONFIDENCES,
-  HEAT_TOLERANCES,
-} from "../../../entities/green-lot/heat-tolerance";
 
 /**
  * The green lot sheet's form contract.
@@ -57,8 +53,6 @@ export const greenLotFormSchema = z.object({
   density: optionalNumberText("Density is a whole number of g/L."),
   moisture: optionalNumberText("Moisture is a percentage, e.g. 10.4."),
 
-  heatTolerance: z.enum(HEAT_TOLERANCES),
-  toleranceConfidence: z.enum(CONFIDENCES),
 });
 
 export type GreenLotFormValues = z.input<typeof greenLotFormSchema>;

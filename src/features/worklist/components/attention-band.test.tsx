@@ -43,12 +43,12 @@ describe("the attention band", () => {
 
   it("flags the lot whose drying keeps missing, with its worst miss", async () => {
     renderApp("/worklist");
-    const recheck = await findPanel("Re-check heat tolerance");
+    const recheck = await findPanel("Drying disagrees with the profile");
 
     expect(within(recheck).getByText("Guatemala Huehue")).toBeInTheDocument();
     // Batches 09 (+42) and 04 (+34) against a 5:10 midpoint.
     expect(
-      within(recheck).getByText("Set to High · 2 roasts off · worst +42 s"),
+      within(recheck).getByText("2 roasts off · worst +39 s"),
     ).toBeInTheDocument();
   });
 
@@ -59,14 +59,14 @@ describe("the attention band", () => {
       within(await findPanel("Cup this reference roast")).getByText("01"),
     ).toBeInTheDocument();
     expect(
-      within(await findPanel("Re-check heat tolerance")).getByText("01"),
+      within(await findPanel("Drying disagrees with the profile")).getByText("01"),
     ).toBeInTheDocument();
   });
 
   it("sends each row somewhere it can be acted on", async () => {
     renderApp("/worklist");
     const references = await findPanel("Cup this reference roast");
-    const recheck = await findPanel("Re-check heat tolerance");
+    const recheck = await findPanel("Drying disagrees with the profile");
 
     // The reference opens the cupping sheet; the lot opens its editor.
     expect(

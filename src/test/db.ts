@@ -14,12 +14,12 @@ import {
   PROBAT_P12_CONFIG,
   type Machine,
 } from "../entities/roast/machine";
-import { authoredStartingProfiles } from "../entities/roast/batch-profile";
+import {
+  authoredStartingProfiles,
+  type BiasValue,
+  type MachineBatchProfile,
+} from "../entities/roast/batch-profile";
 import type { RoastStatusValue } from "../entities/roast/status";
-import type {
-  ConfidenceValue,
-  HeatToleranceValue,
-} from "../entities/green-lot/heat-tolerance";
 import { approvesOnSave, type OutcomeValue } from "../entities/roast/outcome";
 import {
   formatRange,
@@ -126,17 +126,32 @@ const shapeRange = (range: TargetRange) => ({
  * The plan as the schema exposes it. `firstCrackProjected` is derived here on
  * read (drying + Maillard) and never stored — same rule as weight loss and DTR.
  */
+/**
+ * The batch profile a roast ran on, or null when it was never recorded.
+ *
+ * Never inferred from greenInGrams. A legacy roast simply has no profile, and
+ * therefore no targets — which is the honest answer.
+ */
+function profileForRoast(record: RoastRecord): MachineBatchProfile | null {
+  if (record.machineBatchProfileId == null) return null;
+  return (
+    authoredStartingProfiles(M10_CONFIG).find(
+      (p) => p.id === record.machineBatchProfileId,
+    ) ?? null
+  );
+}
+
 function shapePlan(record: RoastRecord) {
   if (!record.plan) return null;
-  const lot = lotById(record.greenLotId);
-  const resolved = resolvePlan(record.plan, lot?.heatTolerance ?? "MEDIUM");
+  const resolved = resolvePlan(record.plan, profileForRoast(record));
+  if (!resolved) return null;
   const referenceId = record.plan.referenceRoastId;
   const reference = referenceId
     ? data.roasts.find((r) => r.id === referenceId)
     : undefined;
   return {
     __typename: "RoastPlan" as const,
-    heatTolerance: resolved.heatTolerance,
+    chargeBias: resolved.chargeBias,
     cupGoal: resolved.cupGoal,
     chargeTempC: shapeRange(resolved.chargeTempC),
     drying: shapeRange(resolved.drying),
@@ -291,8 +306,6 @@ export function shapeGreenLot(record: GreenLotRecord) {
     remainingGrams: record.remainingGrams,
     densityGramsPerLitre: record.densityGramsPerLitre,
     moisturePct: record.moisturePct,
-    heatTolerance: record.heatTolerance,
-    toleranceConfidence: record.toleranceConfidence,
     stats: {
       __typename: "GreenLotStats" as const,
       roastCount: roasts.length,
@@ -335,6 +348,7 @@ function shapeRoastCore(record: RoastRecord) {
     chargeTempC: record.chargeTempC,
     turningPointSeconds: record.turningPointSeconds,
     turningPointTempC: record.turningPointTempC,
+    machineBatchProfileId: record.machineBatchProfileId,
     dryEndSeconds: record.dryEndSeconds,
     dryEndTempC: record.dryEndTempC,
     firstCrackSeconds: record.firstCrackSeconds,
@@ -621,7 +635,7 @@ export function queryAttention() {
     const misses = data.roasts
       .filter((r) => r.greenLotId === lot.id)
       .map((r) =>
-        dryDeltaSeconds(r.dryEndSeconds, resolvePlan(r.plan, lot.heatTolerance)),
+        dryDeltaSeconds(r.dryEndSeconds, resolvePlan(r.plan, profileForRoast(r))),
       )
       .filter(
         (d): d is number => d !== null && Math.abs(d) > DRY_TOLERANCE_SECONDS,
@@ -713,7 +727,7 @@ const roastById = (id: string): RoastRecord => {
 
 export function saveRoastPlan(input: {
   roastId: string;
-  heatTolerance: HeatToleranceValue;
+  chargeBias: BiasValue;
   cupGoal: CupGoalValue;
   chargeTempC: TargetRange;
   drying: TargetRange;
@@ -725,7 +739,7 @@ export function saveRoastPlan(input: {
   const record = roastById(input.roastId);
   // Stored as a snapshot: re-filing the lot later must not rewrite this.
   record.plan = {
-    heatTolerance: input.heatTolerance,
+    chargeBias: input.chargeBias,
     cupGoal: input.cupGoal,
     chargeTempC: input.chargeTempC,
     drying: input.drying,
@@ -925,8 +939,6 @@ export function logRoast(input: {
         densityGramsPerLitre: null,
         moisturePct: null,
         // Nothing measured yet, so the tolerance is a guess and says so.
-        heatTolerance: "MEDIUM",
-        toleranceConfidence: "LOW",
       };
       data.greenLots.push(lot);
     }
@@ -1081,8 +1093,6 @@ export interface GreenLotInputArgs {
   remainingGrams?: number | null;
   densityGramsPerLitre?: number | null;
   moisturePct?: number | null;
-  heatTolerance?: HeatToleranceValue | null;
-  toleranceConfidence?: ConfidenceValue | null;
 }
 
 export function createGreenLot(input: GreenLotInputArgs) {
@@ -1100,8 +1110,6 @@ export function createGreenLot(input: GreenLotInputArgs) {
     remainingGrams: input.remainingGrams ?? 0,
     densityGramsPerLitre: input.densityGramsPerLitre ?? null,
     moisturePct: input.moisturePct ?? null,
-    heatTolerance: input.heatTolerance ?? "MEDIUM",
-    toleranceConfidence: input.toleranceConfidence ?? "LOW",
   };
   data.greenLots.push(record);
   return {
@@ -1136,10 +1144,6 @@ export function updateGreenLot(id: string, input: GreenLotInputArgs) {
   // Tolerance and confidence are non-null on the record, so absent means
   // "leave what the server holds" — a partial update cannot silently re-file
   // a lot's tolerance.
-  if (input.heatTolerance != null) record.heatTolerance = input.heatTolerance;
-  if (input.toleranceConfidence != null) {
-    record.toleranceConfidence = input.toleranceConfidence;
-  }
 
   // Renaming a lot changes what every roast under it displays. Return them so
   // the cache can patch in place instead of refetching the log.

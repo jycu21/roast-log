@@ -14,6 +14,8 @@ import { photoRejection, uploadCurvePhoto } from "../../lib/curve-photo";
 import { useModalShell } from "../../../../shared/ui/use-modal-shell";
 import { onSaved } from "../../../../shared/lib/on-saved";
 import { EMPTY } from "../../../../shared/lib/format";
+import { profileById } from "../../../../entities/roast/batch-profile";
+import { M10_CONFIG } from "../../../../entities/roast/machine";
 import { formatClock } from "../../../../entities/measurement";
 import { formatReferenceStatus } from "../../../../entities/roast/execution";
 import { PlanStep, type ReferenceOption } from "./plan-step";
@@ -124,6 +126,10 @@ export function QuickEntry({
   });
   const profiles = profilesQuery.data?.machineBatchProfiles ?? [];
 
+  // The full configured profile behind the chosen id. The query returns
+  // identity only; the numbers live in the authored configuration.
+  const chosenProfile = profileById(M10_CONFIG, plan?.machineBatchProfileId);
+
   const evidenceQuery = useQuery(ObservedDeltaBtQuery, {
     skip: plan === null || plan.machineBatchProfileId === null,
     variables: {
@@ -132,8 +138,6 @@ export function QuickEntry({
       excludeRoastId: null,
     },
   });
-
-  const lotTolerance = matched?.heatTolerance ?? "MEDIUM";
 
   const references: ReferenceOption[] = (
     referenceQuery.data?.roasts.edges ?? []
@@ -158,6 +162,9 @@ export function QuickEntry({
   };
 
   const submit = async (attach: PlanDraft | null = null) => {
+    // A plan's numbers all belong to a batch profile. Saving one without it
+    // would store figures with nothing to say where they came from.
+    const planToSave = attach && chosenProfile ? attach : null;
     // Uploading before the mutation, not after: `curvePhotoUrl` is part of the
     // roast, and a save that succeeds without its photo is the one failure
     // this screen cannot afford.
@@ -202,13 +209,13 @@ export function QuickEntry({
                 origin: matched?.origin ?? null,
                 process: matched?.process ?? null,
                 processSlug: null,
-                heatTolerance: matched?.heatTolerance ?? "MEDIUM",
               },
               roaster: null,
               greenInGrams: null,
               roastedOutGrams: null,
               firstCrackSeconds: null,
               dropSeconds: null,
+              machineBatchProfileId: null,
               dryEndSeconds: null,
               dryEndTempC: null,
               turningPointSeconds: null,
@@ -264,14 +271,14 @@ export function QuickEntry({
         // second round trip rather than part of logRoast. Failing here must not
         // lose the roast — it is already saved — so the plan write is awaited
         // separately and the overlay closes either way.
-        if (attach && saved) {
+        if (planToSave && chosenProfile && saved) {
           onSaved(
             savePlan({
               variables: {
                 input: {
                   roastId: saved.id,
-                  ...draftToPlan(attach),
-                  referenceRoastId: attach.referenceRoastId,
+                  ...draftToPlan(planToSave, chosenProfile),
+                  referenceRoastId: planToSave.referenceRoastId,
                 },
               },
             }),
@@ -287,9 +294,9 @@ export function QuickEntry({
   // Built from the DRAFT, so the sheet reflects what is on screen rather than
   // anything saved — the whole point is to read it before the roast exists.
   const runSheet =
-    plan && runSheetOpen
+    plan && runSheetOpen && chosenProfile
       ? buildRunSheet({
-          plan: resolvePlan(draftToPlan(plan), lotTolerance),
+          plan: resolvePlan(draftToPlan(plan, chosenProfile), chosenProfile)!,
           lotName: matched?.name ?? (typed || "Untitled lot"),
           reference: (() => {
             const picked = referenceQuery.data?.roasts.edges.find(
@@ -369,8 +376,6 @@ export function QuickEntry({
             draft={plan}
             onChange={setPlan}
             lotName={matched?.name ?? (typed || "Untitled lot")}
-            lotTolerance={lotTolerance}
-            lotConfidence={matched?.toleranceConfidence ?? "LOW"}
             references={references}
             deltaBtEvidence={evidenceQuery.data?.observedDeltaBt ?? null}
             onBack={() => setPlan(null)}
@@ -488,7 +493,7 @@ export function QuickEntry({
               draft rather than replacing it. */}
           <button
             type="button"
-            onClick={() => setPlan(newPlanDraft(lotTolerance))}
+            onClick={() => setPlan(newPlanDraft())}
             disabled={saving}
             className="cursor-pointer bg-ink px-6 py-3.25 text-11 font-semibold tracking-label-md uppercase text-paper disabled:opacity-40"
           >

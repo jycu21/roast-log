@@ -185,35 +185,19 @@ type GreenLot {
   "Moisture content as a percentage, e.g. 10.4."
   moisturePct: Float
 
-  """
-  How much charge heat this coffee takes.
-
-  Dense, fresh, washed coffees are usually HIGH; wet-hulled, older or
-  low-density coffees are LOW; unsure means MEDIUM. Sets the charge and drying
-  half of a roast plan — see RoastPlan.
-  """
-  heatTolerance: HeatTolerance!
-  "How sure the heat-tolerance call is. Shown beside it, never inferred."
-  toleranceConfidence: Confidence!
-
   stats: GreenLotStats!
 }
 
 """
-Heat tolerance bands. The names are the display labels; each carries a charge
-temperature consequence that is always shown on the option itself
-(HIGH 213°C · MEDIUM 211°C · LOW 209°C).
+A first-roast decision, resolved into a temperature by the selected batch
+profile. NOT a measured property of the coffee — there is no scale of "heat
+tolerance" behind it, and the same bias means different numbers on different
+profiles.
 """
-enum HeatTolerance {
-  HIGH
-  MEDIUM
-  LOW
-}
-
-enum Confidence {
-  HIGH
-  MEDIUM
-  LOW
+enum Bias {
+  GENTLER
+  STANDARD
+  STRONGER
 }
 
 """
@@ -282,6 +266,14 @@ type Roast {
   greenLot: GreenLot!
   "Nullable: a retired roaster can be deleted only when no roast references it."
   roaster: Roaster
+
+  """
+  THE numeric-evidence key: which machine, at which batch size.
+
+  Null on a roast logged before profiles existed. Never inferred from
+  greenInGrams — that is what the scale read, not what the roaster chose.
+  """
+  machineBatchProfileId: ID
 
   # -- Raw measurements. Stored. -------------------------------------------
   greenInGrams: Int
@@ -421,8 +413,13 @@ goal (Maillard, development, ΔBT); every range is then editable. The first
 crack target is DERIVED as drying + Maillard and is never stored.
 """
 type RoastPlan {
-  "Snapshot of the lot's tolerance at planning time — the lot may change later."
-  heatTolerance: HeatTolerance!
+  """
+  Which of the batch profile's three charge targets this plan chose.
+
+  A DECISION, not a property of the coffee. Snapshotted at planning time, so
+  calibrating the profile later does not rewrite what was planned.
+  """
+  chargeBias: Bias!
   cupGoal: CupGoal!
 
   chargeTempC: TargetRange!
@@ -878,7 +875,7 @@ firstCrackProjected is absent on purpose: it is derived as drying + Maillard.
 """
 input RoastPlanInput {
   roastId: ID!
-  heatTolerance: HeatTolerance!
+  chargeBias: Bias!
   cupGoal: CupGoal!
   chargeTempC: TargetRangeInput!
   drying: TargetRangeInput!
@@ -958,13 +955,6 @@ input GreenLotInput {
   remainingGrams: Int
   densityGramsPerLitre: Int
   moisturePct: Float
-  """
-  Optional so a partial update cannot silently re-file a lot's tolerance.
-  Absent means "leave what the server holds" — the same rule remainingGrams
-  already follows.
-  """
-  heatTolerance: HeatTolerance
-  toleranceConfidence: Confidence
 }
 
 type GreenLotPayload {

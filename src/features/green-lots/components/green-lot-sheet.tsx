@@ -17,16 +17,6 @@ import { Modal, ModalHeader } from "../../../shared/ui/modal";
 import { RouteNotFound, RoutePending } from "../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../shared/errors/app-error-boundary";
 import { onSaved } from "../../../shared/lib/on-saved";
-import { Tip } from "../../../shared/ui/tip";
-import {
-  CONFIDENCES,
-  CONFIDENCE_LABEL,
-  HEAT_TOLERANCES,
-  HEAT_TOLERANCE_META,
-  HEAT_TOLERANCE_TIP,
-  type ConfidenceValue,
-  type HeatToleranceValue,
-} from "../../../entities/green-lot/heat-tolerance";
 
 /**
  * The green lot sheet, ported from the design. Doubles as create and edit —
@@ -74,10 +64,6 @@ export function GreenLotSheet({
       process: lot?.process ?? "",
       density: lot?.densityGramsPerLitre?.toString() ?? "",
       moisture: lot?.moisturePct?.toString() ?? "",
-      // A lot with nothing measured still has to answer the question, so the
-      // "unsure" pair is the default rather than an empty state.
-      heatTolerance: lot?.heatTolerance ?? "MEDIUM",
-      toleranceConfidence: lot?.toleranceConfidence ?? "LOW",
     },
   });
 
@@ -124,8 +110,6 @@ export function GreenLotSheet({
       densityGramsPerLitre:
         parsed.density === undefined ? null : Math.round(Number(parsed.density)),
       moisturePct: parsed.moisture === undefined ? null : Number(parsed.moisture),
-      heatTolerance: parsed.heatTolerance,
-      toleranceConfidence: parsed.toleranceConfidence,
     };
 
     const run: Promise<unknown> = lot
@@ -201,17 +185,6 @@ export function GreenLotSheet({
             {...form.register("moisture")}
           />
         </div>
-
-        <ToleranceField
-          tolerance={form.watch("heatTolerance")}
-          confidence={form.watch("toleranceConfidence")}
-          onTolerance={(value) =>
-            form.setValue("heatTolerance", value, { shouldDirty: true })
-          }
-          onConfidence={(value) =>
-            form.setValue("toleranceConfidence", value, { shouldDirty: true })
-          }
-        />
 
         <ProcessField
           value={form.watch("process") ?? ""}
@@ -415,84 +388,3 @@ const Field = ({
     ) : null}
   </label>
 );
-
-
-/**
- * Heat tolerance and confidence, side by side on one rule-separated row.
- *
- * The tolerance chips carry their charge consequence in the label ("High ·
- * 213°C") because the temperature is the whole reason the choice matters —
- * a bare High/Medium/Low would make it look like a taste preference.
- *
- * The two controls are styled differently on purpose, and that asymmetry is
- * the design's: tolerance is a 2px brass-on-white selection because it drives
- * the plan, confidence is a plain ink chip because it only qualifies it.
- */
-function ToleranceField({
-  tolerance,
-  confidence,
-  onTolerance,
-  onConfidence,
-}: {
-  tolerance: HeatToleranceValue;
-  confidence: ConfidenceValue;
-  onTolerance: (value: HeatToleranceValue) => void;
-  onConfidence: (value: ConfidenceValue) => void;
-}) {
-  return (
-    <div className="grid grid-cols-1 items-end gap-6 rule-b-ink px-6 py-5 sm:grid-cols-[1fr_auto] sm:px-8">
-      <div className="flex flex-col gap-3">
-        <span className="flex items-center gap-2 text-9 font-semibold tracking-caps-md uppercase text-muted">
-          Heat tolerance
-          <Tip text={HEAT_TOLERANCE_TIP} label="About heat tolerance" />
-        </span>
-        <div className="flex flex-wrap gap-2">
-          {HEAT_TOLERANCES.map((value) => {
-            const on = tolerance === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={on}
-                onClick={() => onTolerance(value)}
-                className={[
-                  "border-2 px-4 py-2.5 text-10 font-semibold tracking-label-md uppercase whitespace-nowrap",
-                  on
-                    ? "border-brass bg-white text-brass"
-                    : "border-hair bg-transparent text-dim",
-                ].join(" ")}
-              >
-                {HEAT_TOLERANCE_META[value].chip}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-3">
-        <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-          Confidence
-        </span>
-        <div className="flex gap-2">
-          {CONFIDENCES.map((value) => {
-            const on = confidence === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={on}
-                onClick={() => onConfidence(value)}
-                className={[
-                  "border border-ink px-4 py-2.5 text-10 font-semibold tracking-label-md uppercase",
-                  on ? "bg-ink text-paper" : "bg-transparent text-ink",
-                ].join(" ")}
-              >
-                {CONFIDENCE_LABEL[value]}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}

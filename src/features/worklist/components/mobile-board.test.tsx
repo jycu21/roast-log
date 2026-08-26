@@ -28,7 +28,7 @@ describe("the mobile Today board", () => {
       "Add details",
       "Wait",
       "Cup this reference roast",
-      "Re-check heat tolerance",
+      "Drying disagrees with the profile",
     ]);
   });
 
@@ -62,10 +62,10 @@ describe("the mobile Today board", () => {
     expect(within(references).getByText("Guatemala Huehue")).toBeInTheDocument();
 
     const recheck = within(mobile).getByRole("region", {
-      name: "Re-check heat tolerance",
+      name: "Drying disagrees with the profile",
     });
     expect(
-      within(recheck).getByText(/Set to High · 2 roasts off · worst \+42 s/),
+      within(recheck).getByText(/2 roasts off · worst \+39 s/),
     ).toBeInTheDocument();
   });
 

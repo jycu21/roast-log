@@ -5,9 +5,12 @@ import {
   rangeNumbers,
   rangeSeconds,
 } from "../../../entities/measurement";
-import { HEAT_TOLERANCE_META } from "../../../entities/green-lot/heat-tolerance";
+import { BIAS_LABEL } from "../../../entities/roast/batch-profile";
 import { CUP_GOAL_META } from "../../../entities/roast/cup-goal";
 import type { ResolvedPlan } from "./roast-plan";
+
+/** What a cell shows when the plan holds no number for it. */
+const EMPTY_TEXT = "—";
 
 /**
  * The run sheet — the plan turned into something you can follow at the machine.
@@ -141,9 +144,9 @@ export function buildRunSheet({
   let turningPoint = DEFAULT_TURNING_POINT;
 
   const chargeBounds = rangeNumbers(plan.chargeTempC);
-  let chargeText = chargeBounds
-    ? `${formatRange(plan.chargeTempC)}°`
-    : `${HEAT_TOLERANCE_META[plan.heatTolerance].chargeTempC}°`;
+  // No fallback table. A plan without a charge target says so rather than
+  // borrowing a number from a classification nobody should have been asked for.
+  let chargeText = chargeBounds ? `${formatRange(plan.chargeTempC)}°` : EMPTY_TEXT;
 
   let firstCrackBt = lastLoggedBeadTemps?.firstCrackTempC ?? null;
   let dropBt = lastLoggedBeadTemps?.dropTempC ?? null;
@@ -363,19 +366,19 @@ export function buildRunSheet({
     },
   ];
 
-  const tolerance = HEAT_TOLERANCE_META[plan.heatTolerance].label;
+  const bias = BIAS_LABEL[plan.chargeBias];
   const goal = CUP_GOAL_META[plan.cupGoal].label.toLowerCase();
 
   return {
     lotName: lotName || "Untitled lot",
-    subtitle: [batch ? `Batch ${batch}` : null, `${tolerance} heat tolerance`, goal]
+    subtitle: [batch ? `Batch ${batch}` : null, `${bias} charge`, goal]
       .filter(Boolean)
       .join(" · "),
     derivation: reference
       ? `Time and BT guides from batch ${reference.batch} · ${reference.lotName}`
       : plan.saved
         ? "Derived from the plan"
-        : `Generic sheet · ${tolerance.toLowerCase()} heat tolerance, omni defaults — no plan saved`,
+        : `Generic sheet · ${bias.toLowerCase()} charge, omni defaults — no plan saved`,
     // Brass when it came from a real roast, amber when there is no plan at all
     // — the reader should know at a glance how much to trust the times.
     derivationToneClass: reference

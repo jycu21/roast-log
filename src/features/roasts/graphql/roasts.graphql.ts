@@ -61,7 +61,6 @@ export const RoastRowFragment = graphql(`
       origin
       process
       processSlug
-      heatTolerance
     }
     roaster {
       id
@@ -71,6 +70,7 @@ export const RoastRowFragment = graphql(`
     roastedOutGrams
     firstCrackSeconds
     dropSeconds
+    machineBatchProfileId
     dryEndSeconds
     dryEndTempC
     turningPointSeconds
@@ -96,7 +96,7 @@ export const RoastDetailFragment = graphql(`
     cuppingVerdict
     isReference
     plan {
-      heatTolerance
+      chargeBias
       cupGoal
       chargeTempC { low high display }
       drying { low high display }
@@ -263,8 +263,6 @@ export const RoastEntryOptionsQuery = graphql(`
       origin
       process
       remainingGrams
-      heatTolerance
-      toleranceConfidence
     }
   }
 `);
@@ -406,7 +404,7 @@ export const SaveRoastPlanMutation = graphql(`
       roast {
         id
         plan {
-          heatTolerance
+          chargeBias
           cupGoal
           chargeTempC { low high display }
           drying { low high display }

@@ -4,18 +4,11 @@ import {
   parseRange,
   toRange,
 } from "../../../../entities/measurement";
-import {
-  CONFIDENCE_LABEL,
-  HEAT_TOLERANCES,
-  HEAT_TOLERANCE_META,
-  HEAT_TOLERANCE_TIP,
-  type ConfidenceValue,
-  type HeatToleranceValue,
-} from "../../../../entities/green-lot/heat-tolerance";
 import { CUP_GOALS, CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
 import { EMPTY } from "../../../../shared/lib/format";
-import { Tip } from "../../../../shared/ui/tip";
-import type { PlanDraft } from "../../lib/plan-draft";
+import { withProfileDefaults, type PlanDraft } from "../../lib/plan-draft";
+import { BIASES, BIAS_LABEL, profileById } from "../../../../entities/roast/batch-profile";
+import { M10_CONFIG } from "../../../../entities/roast/machine";
 import {
   planningAvailability,
   profilesForMachine,
@@ -61,8 +54,6 @@ export function PlanStep({
   draft,
   onChange,
   lotName,
-  lotTolerance,
-  lotConfidence,
   machines,
   profiles,
   references,
@@ -76,8 +67,6 @@ export function PlanStep({
   draft: PlanDraft;
   onChange: (next: PlanDraft) => void;
   lotName: string;
-  lotTolerance: HeatToleranceValue;
-  lotConfidence: ConfidenceValue;
   machines: readonly MachineOption[];
   /** Every machine's profiles. Filtered to the selected machine below. */
   profiles: readonly ProfileOption[];
@@ -91,6 +80,9 @@ export function PlanStep({
   saving: boolean;
 }) {
   const machineProfiles = profilesForMachine(profiles, draft.machineId);
+  // The full profile, with its numbers. The query's ProfileOption carries only
+  // identity — the charge targets live in the authored configuration.
+  const configuredProfile = profileById(M10_CONFIG, draft.machineBatchProfileId);
   const selectedMachine = machines.find((m) => m.id === draft.machineId) ?? null;
   const selectedProfile =
     machineProfiles.find((p) => p.id === draft.machineBatchProfileId) ?? null;
@@ -114,43 +106,43 @@ export function PlanStep({
           and two identical yellow chips read as two different batches. */}
       <div className="rule-b px-6 py-3 sm:px-8">
         <span className="text-12 text-muted">
-          {lotName} · {HEAT_TOLERANCE_META[lotTolerance].label} from the lot ·
-          confidence {CONFIDENCE_LABEL[lotConfidence].toLowerCase()}
+          {lotName}
+          {configuredProfile
+            ? ` · ${configuredProfile.nominalBatchSizeG} g on ${configuredProfile.machineId}`
+            : " · no batch profile chosen yet"}
         </span>
       </div>
 
       <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">
-        <span className="flex items-center gap-2 text-9 font-semibold tracking-caps-md uppercase text-muted">
-          First charge — pick the nearest, drying time will correct it
-          <Tip text={HEAT_TOLERANCE_TIP} label="About heat tolerance" />
+        <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+          First charge
         </span>
         <div className="flex flex-wrap gap-2">
-          {HEAT_TOLERANCES.map((value) => {
-            const on = draft.heatTolerance === value;
+          {BIASES.map((value) => {
+            const on = draft.chargeBias === value;
+            const target = configuredProfile?.charge[value].value;
             return (
               <button
                 key={value}
                 type="button"
                 aria-pressed={on}
+                // A DECISION, not a property of the coffee. The temperature
+                // beside it comes from the SELECTED PROFILE, so the same choice
+                // reads differently at 600 g and at 1000 g — which is the whole
+                // reason the bias and the number are separate things.
                 onClick={() =>
                   onChange({
                     ...draft,
-                    heatTolerance: value,
-                    chargeTempC: formatRange(
-                      toRange(HEAT_TOLERANCE_META[value].chargeRange),
-                    ),
-                    drying: formatRange(
-                      toRange(HEAT_TOLERANCE_META[value].dryingRange),
-                    ),
+                    chargeBias: value,
+                    chargeTempC: target ? String(target.value) : "",
                   })
                 }
-                className={`cursor-pointer border-2 px-4.5 py-2.75 text-11 font-semibold tracking-label-md uppercase whitespace-nowrap ${
-                  on
-                    ? "border-brass bg-white text-brass"
-                    : "border-hair bg-transparent text-dim"
+                className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap ${
+                  on ? "bg-ink text-paper" : "bg-transparent"
                 }`}
               >
-                {HEAT_TOLERANCE_META[value].planChip}
+                {BIAS_LABEL[value]}
+                {target ? ` · ${target.value}°` : ""}
               </button>
             );
           })}
@@ -263,7 +255,13 @@ export function PlanStep({
                 type="button"
                 aria-pressed={on}
                 aria-label={`${profile.nominalBatchSizeG} g`}
-                onClick={() => onChange(selectProfile(draft, profile.id, profiles))}
+                // Choosing a profile clears everything decided against the old one,
+                // then fills the draft from the new one's own numbers.
+                onClick={() => {
+                  const cleared = selectProfile(draft, profile.id, profiles);
+                  const configured = profileById(M10_CONFIG, profile.id);
+                  onChange(configured ? withProfileDefaults(cleared, configured) : cleared);
+                }}
                 className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap ${
                   on ? "bg-ink text-paper" : "bg-transparent"
                 }`}

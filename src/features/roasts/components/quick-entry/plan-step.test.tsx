@@ -59,26 +59,38 @@ describe("the plan step", () => {
     }
   });
 
-  it("opens on the lot's filed tolerance", async () => {
+  it("opens with NO numbers until a batch profile is chosen", async () => {
+    // Every number belongs to a profile. Opening pre-filled was exactly what
+    // made them look like properties of the coffee.
     const user = userEvent.setup();
     const dialog = await openPlan(user);
 
-    // Kenya Kiambu AA is filed High at High confidence.
+    expect(within(dialog).getByText(/no batch profile chosen yet/i)).toBeVisible();
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Drying")).toHaveValue("");
+  });
+
+  it("fills from the profile once one is chosen, and names it", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
+
+    expect(within(dialog).getByText(/600 g on Kaleido M10/)).toBeVisible();
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("211");
+    expect(within(dialog).getByLabelText("Drying")).toHaveValue("5:15–5:35");
     expect(
-      within(dialog).getByText(/High from the lot · confidence high/),
-    ).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "213°" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+      within(dialog).getByRole("button", { name: /Standard · 211°/ }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("derives the first crack window from drying + Maillard", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
 
-    // High drying 5:00–5:20 + omni Maillard 3:05–3:25 = 8:05–8:45.
-    const firstCrack = within(dialog).getByText("8:05–8:45");
+    await chooseProfile(user, dialog);
+
+    // Profile drying 5:15–5:35 + omni Maillard 3:05–3:25 = 8:20–9:00.
+    const firstCrack = within(dialog).getByText("8:20–9:00");
     expect(firstCrack).toBeInTheDocument();
     // Derived rows are text, not inputs — there is nothing to type into.
     expect(firstCrack.tagName).not.toBe("INPUT");
@@ -88,27 +100,34 @@ describe("the plan step", () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
 
+    await chooseProfile(user, dialog);
+
     const maillard = within(dialog).getByLabelText("Maillard");
     await user.clear(maillard);
     await user.type(maillard, "3:30–3:30");
 
-    expect(await within(dialog).findByText("8:30–8:50")).toBeInTheDocument();
+    expect(await within(dialog).findByText("8:45–9:05")).toBeInTheDocument();
   });
 
-  it("lets the tolerance chips reset charge and drying", async () => {
+  it("lets the charge-bias chips move the charge, and nothing else", async () => {
+    // The bias picks one of the PROFILE's three targets. Drying is the
+    // profile's own and does not move with the charge — the old heat-tolerance
+    // table coupled them, and nothing measured ever justified that.
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
 
-    await user.click(within(dialog).getByRole("button", { name: "209°" }));
+    await user.click(within(dialog).getByRole("button", { name: /Gentler · 209°/ }));
 
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("208–210");
-    expect(within(dialog).getByLabelText("Drying")).toHaveValue("5:30–5:50");
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("209");
+    expect(within(dialog).getByLabelText("Drying")).toHaveValue("5:15–5:35");
   });
 
   it("lets the cup goal reset Maillard, development and ΔBT", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
 
+    await chooseProfile(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "Milk" }));
 
     expect(within(dialog).getByLabelText("Maillard")).toHaveValue("3:20–3:40");
@@ -123,9 +142,10 @@ describe("the plan step", () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
 
+    await chooseProfile(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "Clarity" }));
-    // Charge belongs to tolerance, not to the goal.
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("212–214");
+    // Charge belongs to the profile and the bias, not to the goal.
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("211");
   });
 
   it("labels the targets as a heuristic, not a sourced number", async () => {
@@ -153,6 +173,7 @@ describe("the plan step", () => {
   it("saves the plan alongside the roast", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
 
     await user.click(within(dialog).getByRole("button", { name: "Milk" }));
     await user.click(
@@ -162,8 +183,8 @@ describe("the plan step", () => {
     await waitFor(() => {
       const logged = db.roasts.find((r) => r.batch === "15");
       expect(logged?.plan?.cupGoal).toBe("MILK");
-      expect(logged?.plan?.heatTolerance).toBe("HIGH");
-      expect(logged?.plan?.drying).toEqual({ low: "5:00", high: "5:20" });
+      expect(logged?.plan?.chargeBias).toBe("STANDARD");
+      expect(logged?.plan?.drying).toEqual({ low: "5:15", high: "5:35" });
     });
   });
 
@@ -212,6 +233,7 @@ describe("the reference roast", () => {
   it("resolves the reference back out, not as a bare id", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
 
     await user.click(
       within(dialog).getAllByRole("button", { name: /Reference/ })[0]!,
@@ -235,7 +257,7 @@ describe("the reference roast", () => {
     const target = db.roasts[0]!;
     const payload = saveRoastPlan({
       roastId: target.id,
-      heatTolerance: "HIGH",
+      chargeBias: "STRONGER",
       cupGoal: "OMNI",
       chargeTempC: { low: "212", high: "214" },
       drying: { low: "5:00", high: "5:20" },
@@ -265,6 +287,7 @@ describe("ΔBT", () => {
   it("saves the edited value rather than the goal's default", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
 
     const deltaBt = within(dialog).getByLabelText("ΔBT");
     await user.clear(deltaBt);
@@ -408,6 +431,7 @@ describe("after quick entry saves", () => {
   it("lands on the roast when a plan was saved, not on the run sheet", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
 
     await user.click(within(dialog).getByRole("button", { name: /Save plan/ }));
 

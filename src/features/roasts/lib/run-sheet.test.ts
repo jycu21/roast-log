@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildRunSheet, RUN_SHEET_RULES } from "./run-sheet";
 import { planDefaults, resolvePlan } from "./roast-plan";
+import { authoredStartingProfiles } from "../../../entities/roast/batch-profile";
+import { M10_CONFIG } from "../../../entities/roast/machine";
+
+const PROFILE = authoredStartingProfiles(M10_CONFIG).find(
+  (p) => p.nominalBatchSizeG === 600,
+)!;
 
 /**
  * The run sheet's derivation.
@@ -9,8 +15,8 @@ import { planDefaults, resolvePlan } from "./roast-plan";
  * first crack projects to 8:05–8:45 and the drop to 9:20–10:15. Every number
  * below follows from those, and is checkable by hand.
  */
-const highOmni = resolvePlan(null, "HIGH");
-const planned = resolvePlan(planDefaults("HIGH", "OMNI"), "HIGH");
+const highOmni = resolvePlan(null, PROFILE)!;
+const planned = resolvePlan(planDefaults(PROFILE, "STRONGER", "OMNI"), PROFILE)!;
 
 type SheetInput = Parameters<typeof buildRunSheet>[0];
 
@@ -31,16 +37,16 @@ describe("run sheet stages", () => {
   });
 
   it("takes the drying window straight off the plan", () => {
-    expect(rowFor(sheet(), "Dry end")?.eta).toBe("~5:00–5:20");
+    expect(rowFor(sheet(), "Dry end")?.eta).toBe("~5:15–5:35");
   });
 
   it("projects first crack as drying + Maillard", () => {
-    expect(rowFor(sheet(), "First crack")?.eta).toBe("~8:05–8:45");
+    expect(rowFor(sheet(), "First crack")?.eta).toBe("~8:20–9:00");
   });
 
   it("projects the drop as first crack + development", () => {
-    // 8:05 + 1:15 = 9:20, 8:45 + 1:30 = 10:15.
-    expect(rowFor(sheet(), "Drop")?.eta).toBe("~9:20–10:15");
+    // 8:20 + 1:15 = 9:35, 9:00 + 1:30 = 10:30.
+    expect(rowFor(sheet(), "Drop")?.eta).toBe("~9:35–10:30");
   });
 
   it("gates dry end on a bead temperature, not a clock", () => {
@@ -155,9 +161,9 @@ describe("provenance", () => {
 
   it("names the batch when it has one", () => {
     expect(sheet({ batch: "07" }).subtitle).toBe(
-      "Batch 07 · High heat tolerance · omni",
+      "Batch 07 · Standard charge · omni",
     );
-    expect(sheet().subtitle).toBe("High heat tolerance · omni");
+    expect(sheet().subtitle).toBe("Standard charge · omni");
   });
 
   it("falls back to Untitled lot", () => {

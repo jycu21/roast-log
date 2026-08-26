@@ -21,16 +21,16 @@ describe("the comparison strip", () => {
   it("reads batch 10 against its saved plan", async () => {
     const dialog = await openEdit("roast-10");
 
-    expect(within(dialog).getByText("−4 s")).toBeInTheDocument();
+    expect(within(dialog).getByText("−19 s")).toBeInTheDocument();
     expect(within(dialog).getByText("within expected")).toBeInTheDocument();
     // Fruity black: drying 5:00–5:20 + Maillard 3:00–3:15 = 8:00–8:35.
-    expect(within(dialog).getByText("within 8:00–8:35")).toBeInTheDocument();
+    expect(within(dialog).getByText("within 8:15–8:50")).toBeInTheDocument();
   });
 
   it("says the targets were planned, not defaulted, when a plan exists", async () => {
     const dialog = await openEdit("roast-10");
     expect(
-      within(dialog).getByText("High heat tolerance · fruity black · planned"),
+      within(dialog).getByText("Stronger charge · fruity black · planned"),
     ).toBeInTheDocument();
   });
 
@@ -38,13 +38,13 @@ describe("the comparison strip", () => {
     // Batch 09 has no saved plan; Guatemala Huehue is filed High.
     const dialog = await openEdit("roast-09");
     expect(
-      within(dialog).getByText("High heat tolerance · omni · lot default"),
+      within(dialog).getByText("Standard charge · omni · profile default"),
     ).toBeInTheDocument();
   });
 
   it("flags batch 09's drying past the ±30 s threshold", async () => {
     const dialog = await openEdit("roast-09");
-    expect(within(dialog).getByText("+42 s")).toBeInTheDocument();
+    expect(within(dialog).getByText("+39 s")).toBeInTheDocument();
     expect(within(dialog).getByText("past ±30 s")).toBeInTheDocument();
   });
 
@@ -64,7 +64,7 @@ describe("the comparison strip", () => {
     await user.type(dryEnd, "6:00");
 
     // 360 s against a 5:10 midpoint is +50, well past the threshold.
-    expect(await within(dialog).findByText("+50 s")).toBeInTheDocument();
+    expect(await within(dialog).findByText("+35 s")).toBeInTheDocument();
     expect(within(dialog).getByText("past ±30 s")).toBeInTheDocument();
   });
 });
@@ -135,7 +135,7 @@ describe("roast execution", () => {
     const user = userEvent.setup();
     // Batch 04 also misses drying (+34 s) but was never marked stalled.
     const dialog = await openEdit("roast-04");
-    expect(within(dialog).getByText("+34 s")).toBeInTheDocument();
+    expect(within(dialog).getByText("+35 s")).toBeInTheDocument();
     expect(
       within(dialog).queryByText("Next roast — fix the mechanics"),
     ).not.toBeInTheDocument();
@@ -173,7 +173,7 @@ describe("the run sheet", () => {
     // Batch 10's plan is High tolerance, Fruity black.
     // Subtitle and provenance share one line now, so match on the parts.
     expect(
-      within(sheet).getByText(/Batch 10 · High heat tolerance · fruity black/),
+      within(sheet).getByText(/Batch 10 · Stronger charge · fruity black/),
     ).toBeInTheDocument();
     expect(
       within(sheet).getByText(/Derived from the plan/),
