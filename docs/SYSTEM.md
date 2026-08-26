@@ -47,7 +47,9 @@ design markup is authoritative; the terms below are current.**
 
 | Current | Means | Superseded |
 |---|---|---|
-| **Heat tolerance** | How much charge heat a coffee takes: High / Medium / Low | "bean hardness" Hard/Standard/Soft; "family A/B/C" |
+| **Charge bias** | The first-roast charge decision: gentler / standard / stronger | "heat tolerance" High/Medium/Low; "bean hardness"; "family A/B/C" |
+| **Early-energy bias** | The first-roast energy decision, decided separately | — |
+| **Machine batch profile** | One machine's configuration at one batch size. Owns every number | "batch line" |
 | **Phase targets** | The planned range for each roast phase | "corridors" |
 | **Reference roast** | A past roast used as a starting profile | "anchor" |
 | **Execution** | Roast OK or Roast stalled — did the machine do its job | "mechanical", "faulted" |
@@ -55,9 +57,15 @@ design markup is authoritative; the terms below are current.**
 | **Outcome** | The structured result of a cupping | — |
 | **Advisor** | The one-change suggestion card | — |
 
-Heat tolerance always carries its charge consequence on the option itself:
-**High · 213°C · Medium · 211°C · Low · 209°C.** Dense, fresh, washed coffees
-are usually High; wet-hulled, older or low-density are Low; unsure is Medium.
+**The roaster classifies nothing.** The two biases are *decisions the app
+makes*, not properties a coffee has, and there is no High/Medium/Low field to
+fill in. `generic-v1` reads measured density for charge and measured moisture
+for early energy — one input each, decided independently — and each bias is
+resolved into a temperature by the selected **machine batch profile**, never by
+a global table. A manual override stays available and is labelled *adjusted*.
+
+The single tolerance field could not describe a coffee wanting a gentle charge
+but strong early energy, which is a real combination it silently flattened.
 
 ---
 
@@ -147,11 +155,14 @@ roasted out) and derived resolver fields (`weightLossPct`,
 **ΔBT is a plain difference** — `dropTempC − firstCrackTempC`, in °C. Not a
 per-minute rate. (The design project's context doc says otherwise; it is wrong.)
 
-**RoastPlan** — optional, captured before roasting. Two independent sources
-feed it: **heat tolerance sets charge and drying**, **cup goal sets Maillard,
-development and ΔBT**. Every range is then editable. `firstCrackProjected` is
-derived as drying + Maillard and never stored. A plan is a *snapshot*: it
-carries its own tolerance, so re-filing the lot later does not rewrite it. May
+**RoastPlan** — optional, captured before roasting. Its numbers come from the
+selected **machine batch profile**: the green rule chooses two biases, the
+profile resolves them into a charge target and a control sequence, and the
+**cup goal contributes offsets** to the Maillard, development and ΔBT *target
+windows* — never to a control step. Every range is then editable.
+`firstCrackProjected` is derived as drying + Maillard and never stored. A plan
+is a *snapshot*: it carries its profile revision and heuristic version, so
+calibrating the profile or changing the rule later does not rewrite it. May
 name a `referenceRoast`.
 
 | Tolerance | Charge | Drying |   | Cup goal | Maillard | Development | ΔBT |
@@ -207,8 +218,9 @@ clock does.* With a reference roast the windows collapse to that roast's
 actuals.
 
 **Attention band** — two panels under the Today board: **Cup this reference
-roast** (references not yet cupped) and **Re-check heat tolerance** (lots whose
-drying leaves its window). Both are the server's judgement; a filtered roast list
+roast** (references not yet cupped) and **This lot disagrees with its
+neighbours** (lots whose drying leaves its window — a better question than
+re-checking a classification nobody should have been asked for). Both are the server's judgement; a filtered roast list
 cannot count them.
 
 ---
@@ -257,7 +269,7 @@ Access for auth, R2 presigned PUTs for photos. Sequencing starts by moving
 skeleton, then **auth before any real data exists**.
 
 That spec predates the domain rewrite and does not know about plans, outcomes,
-the advisor or heat tolerance. Its resolver list and table design need
+the advisor, machine batch profiles or the two first-roast biases. Its resolver list and table design need
 revisiting against the current `schema.graphql`.
 
 Open questions from the spec: whether a custom domain exists (prerequisite for

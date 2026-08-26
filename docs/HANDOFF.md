@@ -53,14 +53,21 @@ and is **wrong in at least six places**. Every one was caught by checking the
 markup, and every one would have produced working code that modelled the wrong
 thing:
 
+> **Two rows below are SUPERSEDED.** This table records a correction made
+> against an older design document, and heat tolerance has since been retired
+> in favour of two separately-decided biases — see `SYSTEM.md` §2 and
+> `docs/first-roast-selection.md` §3. The rows are left as written rather than
+> edited, because rewriting a past correction to agree with the present
+> destroys the only record of why the term was there.
+
 | It says | The markup says |
 |---|---|
-| "Bean hardness": Hard / Standard / Soft | **Heat tolerance**: High / Medium / Low |
+| "Bean hardness": Hard / Standard / Soft | **Heat tolerance**: High / Medium / Low — *superseded: both are gone; the app decides two biases and asks the roaster to classify nothing* |
 | One table maps hardness → all five phase targets | Tolerance sets **charge + drying only**; the **cup goal** sets Maillard, development, ΔBT |
 | Drying targets 4:20–4:40 etc. | 5:00–5:20 / 5:15–5:35 / 5:30–5:50 |
 | ΔBT = (drop − FC) ÷ development minutes | ΔBT = **drop temp − FC temp**, a plain difference |
 | Execution derived from the drying miss (>±30 s = Faulted) | **"You set this by hand"**, and the term is *Stalled* |
-| Panel is "Re-check bean hardness" | "Re-check **heat tolerance**" |
+| Panel is "Re-check bean hardness" | "Re-check **heat tolerance**" — *superseded: the panel now asks whether this lot disagrees with its neighbours* |
 | Batches 10 and 04 are references not yet cupped | 01, 08, 10 approved; **only 04** uncupped |
 | Reference status "Clean roast · not yet cupped" | "**Roast OK · not tasted yet**" |
 
@@ -109,7 +116,8 @@ API skeleton and first migration → **Access and JWT verification, before any
 real data exists** → read resolvers → mutations → R2 → seed.
 
 **The spec predates the domain rewrite.** It knows nothing about plans,
-outcomes, the advisor, heat tolerance or ΔBT. Before implementing:
+outcomes, the advisor, machine batch profiles, the two first-roast biases or
+ΔBT. Before implementing:
 
 - Its §5 table design and §6 resolver list need revisiting against the current
   `schema.graphql`, which has grown by roughly a third.

@@ -861,7 +861,7 @@
             </div>
 
             <div style="border-top: 2px solid #111110; padding: 18px 32px 20px 32px; display: flex; gap: 10px; align-items: center;">
-              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64; margin-right: auto;">Heat, air and drum are fixed for the M10</span>
+              <span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #6E6C64; margin-right: auto;">Controls come from the batch profile</span>
               <button onClick="{{ run.print }}" style="border: 1px solid #111110; background: transparent; color: #111110; height: 48px; padding: 0 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Print</button>
               <button onClick="{{ run.close }}" style="border: none; background: #111110; color: #F2F1EE; height: 48px; padding: 0 22px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; cursor: pointer;">Close</button>
             </div>
@@ -2003,7 +2003,7 @@ class Component extends DCLogic {
       derived: ref
         ? "Time and BT guides from batch " + ref.batch + " \u00b7 " + ref.bean
         : (p.saved
-            ? "Derived from the plan \u00b7 heat, air and drum are fixed for the M10"
+            ? "Derived from the plan \u00b7 controls come from the batch profile"
             : "Generic sheet \u00b7 " + FAMILY_LABEL[p.family].toLowerCase() + " heat tolerance, omni defaults \u2014 no plan saved"),
       derivedFg: ref ? ACCENT : (p.saved ? "#6E6C64" : "#8A6D1F"),
       refNote: ref ? "from batch " + ref.batch : "",
