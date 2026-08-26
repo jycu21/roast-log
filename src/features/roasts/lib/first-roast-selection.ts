@@ -1,0 +1,286 @@
+import type { MachineBatchProfile } from "../../../entities/roast/batch-profile";
+import type { CupGoalOffsets } from "../../../entities/roast/cup-goal";
+import type { RoastCorrection } from "../../../entities/roast/control-sequence";
+import type { FirstRoastDecision, GreenCoffeeFeatures } from "../../../entities/roast/generic-v1";
+import { canGenerateFirstRoastPlan, type Machine } from "../../../entities/roast/machine";
+import {
+  resolvePlan,
+  type ResolvedPlan,
+  type ResolvedStep,
+} from "../../../entities/roast/resolve-plan";
+import { sameProfile } from "./observed-evidence";
+
+/**
+ * Which plan to open on, and why.
+ *
+ * The two halves behave differently ON PURPOSE:
+ *
+ *   THIS lot's history CHANGES the plan. Once a roast of this coffee on this
+ *   profile is worth building on, the next plan starts from that roast — by
+ *   copying ONE roast, never averaging several. Three roasts of a lot are three
+ *   experiments; their mean is a curve nobody ran.
+ *
+ *   OTHER lots choose an INTENTION, never a number. The green rule picks the
+ *   biases and other lots may correct them by vote, but nothing numeric crosses
+ *   a lot or a profile.
+ */
+
+export interface AcceptedChange {
+  kind: string;
+  value: number;
+}
+
+export interface SameLotRoast {
+  id: string;
+  batch: string;
+  machineBatchProfileId: string | null;
+  cuppingVerdict: string;
+  isReference: boolean;
+  reachedDrop: boolean;
+  /** null = not recorded · [] = confirmed clean · [...] = deviations. */
+  corrections: readonly RoastCorrection[] | null;
+  advisorState: string | null;
+  acceptedChange: AcceptedChange | null;
+  executedSequence: readonly ResolvedStep[];
+}
+
+export interface HistoryEntry extends SameLotRoast {
+  usable: boolean;
+  unusableBecause: string | null;
+}
+
+export type SelectionBasis =
+  | { kind: "COPIED_FROM_REFERENCE"; sourceRoastId: string }
+  | { kind: "COPIED_FROM_ONLY_APPROVED"; sourceRoastId: string }
+  | { kind: "COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE"; sourceRoastId: string }
+  | { kind: "SEVERAL_APPROVED_CHOOSE_ONE" }
+  | { kind: "SAME_LOT_NOTHING_SUITABLE" }
+  | { kind: "GREEN_RULE_ONLY"; chosenByUser: boolean }
+  | { kind: "GREEN_RULE_WITH_HISTORY"; chosenByUser: boolean }
+  | { kind: "NO_HEURISTIC_CONFIGURED" };
+
+/**
+ * MECHANICALLY VALID: it has an executed sequence, it reached drop, its
+ * corrections are [] or [...] and never null, and every correction applies
+ * deterministically. Failing any of these does not hide the roast — it is
+ * shown, with the reason it cannot be built on.
+ */
+const usability = (
+  roast: SameLotRoast,
+  planningProfileId: string | null,
+): { usable: boolean; unusableBecause: string | null } => {
+  // THE HARD BOUNDARY FIRST, before any reference or approval flag is
+  // consulted. A reference at 600 g belongs on an 800 g plan's screen and must
+  // not win the reference branch: its numbers are 600 g numbers.
+  if (!sameProfile({ machineBatchProfileId: planningProfileId }, roast))
+    return {
+      usable: false,
+      unusableBecause:
+        roast.machineBatchProfileId == null
+          ? "Its batch profile was not recorded — shown as history, excluded from this plan."
+          : "Roasted on a different batch profile — shown as history, excluded from this plan.",
+    };
+  if (!roast.reachedDrop)
+    return { usable: false, unusableBecause: "This roast never reached drop." };
+  if (roast.corrections == null)
+    return {
+      usable: false,
+      unusableBecause:
+        "Changes during this roast were not recorded, so its executed sequence is unknown.",
+    };
+  if (roast.corrections.some((c) => c.kind === "OTHER"))
+    return {
+      usable: false,
+      unusableBecause: "It carries a note that cannot be applied automatically — confirm it first.",
+    };
+  return { usable: true, unusableBecause: null };
+};
+
+export interface Selection {
+  basis: SelectionBasis;
+  finalChargeBias: string | null;
+  finalEarlyEnergyBias: string | null;
+  resolved: ResolvedPlan | { resolvedSequence: readonly ResolvedStep[]; resolvedCharge: unknown } | null;
+  appliedChange: AcceptedChange | null;
+  history: readonly HistoryEntry[];
+  choices: readonly HistoryEntry[] | null;
+  actions: readonly { kind: string; label: string }[];
+  record: {
+    heuristicId: string | null;
+    heuristicVersion: string | null;
+    machineBatchProfileId: string | null;
+    profileRevision: number | null;
+    cupGoal: string;
+    featuresUsed: FirstRoastDecision["featuresUsed"];
+    featuresIgnored: FirstRoastDecision["featuresIgnored"];
+    chargeRows: FirstRoastDecision["chargeRows"];
+    earlyEnergyRows: FirstRoastDecision["earlyEnergyRows"];
+    context: FirstRoastDecision["context"];
+    initialChargeBias: string | null;
+    initialEarlyEnergyBias: string | null;
+    finalChargeBias: string | null;
+    finalEarlyEnergyBias: string | null;
+  };
+}
+
+const emptyRecord = (cupGoal: string) => ({
+  heuristicId: null,
+  heuristicVersion: null,
+  machineBatchProfileId: null,
+  profileRevision: null,
+  cupGoal,
+  featuresUsed: [],
+  featuresIgnored: [],
+  chargeRows: [],
+  earlyEnergyRows: [],
+  context: [],
+  initialChargeBias: null,
+  initialEarlyEnergyBias: null,
+  finalChargeBias: null,
+  finalEarlyEnergyBias: null,
+});
+
+export const selectFirstRoast = (input: {
+  machine: Machine;
+  profile: MachineBatchProfile | null;
+  heuristic: { id: string; version: string; choose: (g: GreenCoffeeFeatures) => FirstRoastDecision };
+  green: GreenCoffeeFeatures;
+  cupGoal: string;
+  cupGoalOffsets: CupGoalOffsets;
+  sameLot: readonly SameLotRoast[];
+  shortlist: readonly unknown[];
+  /** Set once the roaster picks one of the two actions branch 5 offers. */
+  explicitAction?: { kind: string; roastId?: string };
+  correction?: { chargeBias: string; earlyEnergyBias: string; corrected: readonly string[] };
+}): Selection => {
+  const { machine, profile, heuristic, green, cupGoal, cupGoalOffsets, sameLot } = input;
+
+  const history: HistoryEntry[] = sameLot.map((r) => ({
+    ...r,
+    ...usability(r, profile?.id ?? null),
+  }));
+
+  const base = {
+    history,
+    choices: null,
+    actions: [],
+    appliedChange: null,
+    finalChargeBias: null,
+    finalEarlyEnergyBias: null,
+    resolved: null,
+    record: emptyRecord(cupGoal),
+  };
+
+  if (!canGenerateFirstRoastPlan(machine, profile))
+    return { ...base, basis: { kind: "NO_HEURISTIC_CONFIGURED" } };
+
+  const usable = history.filter((h) => h.usable);
+  const startingFresh = input.explicitAction?.kind === "START_FRESH_FROM_PROFILE";
+
+  /**
+   * Branch 5 turns on whether this lot has been roasted ON THIS PROFILE, not on
+   * whether it has been roasted at all.
+   *
+   * A roast at 600 g is real history and belongs on an 800 g plan's screen, but
+   * this lot is genuinely new to the 800 g profile — the green rule is the
+   * right answer, with the 600 g roast shown beside it. Whereas a roast ON this
+   * profile that merely cannot be copied (corrections unrecorded, an OTHER
+   * note, never reached drop) means the lot is NOT new here, and answering with
+   * a rule that has never seen it while its own roasts sit unread is the
+   * failure branch 5 exists to prevent.
+   */
+  const onThisProfile = history.filter(
+    (h) => profile != null && h.machineBatchProfileId === profile.id,
+  );
+
+  /**
+   * THE SAME-LOT BRANCH, in order. First match wins.
+   *
+   * Branch 4 is controlled iteration BEFORE cupping — ordinary roast #2 — and
+   * it is why 3 and 5 do not swallow every uncupped lot.
+   */
+  const copy = (
+    kind: "COPIED_FROM_REFERENCE" | "COPIED_FROM_ONLY_APPROVED" | "COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE",
+    from: HistoryEntry,
+  ): Selection => ({
+    ...base,
+    basis: { kind, sourceRoastId: from.id },
+    // The plan is the EXECUTED sequence: the old plan plus what was corrected
+    // while it ran. Copying only the old plan would discard the very adjustment
+    // that made the roast worth repeating.
+    resolved: { resolvedSequence: from.executedSequence, resolvedCharge: null },
+    appliedChange: kind === "COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE" ? from.acceptedChange : null,
+  });
+
+  if (!startingFresh && onThisProfile.length > 0) {
+    const reference = usable.find((h) => h.isReference && h.cuppingVerdict === "APPROVED");
+    if (reference) return copy("COPIED_FROM_REFERENCE", reference);
+
+    const approved = usable.filter((h) => h.cuppingVerdict === "APPROVED");
+    if (approved.length === 1) return copy("COPIED_FROM_ONLY_APPROVED", approved[0]!);
+    if (approved.length > 1)
+      return { ...base, basis: { kind: "SEVERAL_APPROVED_CHOOSE_ONE" }, choices: approved };
+
+    const accepted = usable.find((h) => h.advisorState === "ACCEPTED" && h.acceptedChange != null);
+    if (accepted) return copy("COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE", accepted);
+
+    /**
+     * BRANCH 5 PRODUCES NO PLAN, AND THAT IS THE POINT. It must never promote
+     * an unjudged roast to reference, and never behave as though the coffee had
+     * never been roasted — falling back to the green rule would answer a
+     * question about THIS lot with a rule that has never seen it, while the
+     * lot's own roasts sit unread on the screen.
+     */
+    return {
+      ...base,
+      basis: { kind: "SAME_LOT_NOTHING_SUITABLE" },
+      actions: [
+        { kind: "BUILD_ON_ROAST", label: "Build on one of these roasts" },
+        { kind: "START_FRESH_FROM_PROFILE", label: "Start fresh from this profile" },
+      ],
+    };
+  }
+
+  // The green rule. Either no same-lot history is usable, or the roaster said
+  // explicitly to start fresh — in which case it is LABELLED as their choice.
+  const decision = heuristic.choose(green);
+  const corrected = input.correction;
+  const finalChargeBias = corrected?.chargeBias ?? decision.chargeBias;
+  const finalEarlyEnergyBias = corrected?.earlyEnergyBias ?? decision.earlyEnergyBias;
+
+  const resolved = resolvePlan({
+    machine,
+    profile: profile!,
+    chargeBias: finalChargeBias as never,
+    earlyEnergyBias: finalEarlyEnergyBias as never,
+    cupGoal: cupGoalOffsets,
+    heuristic,
+  });
+
+  return {
+    ...base,
+    basis:
+      corrected && corrected.corrected.length > 0
+        ? { kind: "GREEN_RULE_WITH_HISTORY", chosenByUser: startingFresh }
+        : { kind: "GREEN_RULE_ONLY", chosenByUser: startingFresh },
+    finalChargeBias,
+    finalEarlyEnergyBias,
+    resolved,
+    record: {
+      heuristicId: decision.heuristicId,
+      heuristicVersion: decision.heuristicVersion,
+      machineBatchProfileId: profile!.id,
+      profileRevision: profile!.revision,
+      cupGoal,
+      featuresUsed: decision.featuresUsed,
+      featuresIgnored: decision.featuresIgnored,
+      chargeRows: decision.chargeRows,
+      earlyEnergyRows: decision.earlyEnergyRows,
+      context: decision.context,
+      initialChargeBias: decision.chargeBias,
+      initialEarlyEnergyBias: decision.earlyEnergyBias,
+      finalChargeBias,
+      finalEarlyEnergyBias,
+    },
+  };
+};
