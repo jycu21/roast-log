@@ -450,43 +450,6 @@ export const ReferenceRoastsQuery = graphql(`
   }
 `);
 
-/**
- * Machines the plan step can choose from, with their planning capability.
- *
- * `firstRoastHeuristicId` is null for a machine nobody has configured a rule
- * for. It still appears and can still log roasts — the plan step says which of
- * "no profiles" and "no rule" applies rather than one flat "unavailable".
- */
-export const PlanMachinesQuery = graphql(`
-  query PlanMachines {
-    roasters {
-      id
-      name
-      active
-      firstRoastHeuristicId
-    }
-  }
-`);
-
-/**
- * One machine's batch profiles.
- *
- * `id` is the identity everything downstream uses. `nominalBatchSizeG` is
- * display and input context only — nothing is handed 800 and left to go and
- * find the profile again.
- */
-export const MachineBatchProfilesQuery = graphql(`
-  query MachineBatchProfiles($machineId: ID!) {
-    machineBatchProfiles(machineId: $machineId) {
-      id
-      machineId
-      nominalBatchSizeG
-      revision
-      firstRoastHeuristicId
-    }
-  }
-`);
-
 /** Evidence for the plan step's ΔBT row. Never changes the number by itself. */
 export const ObservedDeltaBtQuery = graphql(`
   query ObservedDeltaBt(

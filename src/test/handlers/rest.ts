@@ -4,7 +4,10 @@ import {
   approveCalibration,
   type EvidenceReview,
 } from "../../entities/roast/batch-profile-store";
-import type { CalibrationTarget } from "../../entities/roast/batch-profile";
+import type {
+  CalibrationTarget,
+  MachineBatchProfile,
+} from "../../entities/roast/batch-profile";
 import {
   M10_CONFIG,
   M2_CONFIG,
@@ -42,29 +45,52 @@ const fail = (
 
 const shapeMachine = (record: { id: string; name: string; active: boolean }) => {
   const config = CONFIGS[record.name];
+  const lastUsedAt = db.roasts
+    .filter((roast) => roast.roasterId === record.id)
+    .map((roast) => roast.roastDate)
+    .sort()
+    .at(-1);
   return {
     id: record.id,
     name: record.name,
+    manufacturer: config?.manufacturer ?? "",
+    model: config?.model ?? "",
+    nominalCapacityMinG: config?.nominalCapacityMinG ?? 0,
+    nominalCapacityMaxG: config?.nominalCapacityMaxG ?? 0,
+    heatingTraits: config?.heatingTraits ?? [],
     // Null for a machine nobody has configured a rule for. It still logs roasts.
     firstRoastHeuristicId: config?.firstRoastHeuristicId ?? null,
+    legacyTypeText: config?.legacyTypeText ?? null,
     active: record.active,
     controlChannels: config?.controlChannels ?? [],
     sensors: config?.sensors ?? [],
+    lastUsedAt: lastUsedAt ? `${lastUsedAt}T09:00:00.000Z` : null,
   };
 };
 
-const shapeProfile = (p: {
+const shapeProfileSummary = (p: {
   id: string;
-  machineId: string;
   nominalBatchSizeG: number;
   revision: number;
   firstRoastHeuristicId: string | null;
-}) => ({
+}, machineId: string) => ({
   id: p.id,
-  machineId: p.machineId,
+  // Domain fixtures currently key authored configuration by machine name.
+  // The wire contract uses the real Machine id, explicitly mapped here.
+  machineId,
   nominalBatchSizeG: p.nominalBatchSizeG,
   revision: p.revision,
   firstRoastHeuristicId: p.firstRoastHeuristicId,
+});
+
+const machineIdForProfile = (profileMachineId: string): string | null =>
+  db.roasters.find((machine) => machine.name === profileMachineId)?.id ?? null;
+
+const shapeProfile = (profile: MachineBatchProfile, machineId: string) => ({
+  ...profile,
+  // See shapeProfileSummary: the transport exposes identity, not a display
+  // name embedded in authored configuration.
+  machineId,
 });
 
 export const restHandlers = [
@@ -77,14 +103,21 @@ export const restHandlers = [
     if (!machine) return fail(404, "NOT_FOUND", `No machine ${String(params.machineId)}.`);
     // Empty for a machine nobody has authored a profile for — which is a
     // different fact from the machine not existing.
-    return HttpResponse.json(profileStore.forMachineNamed(machine.name).map(shapeProfile));
+    return HttpResponse.json(
+      profileStore
+        .forMachineNamed(machine.name)
+        .map((profile) => shapeProfileSummary(profile, machine.id)),
+    );
   }),
 
   http.get("/api/profiles/:profileId", ({ params }) => {
     const profile = profileStore.byId(String(params.profileId));
-    return profile
-      ? HttpResponse.json(shapeProfile(profile))
-      : fail(404, "NOT_FOUND", `No batch profile ${String(params.profileId)}.`);
+    if (!profile)
+      return fail(404, "NOT_FOUND", `No batch profile ${String(params.profileId)}.`);
+    const machineId = machineIdForProfile(profile.machineId);
+    return machineId
+      ? HttpResponse.json(shapeProfile(profile, machineId))
+      : fail(404, "NOT_FOUND", `No machine owns batch profile ${String(params.profileId)}.`);
   }),
 
   /**
@@ -111,7 +144,10 @@ export const restHandlers = [
         approvedByUserAt: new Date().toISOString(),
       });
       profileStore.replace(next);
-      return HttpResponse.json({ profile: shapeProfile(next), record });
+      const machineId = machineIdForProfile(next.machineId);
+      return machineId
+        ? HttpResponse.json({ profile: shapeProfile(next, machineId), record })
+        : fail(404, "NOT_FOUND", `No machine owns batch profile ${next.id}.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Calibration refused.";
       // The domain distinguishes these; the transport must not flatten them.

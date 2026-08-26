@@ -254,26 +254,6 @@ const MACHINE_CONFIGS: Record<string, Machine | undefined> = {
   [PROBAT_P12_CONFIG.name]: PROBAT_P12_CONFIG,
 };
 
-/**
- * One machine's batch profiles.
- *
- * Only the M10 has any. The M2 and the P12 return an empty list — nobody has
- * authored a profile for them, which is a different situation from "this
- * machine cannot plan", and the plan step says which.
- */
-export function queryMachineBatchProfiles(machineId: string) {
-  const machine = data.roasters.find((r) => r.id === machineId);
-  if (!machine) return [];
-  return profileStore.forMachineNamed(machine.name).map((p) => ({
-    __typename: "MachineBatchProfile" as const,
-    id: p.id,
-    machineId,
-    nominalBatchSizeG: p.nominalBatchSizeG,
-    revision: p.revision,
-    firstRoastHeuristicId: p.firstRoastHeuristicId,
-  }));
-}
-
 export function shapeGreenLot(record: GreenLotRecord) {
   const roasts = data.roasts.filter((r) => r.greenLotId === record.id);
   const scored = roasts.filter(

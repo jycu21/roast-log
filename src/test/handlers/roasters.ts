@@ -3,7 +3,6 @@ import {
   deleteRoaster,
   queryRoaster,
   queryRoasters,
-  queryMachineBatchProfiles,
   updateRoaster,
 } from "../db";
 
@@ -13,8 +12,6 @@ import {
  */
 export const roasterResolvers = {
   roasters: () => queryRoasters(),
-  machineBatchProfiles: (args: { machineId: string }) =>
-    queryMachineBatchProfiles(args.machineId),
   roaster: (args: { id: string }) => queryRoaster(args.id),
 
   createRoaster: (args: {

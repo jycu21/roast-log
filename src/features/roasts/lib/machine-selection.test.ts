@@ -119,6 +119,33 @@ describe("changing profile within one machine clears what was bound to the old p
   });
 });
 
+describe("a plan draft clears its profile-owned values before the next read", () => {
+  const draft = {
+    machineId: "m10",
+    machineBatchProfileId: "m10-800",
+    chargeBias: "STANDARD" as const,
+    cupGoal: "OMNI" as const,
+    chargeTempC: "205–207",
+    drying: "5:15–5:35",
+    maillard: "3:05–3:25",
+    development: "1:15–1:30",
+    deltaBtC: "6–7",
+    referenceRoastId: "roast-at-800",
+  };
+
+  it("does not leave old numbers visible while another profile is loading", () => {
+    expect(selectProfile(draft, "m10-900", profiles)).toMatchObject({
+      machineBatchProfileId: "m10-900",
+      chargeTempC: "",
+      drying: "",
+      maillard: "",
+      development: "",
+      deltaBtC: "",
+      referenceRoastId: null,
+    });
+  });
+});
+
 describe("what the roaster is told when planning is unavailable", () => {
   const m10Profiles = profilesForMachine(profiles, "m10");
 

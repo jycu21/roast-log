@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { http, HttpResponse } from "msw";
 
 import { api } from "../shared/api/client";
 import { resetDb } from "./db";
+import { server } from "./server";
 
 /**
  * The first REST vertical slice, exercised end to end through MSW.
@@ -42,7 +44,7 @@ describe("machines and profiles", () => {
 
     const profiles = await api.profilesFor(m10.id);
     expect(profiles.map((p) => p.nominalBatchSizeG)).toEqual([500, 600, 700, 800, 900, 1000]);
-    expect(profiles.every((p) => p.machineId === "Kaleido M10")).toBe(true);
+    expect(profiles.every((p) => p.machineId === m10.id)).toBe(true);
 
     // Empty, not an error: nobody has authored a profile for the M2.
     expect(await api.profilesFor(m2.id)).toEqual([]);
@@ -50,6 +52,25 @@ describe("machines and profiles", () => {
 
   it("refuses a machine that does not exist, with a code", async () => {
     await expect(api.profilesFor("nope")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("rejects a successful response that does not match the full profile contract", async () => {
+    server.use(
+      http.get("/api/profiles/:profileId", () =>
+        HttpResponse.json({
+          id: "Kaleido M10:600",
+          machineId: "1",
+          nominalBatchSizeG: 600,
+          revision: 0,
+          firstRoastHeuristicId: null,
+          // Deliberately missing the numeric profile state.
+        }),
+      ),
+    );
+
+    await expect(api.profile("Kaleido M10:600")).rejects.toThrow(
+      /did not match its contract/i,
+    );
   });
 });
 
@@ -86,7 +107,13 @@ describe("the protected calibration path", () => {
       proposedValue: 95,
       evidenceReviewed,
     });
-    expect((await api.profile("Kaleido M10:800")).revision).toBe(1);
+    const persisted = await api.profile("Kaleido M10:800");
+    expect(persisted.revision).toBe(1);
+    expect(
+      persisted.baseSequence
+        .find((step) => step.stepId === "s5")
+        ?.setpoints.find((setpoint) => setpoint.channelId === "heater")?.value,
+    ).toEqual({ value: 95, source: "MACHINE_DEFAULT" });
   });
 
   it("leaves every other profile alone", async () => {

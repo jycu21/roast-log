@@ -6,9 +6,12 @@ import {
 } from "../../../../entities/measurement";
 import { CUP_GOALS, CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
 import { EMPTY } from "../../../../shared/lib/format";
-import { withProfileDefaults, type PlanDraft } from "../../lib/plan-draft";
-import { BIASES, BIAS_LABEL, profileById } from "../../../../entities/roast/batch-profile";
-import { M10_CONFIG } from "../../../../entities/roast/machine";
+import type { PlanDraft } from "../../lib/plan-draft";
+import {
+  BIASES,
+  BIAS_LABEL,
+  type MachineBatchProfile,
+} from "../../../../entities/roast/batch-profile";
 import {
   planningAvailability,
   profilesForMachine,
@@ -56,8 +59,10 @@ export function PlanStep({
   lotName,
   machines,
   profiles,
+  configuredProfile,
   references,
   deltaBtEvidence,
+  machineProfileError,
   onBack,
   onSkip,
   onSave,
@@ -70,9 +75,12 @@ export function PlanStep({
   machines: readonly MachineOption[];
   /** Every machine's profiles. Filtered to the selected machine below. */
   profiles: readonly ProfileOption[];
+  /** Complete mutable profile state from GET /api/profiles/:profileId. */
+  configuredProfile: MachineBatchProfile | null;
   references: readonly ReferenceOption[];
   /** This roaster's own history. Null while it loads; never auto-applied. */
   deltaBtEvidence: ObservedEvidence | null;
+  machineProfileError: string | null;
   onBack: () => void;
   onSkip: () => void;
   onSave: () => void;
@@ -80,9 +88,6 @@ export function PlanStep({
   saving: boolean;
 }) {
   const machineProfiles = profilesForMachine(profiles, draft.machineId);
-  // The full profile, with its numbers. The query's ProfileOption carries only
-  // identity — the charge targets live in the authored configuration.
-  const configuredProfile = profileById(M10_CONFIG, draft.machineBatchProfileId);
   const selectedMachine = machines.find((m) => m.id === draft.machineId) ?? null;
   const selectedProfile =
     machineProfiles.find((p) => p.id === draft.machineBatchProfileId) ?? null;
@@ -108,7 +113,7 @@ export function PlanStep({
         <span className="text-12 text-muted">
           {lotName}
           {configuredProfile
-            ? ` · ${configuredProfile.nominalBatchSizeG} g on ${configuredProfile.machineId}`
+            ? ` · ${configuredProfile.nominalBatchSizeG} g on ${selectedMachine?.name ?? "the selected machine"}`
             : " · no batch profile chosen yet"}
         </span>
       </div>
@@ -259,8 +264,7 @@ export function PlanStep({
                 // then fills the draft from the new one's own numbers.
                 onClick={() => {
                   const cleared = selectProfile(draft, profile.id, profiles);
-                  const configured = profileById(M10_CONFIG, profile.id);
-                  onChange(configured ? withProfileDefaults(cleared, configured) : cleared);
+                  onChange(cleared);
                 }}
                 className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap ${
                   on ? "bg-ink text-paper" : "bg-transparent"
@@ -277,6 +281,11 @@ export function PlanStep({
           // perfectly usable machine look broken.
           <p className="text-10 text-muted">{availability.message}</p>
         )}
+        {machineProfileError ? (
+          <p className="font-mono text-10 text-status-resting">
+            {machineProfileError}
+          </p>
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">

@@ -67,20 +67,30 @@ export const profilesForMachine = (
  * and the roaster chose it while looking at 800 g. Carrying the label across
  * would silently reassign the decision to a number they never saw.
  */
-const PROFILE_BOUND_KEYS = [
-  "profileRevision",
-  "evidence",
-  "resolvedPlan",
-  "historyVotes",
-  "chargeOverride",
-  "earlyEnergyOverride",
-] as const;
+const PROFILE_BOUND_CLEAR_VALUES = {
+  profileRevision: null,
+  evidence: null,
+  resolvedPlan: null,
+  historyVotes: null,
+  chargeOverride: null,
+  earlyEnergyOverride: null,
+  // PlanDraft stores editable profile numbers directly. Clear them before the
+  // next REST read resolves; otherwise a failed or slow read leaves the old
+  // profile's perfectly plausible-looking numbers on screen.
+  chargeTempC: "",
+  drying: "",
+  maillard: "",
+  development: "",
+  deltaBtC: "",
+  referenceRoastId: null,
+} as const;
 
 const clearProfileBound = <T extends ProfileBoundState>(state: T): T => {
   // Only clears keys the state actually has. Writing them unconditionally
   // would graft `evidence: null` onto a plan draft that never had one.
   const next = { ...state } as Record<string, unknown>;
-  for (const key of PROFILE_BOUND_KEYS) if (key in next) next[key] = null;
+  for (const [key, value] of Object.entries(PROFILE_BOUND_CLEAR_VALUES))
+    if (key in next) next[key] = value;
   return next as T;
 };
 

@@ -1,11 +1,9 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
 import {
   RoastEntryOptionsQuery,
   ReferenceRoastsQuery,
   ObservedDeltaBtQuery,
-  PlanMachinesQuery,
-  MachineBatchProfilesQuery,
   SaveRoastPlanMutation,
   type LogRoastData,
 } from "../../graphql/roasts.graphql";
@@ -14,8 +12,8 @@ import { photoRejection, uploadCurvePhoto } from "../../lib/curve-photo";
 import { useModalShell } from "../../../../shared/ui/use-modal-shell";
 import { onSaved } from "../../../../shared/lib/on-saved";
 import { EMPTY } from "../../../../shared/lib/format";
-import { profileById } from "../../../../entities/roast/batch-profile";
-import { M10_CONFIG } from "../../../../entities/roast/machine";
+import { api } from "../../../../shared/api/client";
+import type { MachineBatchProfile } from "../../../../entities/roast/batch-profile";
 import { CUP_GOAL_OFFSETS } from "../../../../entities/roast/cup-goal";
 import { GENERIC_V1 } from "../../../../entities/roast/generic-v1";
 import { resolvePlan as resolveMachinePlan } from "../../../../entities/roast/resolve-plan";
@@ -28,8 +26,16 @@ import { resolvePlan } from "../../lib/roast-plan";
 import {
   draftToPlan,
   newPlanDraft,
+  withProfileDefaults,
   type PlanDraft,
 } from "../../lib/plan-draft";
+import { selectMachine, type ProfileOption } from "../../lib/machine-selection";
+import {
+  machineFromApi,
+  profileFromApi,
+  profileOptionFromApi,
+  type ReadMachine,
+} from "../../lib/rest-machine-profile";
 
 /**
  * Quick entry, ported from the design's `addOpen` overlay.
@@ -104,6 +110,12 @@ export function QuickEntry({
   // move without a round trip.
   const [plan, setPlan] = useState<PlanDraft | null>(null);
   const [runSheetOpen, setRunSheetOpen] = useState(false);
+  const [machines, setMachines] = useState<ReadMachine[]>([]);
+  const [profiles, setProfiles] = useState<ProfileOption[]>([]);
+  const [chosenProfile, setChosenProfile] =
+    useState<MachineBatchProfile | null>(null);
+  const [machineReadError, setMachineReadError] = useState<string | null>(null);
+  const [profileReadError, setProfileReadError] = useState<string | null>(null);
   const [savePlan] = useMutation(SaveRoastPlanMutation);
   const referenceQuery = useQuery(ReferenceRoastsQuery, { skip: plan === null });
 
@@ -117,21 +129,105 @@ export function QuickEntry({
   // Machines and their profiles. A machine with no authored profile still
   // appears — it can log roasts, it just cannot plan, and the plan step says
   // which of those two situations the roaster is looking at.
-  const machinesQuery = useQuery(PlanMachinesQuery, { skip: plan === null });
-  const machines = (machinesQuery.data?.roasters ?? []).filter((m) => m.active).map((m) => ({
-    id: m.id,
-    name: m.name,
-    firstRoastHeuristicId: m.firstRoastHeuristicId ?? null,
-  }));
-  const profilesQuery = useQuery(MachineBatchProfilesQuery, {
-    skip: plan?.machineId == null,
-    variables: { machineId: plan?.machineId ?? "" },
-  });
-  const profiles = profilesQuery.data?.machineBatchProfiles ?? [];
+  const planOpen = plan !== null;
+  const machineId = plan?.machineId ?? null;
+  const profileId = plan?.machineBatchProfileId ?? null;
 
-  // The full configured profile behind the chosen id. The query returns
-  // identity only; the numbers live in the authored configuration.
-  const chosenProfile = profileById(M10_CONFIG, plan?.machineBatchProfileId);
+  useEffect(() => {
+    if (!planOpen) return;
+    let current = true;
+    setMachineReadError(null);
+
+    void api
+      .machines()
+      .then((read) => {
+        if (!current) return;
+        const active = read.filter((machine) => machine.active);
+        setMachines(active.map(machineFromApi));
+
+        // Last use may preselect the machine. A batch profile is never inferred
+        // or preselected: its identity still requires an explicit click.
+        const lastUsed = active
+          .filter((machine) => machine.lastUsedAt !== null)
+          .sort((a, b) => (a.lastUsedAt ?? "").localeCompare(b.lastUsedAt ?? ""))
+          .at(-1);
+        if (lastUsed)
+          setPlan((draft) =>
+            draft && draft.machineId === null
+              ? selectMachine(draft, lastUsed.id)
+              : draft,
+          );
+      })
+      .catch((reason: unknown) => {
+        if (!current) return;
+        setMachines([]);
+        setMachineReadError(
+          `Could not load machines from REST. ${reason instanceof Error ? reason.message : "Unknown error."}`,
+        );
+      });
+
+    return () => {
+      current = false;
+    };
+  }, [planOpen]);
+
+  useEffect(() => {
+    setProfiles([]);
+    setProfileReadError(null);
+    if (machineId === null) return;
+    let current = true;
+
+    void api
+      .profilesFor(machineId)
+      .then((read) => {
+        if (current) setProfiles(read.map(profileOptionFromApi));
+      })
+      .catch((reason: unknown) => {
+        if (!current) return;
+        setProfiles([]);
+        setProfileReadError(
+          `Could not load batch profiles from REST. ${reason instanceof Error ? reason.message : "Unknown error."}`,
+        );
+      });
+
+    return () => {
+      current = false;
+    };
+  }, [machineId]);
+
+  useEffect(() => {
+    setChosenProfile(null);
+    if (profileId === null) return;
+    let current = true;
+
+    void api
+      .profile(profileId)
+      .then((read) => {
+        if (!current) return;
+        const profile = profileFromApi(read);
+        if (profile.machineId !== machineId)
+          throw new Error(
+            `profile ${profile.id} does not belong to machine ${machineId}`,
+          );
+        setChosenProfile(profile);
+        setPlan((draft) =>
+          draft?.machineBatchProfileId === profile.id
+            ? withProfileDefaults(draft, profile)
+            : draft,
+        );
+      })
+      .catch((reason: unknown) => {
+        if (!current) return;
+        setChosenProfile(null);
+        setProfileReadError(
+          `Could not load the selected batch profile from REST. ${reason instanceof Error ? reason.message : "Unknown error."}`,
+        );
+      });
+
+    return () => {
+      current = false;
+    };
+  }, [machineId, profileId]);
 
   const evidenceQuery = useQuery(ObservedDeltaBtQuery, {
     skip: plan === null || plan.machineBatchProfileId === null,
@@ -296,12 +392,13 @@ export function QuickEntry({
 
   // Built from the DRAFT, so the sheet reflects what is on screen rather than
   // anything saved — the whole point is to read it before the roast exists.
+  const chosenMachine = machines.find((machine) => machine.id === plan?.machineId);
   const runSheet =
-    plan && runSheetOpen && chosenProfile
+    plan && runSheetOpen && chosenProfile && chosenMachine
       ? buildRunSheet({
-          machine: M10_CONFIG,
+          machine: chosenMachine,
           sequence: resolveMachinePlan({
-            machine: M10_CONFIG,
+            machine: chosenMachine,
             profile: chosenProfile,
             chargeBias: plan.chargeBias,
             earlyEnergyBias: "STANDARD",
@@ -385,11 +482,17 @@ export function QuickEntry({
           <PlanStep
             machines={machines}
             profiles={profiles}
+            configuredProfile={chosenProfile}
             draft={plan}
             onChange={setPlan}
             lotName={matched?.name ?? (typed || "Untitled lot")}
             references={references}
-            deltaBtEvidence={evidenceQuery.data?.observedDeltaBt ?? null}
+            deltaBtEvidence={
+              evidenceQuery.loading
+                ? null
+                : (evidenceQuery.data?.observedDeltaBt ?? null)
+            }
+            machineProfileError={machineReadError ?? profileReadError}
             onBack={() => setPlan(null)}
             onSkip={() => void submit(null)}
             onSave={() => void submit(plan)}

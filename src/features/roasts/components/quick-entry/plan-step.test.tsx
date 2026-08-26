@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { graphql, http, HttpResponse } from "msw";
 import { renderApp } from "../../../../test/render";
 import { db, queryRoast } from "../../../../test/db";
+import { server } from "../../../../test/server";
+import { api } from "../../../../shared/api/client";
 
 /**
  * The plan step — quick entry's optional second screen.
@@ -356,6 +359,121 @@ describe("ΔBT evidence", () => {
  * screen, which is precisely the problem.
  */
 describe("choosing the machine and batch profile", () => {
+  it("may preselect the last-used machine but never its batch profile", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    expect(
+      await within(dialog).findByRole("button", { name: "Kaleido M10" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(await within(dialog).findByRole("button", { name: "600 g" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
+    expect(within(dialog).getByText(/Choose a batch size/)).toBeVisible();
+  });
+
+  it("uses REST data even when stale GraphQL machine/profile data is available", async () => {
+    let legacyReadCount = 0;
+    server.use(
+      graphql.query("PlanMachines", () => {
+        legacyReadCount += 1;
+        return HttpResponse.json({
+          data: {
+            roasters: [
+              {
+                id: "stale-machine",
+                name: "Stale GraphQL machine",
+                active: true,
+                firstRoastHeuristicId: "generic-v1",
+              },
+            ],
+          },
+        });
+      }),
+      graphql.query("MachineBatchProfiles", () => {
+        legacyReadCount += 1;
+        return HttpResponse.json({
+          data: {
+            machineBatchProfiles: [
+              {
+                id: "stale-profile",
+                machineId: "stale-machine",
+                nominalBatchSizeG: 123,
+                revision: 99,
+                firstRoastHeuristicId: null,
+              },
+            ],
+          },
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    expect(await within(dialog).findByRole("button", { name: "Kaleido M10" })).toBeVisible();
+    expect(within(dialog).queryByRole("button", { name: "Stale GraphQL machine" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "123 g" })).toBeNull();
+    expect(legacyReadCount).toBe(0);
+  });
+
+  it("does not fall back to GraphQL when the REST machine read fails", async () => {
+    let legacyReadCount = 0;
+    server.use(
+      http.get("/api/machines", () =>
+        HttpResponse.json(
+          { error: { code: "INVALID_REQUEST", message: "REST unavailable" } },
+          { status: 503 },
+        ),
+      ),
+      graphql.query("PlanMachines", () => {
+        legacyReadCount += 1;
+        return HttpResponse.json({
+          data: {
+            roasters: [
+              {
+                id: "fallback-machine",
+                name: "GraphQL fallback machine",
+                active: true,
+                firstRoastHeuristicId: "generic-v1",
+              },
+            ],
+          },
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    expect(await within(dialog).findByText(/could not load machines/i)).toBeVisible();
+    expect(within(dialog).queryByRole("button", { name: "GraphQL fallback machine" })).toBeNull();
+    expect(legacyReadCount).toBe(0);
+  });
+
+  it("reads calibrated profile state instead of regenerating authored defaults", async () => {
+    await api.approveCalibration("Kaleido M10:600", {
+      revision: 0,
+      target: { kind: "CHARGE", bias: "STANDARD" },
+      proposedValue: 205,
+      evidenceReviewed: {
+        measurement: "CHARGE_TEMP_C",
+        n: 8,
+        distinctLots: 3,
+        values: [205, 205, 205],
+      },
+    });
+
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
+
+    expect(
+      await within(dialog).findByRole("button", { name: /Standard · 205°/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("205");
+  });
+
   it("offers only the selected machine's profiles", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
@@ -415,6 +533,28 @@ describe("choosing the machine and batch profile", () => {
       "aria-pressed",
       "false",
     );
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("211");
+  });
+
+  it("leaves no old profile numbers when the replacement REST read fails", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("211");
+
+    server.use(
+      http.get("/api/profiles/:profileId", () =>
+        HttpResponse.json(
+          { error: { code: "INVALID_REQUEST", message: "profile read failed" } },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "1000 g" }));
+    expect(await within(dialog).findByText(/could not load the selected batch profile/i)).toBeVisible();
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Drying")).toHaveValue("");
   });
 });
 

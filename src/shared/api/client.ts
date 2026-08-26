@@ -5,6 +5,7 @@ import {
   ApproveCalibrationRequestSchema,
   ApproveCalibrationResponseSchema,
   MachineBatchProfileSchema,
+  MachineBatchProfileSummarySchema,
   MachineSchema,
   type ApproveCalibrationRequest,
 } from "./contracts";
@@ -69,7 +70,7 @@ export const api = {
   profilesFor: (machineId: string) =>
     request(
       `/machines/${encodeURIComponent(machineId)}/profiles`,
-      MachineBatchProfileSchema.array(),
+      MachineBatchProfileSummarySchema.array(),
     ),
 
   profile: (profileId: string) =>

@@ -14,6 +14,15 @@ import { z } from "zod";
 
 export const BiasSchema = z.enum(["GENTLER", "STANDARD", "STRONGER"]);
 
+export const NumberSourceSchema = z.enum([
+  "MACHINE_DEFAULT",
+  "STARTING_GUESS",
+  "COPIED_FROM_ROAST",
+  "MEASURED",
+  "ADJUSTED",
+  "CALCULATED",
+]);
+
 export const ChannelUnitSchema = z.enum([
   "PERCENT",
   "RPM",
@@ -51,23 +60,144 @@ export const MachineSensorSchema = z.object({
   unitLabel: z.string().optional(),
 });
 
+export const MachineTraitSchema = z.object({
+  type: z.enum([
+    "ELECTRIC",
+    "GAS",
+    "RADIANT",
+    "INFRARED",
+    "CONVECTIVE",
+    "HOT_AIR",
+    "FLUID_BED",
+    "DIRECT_FIRE",
+    "INDIRECT",
+    "HYBRID",
+    "OTHER",
+  ]),
+  label: z.string().optional(),
+});
+
 export const MachineSchema = z.object({
   id: z.string(),
   name: z.string(),
+  manufacturer: z.string(),
+  model: z.string(),
+  nominalCapacityMinG: z.number(),
+  nominalCapacityMaxG: z.number(),
+  heatingTraits: z.array(MachineTraitSchema),
   /** Null means this machine generates no first-roast plans. It still logs. */
   firstRoastHeuristicId: z.string().nullable(),
+  legacyTypeText: z.string().nullable(),
   active: z.boolean(),
   controlChannels: z.array(MachineControlChannelSchema),
   sensors: z.array(MachineSensorSchema),
+  /** Optional selection hint only. It never chooses a batch profile. */
+  lastUsedAt: z.string().nullable(),
 });
 
-export const MachineBatchProfileSchema = z.object({
+export const MachineBatchProfileSummarySchema = z.object({
   id: z.string(),
   machineId: z.string(),
   /** Display and input context. NOT identity — `id` is. */
   nominalBatchSizeG: z.number().int(),
   revision: z.number().int(),
   firstRoastHeuristicId: z.string().nullable(),
+});
+
+const sourced = <T extends z.ZodType>(value: T) =>
+  z.object({ value: value.nullable(), source: NumberSourceSchema });
+
+export const RangeSchema = z.object({ min: z.number(), max: z.number() });
+
+const ChargeTargetSchema = z.object({
+  sensorId: z.string(),
+  value: z.number(),
+  unit: ChannelUnitSchema,
+});
+
+const StepTriggerSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("TIME"), atSeconds: sourced(z.number()) }),
+  z.object({ kind: z.literal("TIME_WINDOW"), seconds: sourced(RangeSchema) }),
+  z.object({
+    kind: z.literal("SENSOR_VALUE"),
+    sensorId: z.string(),
+    unit: ChannelUnitSchema,
+    value: sourced(z.number()),
+  }),
+  z.object({
+    kind: z.literal("SENSOR_WINDOW"),
+    sensorId: z.string(),
+    unit: ChannelUnitSchema,
+    range: sourced(RangeSchema),
+  }),
+  z.object({
+    kind: z.literal("ROAST_EVENT"),
+    event: z.enum([
+      "TURNING_POINT",
+      "DRY_END",
+      "FIRST_CRACK_START",
+      "SECOND_CRACK_START",
+      "DROP",
+    ]),
+    afterSeconds: sourced(z.number()).optional(),
+  }),
+  z.object({
+    kind: z.literal("PHASE_FRACTION"),
+    phase: z.enum(["DRYING", "MAILLARD", "DEVELOPMENT"]),
+    fraction: sourced(z.number()),
+  }),
+  z.object({ kind: z.literal("MANUAL_CUE"), label: z.string() }),
+]);
+
+const ProfileControlStepSchema = z.object({
+  stepId: z.string(),
+  stage: z.string(),
+  trigger: StepTriggerSchema,
+  setpoints: z.array(
+    z.object({ channelId: z.string(), value: sourced(z.number()) }),
+  ),
+});
+
+const SequencePatchSchema = z.object({
+  setpointOverrides: z.array(
+    z.object({
+      stepId: z.string(),
+      channelId: z.string(),
+      value: sourced(z.number()),
+    }),
+  ),
+  triggerOverrides: z.array(
+    z.object({ stepId: z.string(), trigger: StepTriggerSchema }),
+  ),
+});
+
+/**
+ * The complete mutable profile read by the planning UI.
+ *
+ * The summary endpoint is enough to draw batch-size choices. Once one is
+ * selected, every numeric leaf comes from this contract; the client must never
+ * regenerate authored starting profiles and thereby hide calibration writes.
+ */
+export const MachineBatchProfileSchema = MachineBatchProfileSummarySchema.extend({
+  charge: z.object({
+    GENTLER: sourced(ChargeTargetSchema),
+    STANDARD: sourced(ChargeTargetSchema),
+    STRONGER: sourced(ChargeTargetSchema),
+  }),
+  baseSequence: z.array(ProfileControlStepSchema),
+  earlyEnergy: z.object({
+    GENTLER: SequencePatchSchema,
+    STANDARD: SequencePatchSchema,
+    STRONGER: SequencePatchSchema,
+  }),
+  dryingSeconds: sourced(RangeSchema),
+  maillardSeconds: sourced(RangeSchema),
+  developmentSeconds: sourced(RangeSchema),
+  deltaBtC: sourced(RangeSchema),
+  turningPointSeconds: sourced(z.number()),
+  turningPointTempC: sourced(z.number()),
+  dryEndTempC: sourced(z.number()),
+  firstCrackTempC: sourced(z.number()),
 });
 
 /**
@@ -90,8 +220,6 @@ export const CalibrationTargetSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("BASE_TRIGGER_VALUE"), stepId: z.string() }),
 ]);
-
-export const RangeSchema = z.object({ min: z.number(), max: z.number() });
 
 /** A profile value is a scalar or a range, depending on which one it is. */
 export const CalibrationValueSchema = z.union([z.number(), RangeSchema]);
@@ -151,6 +279,9 @@ export const ApiErrorSchema = z.object({
 });
 
 export type Machine = z.infer<typeof MachineSchema>;
+export type MachineBatchProfileSummary = z.infer<
+  typeof MachineBatchProfileSummarySchema
+>;
 export type MachineBatchProfile = z.infer<typeof MachineBatchProfileSchema>;
 export type CalibrationTarget = z.infer<typeof CalibrationTargetSchema>;
 export type ApproveCalibrationRequest = z.infer<
