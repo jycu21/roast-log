@@ -1,11 +1,11 @@
 # Roasting evidence: what was built, and what was not
 
-> ## Core engine implemented and mutation-tested. **Product cutover not complete.**
+> ## Planning cutover done. **Rendering cutover and the learning loop are not.**
 >
-> The live UI still plans through `heatTolerance`, still renders the old run
-> sheet, and does not call most of the new evidence machinery. Read §5 before
-> §1. The commit and test counts below describe the **engine**, not a shipped
-> feature.
+> `heatTolerance` is fully removed and `resolvePlan()` is the live planning
+> path. But the run sheet still renders through the old fixed Heat/Air/Drum
+> component, and the evidence modules are unreachable from the UI. Read §5
+> before §1 — the commit and test counts below are not a shipped feature.
 
 **Branch:** `roasting-evidence` · 29 commits off `main`
 **State:** `pnpm verify` green — 625 tests across 48 files, plus lint, dependency
@@ -186,42 +186,74 @@ than the code bent to match.
 
 ## 5. What is NOT done
 
-### 5.1 `GreenLot.heatTolerance` is still in the code
+> Updated after the planning cutover. The **planning path is live**; the
+> **rendering path is not**.
 
-The vocabulary is retired from `SYSTEM.md`, the design canvas and `HANDOFF.md`.
-The **field** is not removed. It touches 23 files, and removing it means
-replacing `planDefaults(lotTolerance)` with `resolvePlan(profile, biases)` —
-which requires the UI to be switched onto the new resolver first.
+### 5.1 Done since the first draft of this section
 
-### 5.2 The UI still renders the old plan path
+- `heatTolerance` is **gone** — field, enum, meta table, module, form control
+  and worklist copy. `src/test/cutover.test.ts` greps the repository and fails
+  if any of it returns.
+- `planDefaults(tolerance)` is gone with it. Plan numbers come from a
+  `MachineBatchProfile`, with the cup goal contributing bound-by-bound offsets.
+- **`resolvePlan()` is the live planning path.** `RoastPlan.heatTolerance`
+  became `chargeBias`, a decision the profile resolves into a temperature.
+- **There is no fallback.** A roast with neither a plan nor a recorded profile
+  gets `null` — no targets — and the run sheet, comparison strip and plan step
+  each say so rather than borrowing numbers from a classification.
+- **Quick entry opens empty.** A plan draft has no numbers until a profile is
+  chosen, and cannot be saved without one. Opening pre-filled from the lot was
+  exactly what made those numbers look like properties of the coffee.
 
-`projectRunSheet` is built, tested and unused. `RunSheetView` still renders a
-hardcoded three-column grid, and `buildRunSheet` still produces
-`{ heat, air, drum }` strings. The plan draft's numeric fields still come from
-the heat-tolerance table.
+Two behavioural changes fell out and are recorded in tests rather than smoothed
+over: drying moved from `5:00–5:20` to the profile's `5:15–5:35`, so batch 10
+reads −19 s instead of −4 s, and batch 09 at +27 s is now inside tolerance where
+it was flagged. The roasts did not change; what they are judged against did.
 
-**These two are one change, and it is the largest piece remaining.** Doing it
-piecemeal would rewrite the same components twice.
+### 5.2 Rendering is still the old path
 
-### 5.3 Persistence is the mock API
+**This is the last major contradiction between the architecture and what the
+operator sees.** The system produces a correct semantic plan and then projects
+it back through the old M10-shaped renderer:
 
-`batch-profile-store` round-trips through JSON with its own tests, and
-`machineBatchProfiles` / `observedDeltaBt` resolve against the in-memory
-`db.ts`. There is no real backend. `approveCalibration` exists as a tested
-module and is **not exposed over GraphQL**.
+```
+   ResolvedPlan  →  buildRunSheet  →  { heat, air, drum }  →  RunSheetView
+                    ^^^^^^^^^^^^^     ^^^^^^^^^^^^^^^^^^^
+                    old              fixed three columns
+```
 
-### 5.4 Not wired end to end
+`projectRunSheet` is built, tested, mutation-checked — and **unused**.
+
+### 5.3 The learning modules are unreachable
 
 `shortlist`, `history-correction`, `adoption`, `weight-loss-evidence`,
-`measurements`, `migrate-profile` and `process-classification` are tested
-modules that nothing in the UI calls yet.
+`measurements`, `migrate-profile` and `process-classification` are tested and
+called by nothing in the UI. This is not dead-code tidying: it is the loop that
+makes the app more useful after one roast.
 
-### 5.5 Two numbers still missing
+### 5.4 `approveCalibration` has no transport
 
-Drum **min/max RPM** are `null` pending measurement on the machine. And the
-`M10_CONFIG` sensor list has **length one** — only `beadProbe` has been verified.
+It exists as a tested module and is not exposed to the client. Ordinary profile
+updates are structurally incapable of claiming `MACHINE_DEFAULT`; that
+protection is not yet reachable over the wire.
 
----
+### 5.5 Persistence is the mock API
+
+`batch-profile-store` round-trips through JSON with its own tests, and the
+resolvers run against the in-memory `db.ts`. **Mock persistence only** — there
+is no backend.
+
+### 5.6 No product-level gate
+
+`planning-lifecycle.test.ts` is an **engine-level** gate: it composes the
+modules directly. Nothing yet exercises quick entry → plan → run sheet →
+execution → reference as a user path.
+
+### 5.7 Two numbers still missing
+
+Drum **min/max RPM** are `null` pending measurement, and `M10_CONFIG.sensors`
+has length one — only `beadProbe` is verified. Both stay that way until someone
+reads them off the machine.
 
 ## 6. The question the system cannot answer yet
 
