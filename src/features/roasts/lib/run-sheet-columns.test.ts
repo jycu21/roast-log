@@ -197,3 +197,70 @@ describe("the trigger is rendered, never recalculated", () => {
     expect(out.rows[0]!.condition).toMatch(/20/);
   });
 });
+
+describe("a derived row says what it rests on", () => {
+  const maillardStep = (stepId: string, fraction: number) => ({
+    stepId,
+    stage: "Maillard",
+    trigger: { kind: "PHASE_FRACTION" as const, phase: "MAILLARD" as const, fraction: { value: fraction, source: "STARTING_GUESS" as const } },
+    setpoints: [],
+  });
+
+  const cue = (stepId: string, value: number, source: "STARTING_GUESS" | "MEASURED" | "CALCULATED", inputSources: ("STARTING_GUESS" | "MEASURED")[]) => ({
+    stepId,
+    kind: "TEMPERATURE" as const,
+    sensorId: "beadProbe",
+    value,
+    source,
+    inputs: [
+      { name: "dryEndTempC", value: 165, source: inputSources[0]! },
+      { name: "firstCrackTempC", value: 193, source: inputSources[1]! },
+    ],
+  });
+
+  it("marks interpolated rows as resting on a starting guess", () => {
+    const out = projectRunSheet(M10_CONFIG, [maillardStep("s10", 0.2), maillardStep("s11", 0.45)], [
+      cue("s10", 170.6, "STARTING_GUESS", ["STARTING_GUESS", "STARTING_GUESS"]),
+      cue("s11", 177.6, "STARTING_GUESS", ["STARTING_GUESS", "STARTING_GUESS"]),
+    ]);
+    for (const row of out.rows) expect(row.conditionSource).toBe("STARTING_GUESS");
+  });
+
+  it("names which anchors are unmeasured, once, at the top of the sheet", () => {
+    const out = projectRunSheet(M10_CONFIG, [maillardStep("s10", 0.2), maillardStep("s11", 0.45)], [
+      cue("s10", 170.6, "STARTING_GUESS", ["STARTING_GUESS", "STARTING_GUESS"]),
+      cue("s11", 177.6, "STARTING_GUESS", ["STARTING_GUESS", "STARTING_GUESS"]),
+    ]);
+    expect(out.unmeasuredAnchors).toEqual(["dry end", "first crack"]);
+  });
+
+  it("upgrades a row once both its anchors are real", () => {
+    const out = projectRunSheet(M10_CONFIG, [maillardStep("s11", 0.45)], [
+      cue("s11", 178.5, "CALCULATED", ["MEASURED", "MEASURED"]),
+    ]);
+    expect(out.rows[0]!.conditionSource).toBe("CALCULATED");
+    expect(out.unmeasuredAnchors).toEqual([]);
+  });
+
+  it("still names an anchor that is only half measured", () => {
+    const out = projectRunSheet(M10_CONFIG, [maillardStep("s11", 0.45)], [
+      cue("s11", 177.6, "STARTING_GUESS", ["MEASURED", "STARTING_GUESS"]),
+    ]);
+    expect(out.unmeasuredAnchors).toEqual(["first crack"]);
+    expect(out.rows[0]!.conditionSource).toBe("STARTING_GUESS");
+  });
+
+  it("gives a roast event no source, because it has no number", () => {
+    const out = projectRunSheet(M10_CONFIG, [
+      { stepId: "s14", stage: "First crack", trigger: { kind: "ROAST_EVENT", event: "FIRST_CRACK_START" }, setpoints: [] },
+    ]);
+    expect(out.rows[0]!.conditionSource).toBeNull();
+  });
+
+  it("carries a trigger's own source when it has a number of its own", () => {
+    const out = projectRunSheet(M10_CONFIG, [
+      { stepId: "s3", stage: "End soak", trigger: { kind: "TIME_WINDOW", seconds: { value: { min: 15, max: 20 }, source: "STARTING_GUESS" } }, setpoints: [] },
+    ]);
+    expect(out.rows[0]!.conditionSource).toBe("STARTING_GUESS");
+  });
+});

@@ -1,5 +1,6 @@
 import type { ChannelUnit, Machine, MachineControlChannel } from "../../../entities/roast/machine";
 import type { ResolvedCue, ResolvedStep } from "../../../entities/roast/resolve-plan";
+import type { NumberSourceValue } from "../../../entities/roast/number-source";
 import { describeTrigger } from "../../../entities/roast/step-trigger";
 
 /**
@@ -28,12 +29,27 @@ export interface ProjectedRow {
   stepId: string;
   stage: string;
   condition: string;
+  /**
+   * Where the CONDITION came from. Null when nothing was derived — a roast
+   * event fires when it fires, and there is no number to source.
+   *
+   * An earlier revision printed "log it" on the dry-end row while the same
+   * unmeasured 165 quietly generated eight precise-looking Rise and Maillard
+   * temperatures. The honesty has to travel with the derivation, not stop at
+   * the row that happens to mention the anchor.
+   */
+  conditionSource: NumberSourceValue | null;
   cells: readonly RunSheetCell[];
 }
 
 export interface ProjectedRunSheet {
   columns: readonly RunSheetColumn[];
   rows: readonly ProjectedRow[];
+  /**
+   * Anchors every derived row rests on that nobody has measured yet, named at
+   * the top of the sheet. Empty once they are all real.
+   */
+  unmeasuredAnchors: readonly string[];
 }
 
 const EM_DASH = "—";
@@ -78,11 +94,34 @@ const format = (channel: RunSheetColumn, value: number | null): string => {
   return `${value}${suffix}`;
 };
 
+/** The source of a trigger's own number, where it has one. */
+const triggerSource = (trigger: ResolvedStep["trigger"]): NumberSourceValue | null => {
+  switch (trigger.kind) {
+    case "TIME": return trigger.atSeconds.source;
+    case "TIME_WINDOW": return trigger.seconds.source;
+    case "SENSOR_VALUE": return trigger.value.source;
+    case "SENSOR_WINDOW": return trigger.range.source;
+    case "PHASE_FRACTION": return trigger.fraction.source;
+    // An event fires when it fires. There is no number, so there is nothing to
+    // label — and inventing a source here would be the dishonesty in reverse.
+    case "ROAST_EVENT":
+    case "MANUAL_CUE":
+      return null;
+  }
+};
+
 /** Rounded for the eye. The stored cue keeps its full precision. */
 const describeCue = (cue: ResolvedCue): string =>
   cue.kind === "TEMPERATURE"
     ? `BT ~${Math.round(cue.value ?? 0)}°`
     : `first crack + ${cue.seconds?.min}–${cue.seconds?.max}s`;
+
+const ANCHOR_LABEL: Record<string, string> = {
+  dryEndTempC: "dry end",
+  firstCrackTempC: "first crack",
+  chargeTempC: "charge",
+  developmentSeconds: "development",
+};
 
 export const projectRunSheet = (
   machine: Machine,
@@ -91,8 +130,20 @@ export const projectRunSheet = (
 ): ProjectedRunSheet => {
   const columns = columnsOf(machine);
 
+  // Named once at the top rather than repeated on every row that leans on
+  // them. Deduplicated and ordered as the cues encountered them, so the list
+  // reads the way the roast runs.
+  const unmeasuredAnchors: string[] = [];
+  for (const cue of cues)
+    for (const input of cue.inputs)
+      if (input.source === "STARTING_GUESS") {
+        const label = ANCHOR_LABEL[input.name] ?? input.name;
+        if (!unmeasuredAnchors.includes(label)) unmeasuredAnchors.push(label);
+      }
+
   return {
     columns,
+    unmeasuredAnchors,
     rows: steps.map((step) => {
       // A cue snapshotted at planning time wins, so an old plan renders what it
       // was planned against rather than what today's anchors would produce.
@@ -101,6 +152,10 @@ export const projectRunSheet = (
         stepId: step.stepId,
         stage: step.stage,
         condition: cue ? describeCue(cue) : describeTrigger(step.trigger),
+        // A derived cue inherits the weakest anchor it was worked out from, so
+        // "BT ~178°" off a guessed dry end says so. A trigger that names its
+        // own number carries that number's source; an event carries none.
+        conditionSource: cue ? cue.source : triggerSource(step.trigger),
         // MATCHED BY channelId. Never by role, never by position — a step may
         // list its setpoints in any order, and two channels may share a role.
         cells: columns.map((column) => ({
