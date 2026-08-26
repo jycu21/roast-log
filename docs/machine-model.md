@@ -494,16 +494,50 @@ steps: a bias changes how the machine is driven through the roast, not what the
 steps of the roast are. A bias needing its own step is a different base
 sequence, and therefore a different profile.
 
+**A trigger override may change WHEN a step fires, never WHAT KIND of thing
+fires it.** Once `atSeconds` left the profile, `triggerOverrides` had to be
+re-read: it carries a replacement `StepTrigger`, and the replacement must be the
+same kind.
+
+| Current | Override | |
+|---|---|---|
+| `TIME(0)` | `TIME(10)` | retimed — the case it exists for |
+| `SENSOR_WINDOW 135–140` | `SENSOR_WINDOW 136–139` | narrowed — same kind of claim |
+| `PHASE_FRACTION(MAILLARD, 0.45)` | `TIME(45)` | **refused** |
+| `SENSOR_WINDOW 135–140` | `SENSOR_VALUE 137` | **refused** |
+
+*"45% through Maillard"* and *"at 0:45"* are not the same instruction, and
+swapping one for the other fabricates a roast nobody planned. This is the
+semantic-trigger form of the `null + 20 → 20` bug corrections already refuse.
+There is no defined transformation between kinds to fall back on, and inventing
+one would be inventing the roast.
+
+**A patch override's source travels with its value.** Keeping the base leaf's
+label would show a measured `100` as a starting guess, and nobody could then
+find out where it came from. The neighbour it did not touch keeps the base's
+own label, and an empty `STANDARD` patch preserves every leaf exactly.
+
 #### The order, and what each stage may touch
 
 ```
-1. base            sequence  = profile.baseSequence
-2. early energy    sequence  = applyPatch(sequence, profile.earlyEnergy[finalEarlyEnergyBias])
-3. cup goal        targets   = applyGoalOffsets(profile, cupGoal)        ← TARGETS ONLY
-4. charge          charge    = profile.charge[finalChargeBias]
-5. validate        every setpoint reachable; every stepId real; sensor exists
+1. base            CLONE profile.baseSequence — the profile is never mutated
+2. early energy    apply the SELECTED bias's patch
+3. cup goal        compose offsets onto the phase windows       ← TARGETS ONLY
+4. charge          select the bias's target, validate its sensor
+5. validate        the COMPOSED result, not the base
 6. snapshot        freeze all of the above onto the plan
 ```
+
+**Validation runs last, on what composition produced.** Validating the profile
+first and then trusting the patch because it came from the same profile is the
+easy mistake: a valid base (`s6 heater 95`) plus an unreachable override (`103`,
+off the heater's 5-step grid) composes to something the machine cannot do, and
+each half looks fine on its own.
+
+**Step 1 clones.** Replacing a `PHASE_FRACTION` trigger with its resolved
+`SENSOR_VALUE` in place is the tempting implementation — and it corrupts the
+live profile for every later plan in the session. Persistence tests do not catch
+it, because nothing was persisted.
 
 Each stage may touch exactly what its row says and nothing else. Steps 1–2
 produce the sequence; step 3 does not touch it; step 4 does not touch it.

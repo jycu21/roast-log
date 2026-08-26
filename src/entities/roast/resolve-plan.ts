@@ -1,0 +1,286 @@
+import type {
+  BiasValue,
+  MachineBatchProfile,
+  ProfileControlSequence,
+  SequencePatch,
+} from "./batch-profile";
+import {
+  assertValidChargeTarget,
+  channel,
+  isReachable,
+  type ChargeTarget,
+  type Machine,
+  type MachineControlChannel,
+  type MachineSensor,
+} from "./machine";
+import type { NumberSourceValue } from "./number-source";
+import { resolvePhaseCue, type CueInput, type PhaseAnchors } from "./phase-progress";
+import { assertValidTrigger, type Range, type StepTrigger } from "./step-trigger";
+
+/** The executable sequence. Plain — nothing driving the machine carries a label. */
+export interface ResolvedStep {
+  stepId: string;
+  stage: string;
+  trigger: StepTrigger;
+  setpoints: readonly { channelId: string; value: number | null }[];
+}
+
+export interface ResolvedSourceEntry {
+  stepId: string;
+  channelId: string;
+  source: NumberSourceValue;
+  /** Set when an early-energy patch supplied this value rather than the base. */
+  fromBias?: BiasValue;
+}
+
+/** A phase cue, worked out once, at the moment the plan was made. */
+export interface ResolvedCue {
+  stepId: string;
+  kind: "TEMPERATURE" | "SECONDS_AFTER_EVENT";
+  sensorId?: string;
+  value?: number;
+  seconds?: Range;
+  source: NumberSourceValue;
+  inputs: readonly CueInput[];
+}
+
+export interface PhaseTargets {
+  dryingSeconds: Range | null;
+  maillardSeconds: Range | null;
+  developmentSeconds: Range | null;
+  deltaBtC: Range | null;
+}
+
+export interface CupGoalOffsets {
+  maillardOffsetSeconds: number;
+  developmentOffsetSeconds: number;
+  deltaBtOffsetC: number;
+}
+
+export interface MachineSnapshot {
+  name: string;
+  controlChannels: readonly MachineControlChannel[];
+  sensors: readonly MachineSensor[];
+}
+
+export interface ResolvedPlan {
+  resolvedSequence: readonly ResolvedStep[];
+  resolvedCharge: ChargeTarget;
+  resolvedTargets: PhaseTargets;
+  resolvedSources: readonly ResolvedSourceEntry[];
+  resolvedCues: readonly ResolvedCue[];
+  machineSnapshot: MachineSnapshot;
+  profileRevision: number;
+  heuristicId: string;
+  heuristicVersion: string;
+}
+
+export interface ResolveInput {
+  machine: Machine;
+  profile: MachineBatchProfile;
+  chargeBias: BiasValue;
+  earlyEnergyBias: BiasValue;
+  cupGoal: CupGoalOffsets;
+  heuristic: { id: string; version: string };
+}
+
+export const stepById = <T extends { stepId: string }>(
+  steps: readonly T[],
+  stepId: string,
+): T => {
+  const found = steps.find((s) => s.stepId === stepId);
+  if (!found) throw new Error(`no step "${stepId}"`);
+  return found;
+};
+
+export const sourceOf = (
+  plan: ResolvedPlan,
+  stepId: string,
+  channelId: string,
+): ResolvedSourceEntry => {
+  const found = plan.resolvedSources.find(
+    (s) => s.stepId === stepId && s.channelId === channelId,
+  );
+  if (!found) throw new Error(`no source for ${stepId} · ${channelId}`);
+  return found;
+};
+
+/**
+ * A trigger override may change WHEN a step fires, never WHAT KIND of thing
+ * fires it.
+ *
+ * "45% through Maillard" and "at 0:45" are not the same instruction. Silently
+ * swapping one for the other would fabricate a roast nobody planned — the
+ * semantic-trigger equivalent of a +20 s correction turning a cue-driven step
+ * into one at 0:20. Retiming a TIME trigger is legitimate; converting a
+ * PHASE_FRACTION into a TIME is not, and there is no defined transformation
+ * between kinds to fall back on.
+ *
+ * A step that needs a different KIND of trigger is a different base sequence,
+ * and therefore a different profile.
+ */
+const overrideTrigger = (current: StepTrigger, next: StepTrigger): StepTrigger => {
+  if (current.kind !== next.kind)
+    throw new Error(
+      `cannot replace a ${current.kind} trigger with a ${next.kind} one — ` +
+        `a step that fires on a different kind of thing belongs in a different profile`,
+    );
+  return next;
+};
+
+/**
+ * Step 2 of the order. Applies the selected bias's patch onto a CLONE.
+ *
+ * The patch may override values; it may NOT add or remove steps. A bias changes
+ * how the machine is driven through the roast, not what the steps of the roast
+ * are.
+ */
+const applyPatch = (
+  base: ProfileControlSequence,
+  patch: SequencePatch,
+  bias: BiasValue,
+): { steps: ProfileControlSequence; fromBias: Set<string> } => {
+  const steps = base.map((step) => ({
+    ...step,
+    setpoints: step.setpoints.map((sp) => ({ ...sp })),
+  }));
+  const fromBias = new Set<string>();
+
+  for (const override of patch.triggerOverrides) {
+    const step = steps.find((s) => s.stepId === override.stepId);
+    if (!step) throw new Error(`${bias} patch names step "${override.stepId}", which is not in the sequence`);
+    step.trigger = overrideTrigger(step.trigger, override.trigger);
+  }
+
+  for (const override of patch.setpointOverrides) {
+    const step = steps.find((s) => s.stepId === override.stepId);
+    if (!step) throw new Error(`${bias} patch names step "${override.stepId}", which is not in the sequence`);
+    const setpoint = step.setpoints.find((sp) => sp.channelId === override.channelId);
+    if (!setpoint)
+      throw new Error(
+        `${bias} patch sets channel "${override.channelId}" at step "${override.stepId}", which does not set it`,
+      );
+    // The OVERRIDE's source travels with its value. Keeping the base's label
+    // would show 100 as a starting guess when it was measured, and nobody could
+    // then find out where it came from.
+    setpoint.value = override.value;
+    fromBias.add(`${override.stepId}:${override.channelId}`);
+  }
+
+  return { steps, fromBias };
+};
+
+/** Step 3. TARGETS ONLY — no ControlStep trigger moves here, ever. */
+const applyGoalOffsets = (
+  profile: MachineBatchProfile,
+  goal: CupGoalOffsets,
+): PhaseTargets => {
+  const shift = (range: Range | null, by: number): Range | null =>
+    range == null ? null : { min: range.min + by, max: range.max + by };
+  return {
+    // Drying has no offset, deliberately: no cup goal claims to move it.
+    dryingSeconds: profile.dryingSeconds.value,
+    maillardSeconds: shift(profile.maillardSeconds.value, goal.maillardOffsetSeconds),
+    developmentSeconds: shift(profile.developmentSeconds.value, goal.developmentOffsetSeconds),
+    deltaBtC: shift(profile.deltaBtC.value, goal.deltaBtOffsetC),
+  };
+};
+
+/** Step 5. Runs on the COMPOSED result, never on the base alone. */
+const assertExecutable = (machine: Machine, steps: ProfileControlSequence): void => {
+  for (const step of steps) {
+    assertValidTrigger(machine, step.trigger);
+    for (const setpoint of step.setpoints) {
+      const ch = channel(machine, setpoint.channelId);
+      if (!isReachable(ch, setpoint.value.value))
+        throw new Error(
+          `${machine.name} cannot set ${setpoint.channelId} to ${setpoint.value.value} at step "${step.stepId}"`,
+        );
+    }
+  }
+};
+
+/**
+ * THE resolution order. Each stage touches exactly what its comment says.
+ *
+ *   1. base          clone profile.baseSequence — the profile is never mutated
+ *   2. early energy  apply the SELECTED bias's patch
+ *   3. cup goal      compose offsets onto the phase windows — TARGETS ONLY
+ *   4. charge        select the bias's target, validated against a real sensor
+ *   5. validate      the COMPOSED result, not the base
+ *   6. snapshot      freeze, and store by value on the plan
+ *
+ * Validation deliberately runs last. Validating the profile first and trusting
+ * the patch because it came from the same profile is the easy mistake: a valid
+ * base plus an unreachable override composes to something the machine cannot do.
+ */
+export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
+  const { machine, profile, cupGoal, earlyEnergyBias, chargeBias, heuristic } = input;
+
+  const { steps, fromBias } = applyPatch(
+    profile.baseSequence,
+    profile.earlyEnergy[earlyEnergyBias],
+    earlyEnergyBias,
+  );
+
+  const resolvedTargets = applyGoalOffsets(profile, cupGoal);
+
+  const resolvedCharge = profile.charge[chargeBias].value;
+  if (!resolvedCharge) throw new Error(`no ${chargeBias} charge target on ${profile.id}`);
+  assertValidChargeTarget(machine, resolvedCharge);
+
+  assertExecutable(machine, steps);
+
+  // Cues are worked out ONCE, here, from the anchors as they stand now. A later
+  // calibration moves a NEW plan's cue and leaves this one exactly as it was.
+  const anchors: PhaseAnchors = {
+    chargeTempC: { value: resolvedCharge.value, source: profile.charge[chargeBias].source },
+    dryEndTempC: profile.dryEndTempC,
+    firstCrackTempC: profile.firstCrackTempC,
+    developmentSeconds: profile.developmentSeconds,
+    sensorId: resolvedCharge.sensorId,
+  };
+
+  const resolvedCues: ResolvedCue[] = [];
+  for (const step of steps) {
+    if (step.trigger.kind !== "PHASE_FRACTION") continue;
+    const cue = resolvePhaseCue(step.trigger.phase, step.trigger.fraction.value ?? 0, anchors);
+    if (cue) resolvedCues.push({ stepId: step.stepId, ...cue });
+  }
+
+  const resolvedSources: ResolvedSourceEntry[] = steps.flatMap((step) =>
+    step.setpoints.map((sp) => {
+      const patched = fromBias.has(`${step.stepId}:${sp.channelId}`);
+      return {
+        stepId: step.stepId,
+        channelId: sp.channelId,
+        source: sp.value.source,
+        ...(patched ? { fromBias: earlyEnergyBias } : {}),
+      };
+    }),
+  );
+
+  // Step 6. The sequence goes out PLAIN; the labels travel beside it.
+  const resolvedSequence: ResolvedStep[] = steps.map((step) => ({
+    stepId: step.stepId,
+    stage: step.stage,
+    trigger: step.trigger,
+    setpoints: step.setpoints.map((sp) => ({ channelId: sp.channelId, value: sp.value.value })),
+  }));
+
+  return Object.freeze({
+    resolvedSequence: Object.freeze(resolvedSequence),
+    resolvedCharge,
+    resolvedTargets,
+    resolvedSources: Object.freeze(resolvedSources),
+    resolvedCues: Object.freeze(resolvedCues),
+    machineSnapshot: {
+      name: machine.name,
+      controlChannels: machine.controlChannels,
+      sensors: machine.sensors,
+    },
+    profileRevision: profile.revision,
+    heuristicId: heuristic.id,
+    heuristicVersion: heuristic.version,
+  });
+};
