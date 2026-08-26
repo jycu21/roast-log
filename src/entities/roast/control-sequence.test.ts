@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import { applyCorrections, type ControlStep } from "./control-sequence";
 
+/** The clock position of a TIME trigger, or null when it runs on a cue. */
+const triggerTime = (step: ControlStep): number | null =>
+  step.trigger.kind === "TIME" ? (step.trigger.atSeconds.value ?? null) : null;
+
 describe("control sequence", () => {
   it("expresses a machine with no agitation channel", () => {
     const step: ControlStep = {
       stepId: "s1",
       stage: "Charge",
-      atSeconds: 0,
+      trigger: { kind: "TIME", atSeconds: { value: 0, source: "STARTING_GUESS" } },
       setpoints: [
         { channelId: "element", value: 70 },
         { channelId: "blower", value: 85 },
@@ -20,7 +24,7 @@ describe("control sequence", () => {
     const step: ControlStep = {
       stepId: "s9",
       stage: "Dry end",
-      atSeconds: null,
+      trigger: { kind: "ROAST_EVENT", event: "DRY_END" },
       setpoints: [
         { channelId: "radiant", value: 40 },
         { channelId: "convective", value: 80 },
@@ -32,12 +36,12 @@ describe("control sequence", () => {
 
   it("applies a timing correction by stepId, not by stage text", () => {
     const plan: ControlStep[] = [
-      { stepId: "s13", stage: "Approaching FC", atSeconds: 460, setpoints: [] },
+      { stepId: "s13", stage: "Approaching FC", trigger: { kind: "TIME", atSeconds: { value: 460, source: "STARTING_GUESS" } }, setpoints: [] },
     ];
     const out = applyCorrections(plan, [
       { kind: "STEP_TIMING_CHANGE", stepId: "s13", deltaSeconds: 20 },
     ]);
-    expect(out.sequence[0]!.atSeconds).toBe(480);
+    expect(triggerTime(out.sequence[0]!)).toBe(480);
   });
 
   it("applies a setpoint correction to any channel", () => {
@@ -45,7 +49,7 @@ describe("control sequence", () => {
       {
         stepId: "s9",
         stage: "Dry end",
-        atSeconds: null,
+        trigger: { kind: "ROAST_EVENT", event: "DRY_END" },
         setpoints: [{ channelId: "convective", value: 80 }],
       },
     ];
@@ -65,17 +69,17 @@ describe("control sequence", () => {
 
   it("does not re-target a correction when a stage is renamed", () => {
     const plan: ControlStep[] = [
-      { stepId: "s13", stage: "Approaching first crack", atSeconds: 460, setpoints: [] },
+      { stepId: "s13", stage: "Approaching first crack", trigger: { kind: "TIME", atSeconds: { value: 460, source: "STARTING_GUESS" } }, setpoints: [] },
     ];
     const out = applyCorrections(plan, [
       { kind: "STEP_TIMING_CHANGE", stepId: "s13", deltaSeconds: 20 },
     ]);
-    expect(out.sequence[0]!.atSeconds).toBe(480); // stage text changed; stepId did not
+    expect(triggerTime(out.sequence[0]!)).toBe(480); // stage text changed; stepId did not
   });
 
   it("asks rather than guessing when a correction names a step that is gone", () => {
     const plan: ControlStep[] = [
-      { stepId: "s13", stage: "Approaching FC", atSeconds: 460, setpoints: [] },
+      { stepId: "s13", stage: "Approaching FC", trigger: { kind: "TIME", atSeconds: { value: 460, source: "STARTING_GUESS" } }, setpoints: [] },
     ];
     const out = applyCorrections(plan, [
       { kind: "STEP_TIMING_CHANGE", stepId: "s99", deltaSeconds: 20 },
@@ -89,7 +93,7 @@ describe("control sequence", () => {
       {
         stepId: "s9",
         stage: "Dry end",
-        atSeconds: null,
+        trigger: { kind: "ROAST_EVENT", event: "DRY_END" },
         setpoints: [{ channelId: "convective", value: 80 }],
       },
     ];
@@ -102,7 +106,7 @@ describe("control sequence", () => {
 
   it("carries a drop timing change without touching the sequence", () => {
     const plan: ControlStep[] = [
-      { stepId: "s13", stage: "Approaching FC", atSeconds: 460, setpoints: [] },
+      { stepId: "s13", stage: "Approaching FC", trigger: { kind: "TIME", atSeconds: { value: 460, source: "STARTING_GUESS" } }, setpoints: [] },
     ];
     const out = applyCorrections(plan, [
       { kind: "DROP_TIMING_CHANGE", deltaSeconds: -15 },
@@ -116,7 +120,7 @@ describe("control sequence", () => {
       {
         stepId: "s13",
         stage: "Approaching FC",
-        atSeconds: 460,
+        trigger: { kind: "TIME", atSeconds: { value: 460, source: "STARTING_GUESS" } },
         setpoints: [{ channelId: "heater", value: 40 }],
       },
     ];
@@ -124,30 +128,30 @@ describe("control sequence", () => {
       { kind: "STEP_TIMING_CHANGE", stepId: "s13", deltaSeconds: 20 },
       { kind: "CHANNEL_SETPOINT_CHANGE", stepId: "s13", channelId: "heater", actualValue: 55 },
     ]);
-    expect(plan[0]!.atSeconds).toBe(460);
+    expect(triggerTime(plan[0]!)).toBe(460);
     expect(plan[0]!.setpoints[0]!.value).toBe(40);
   });
 
   it("applies several corrections to one step in order", () => {
     const plan: ControlStep[] = [
-      { stepId: "s13", stage: "Approaching FC", atSeconds: 460, setpoints: [] },
+      { stepId: "s13", stage: "Approaching FC", trigger: { kind: "TIME", atSeconds: { value: 460, source: "STARTING_GUESS" } }, setpoints: [] },
     ];
     const out = applyCorrections(plan, [
       { kind: "STEP_TIMING_CHANGE", stepId: "s13", deltaSeconds: 20 },
       { kind: "STEP_TIMING_CHANGE", stepId: "s13", deltaSeconds: -5 },
     ]);
-    expect(out.sequence[0]!.atSeconds).toBe(475);
+    expect(triggerTime(out.sequence[0]!)).toBe(475);
   });
 
   it("cannot shift a step that never had a time", () => {
     // atSeconds null means "on a cue, not a clock". +20s onto a cue is meaningless.
     const plan: ControlStep[] = [
-      { stepId: "s9", stage: "Dry end", atSeconds: null, setpoints: [] },
+      { stepId: "s9", stage: "Dry end", trigger: { kind: "ROAST_EVENT", event: "DRY_END" }, setpoints: [] },
     ];
     const out = applyCorrections(plan, [
       { kind: "STEP_TIMING_CHANGE", stepId: "s9", deltaSeconds: 20 },
     ]);
-    expect(out.sequence[0]!.atSeconds).toBeNull();
+    expect(triggerTime(out.sequence[0]!)).toBeNull();
     expect(out.needsConfirmation).toHaveLength(1);
   });
 });

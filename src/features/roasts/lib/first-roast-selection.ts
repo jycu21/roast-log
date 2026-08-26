@@ -267,8 +267,12 @@ export const selectFirstRoast = (input: {
     finalEarlyEnergyBias,
     resolved,
     record: {
-      heuristicId: decision.heuristicId,
-      heuristicVersion: decision.heuristicVersion,
+      // From the policy that was ACTUALLY INVOKED, not from the decision's
+      // self-report. generic-v1's `choose` closes over its own module constant,
+      // so a decision made under a pinned or rolled-back policy would otherwise
+      // stamp today's version onto a plan that policy never produced.
+      heuristicId: heuristic.id,
+      heuristicVersion: heuristic.version,
       machineBatchProfileId: profile!.id,
       profileRevision: profile!.revision,
       cupGoal,

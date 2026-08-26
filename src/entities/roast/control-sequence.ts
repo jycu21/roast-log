@@ -1,3 +1,5 @@
+import type { StepTrigger } from "./step-trigger";
+
 /**
  * A control step, machine-agnostic.
  *
@@ -16,8 +18,12 @@ export interface ControlSetpoint {
 export interface ControlStep {
   stepId: string;
   stage: string;
-  /** Null means the step runs on a cue, not a clock. */
-  atSeconds: number | null;
+  /**
+   * What makes this step happen. The SAME structure a resolved plan carries —
+   * corrections apply to the executable sequence, and a second shape here
+   * would mean the two drift apart.
+   */
+  trigger: StepTrigger;
   setpoints: readonly ControlSetpoint[];
 }
 
@@ -102,12 +108,23 @@ export const applyCorrections = (
     }
 
     if (correction.kind === "STEP_TIMING_CHANGE") {
-      if (step.atSeconds == null) {
-        // A shift of +20s onto a cue is meaningless: there is no clock to move.
-        ask(correction, `"${step.stage}" runs on a cue rather than a time — confirm when it happened.`);
+      // A shift of +20s onto a cue is meaningless: there is no clock to move,
+      // and turning the cue into one would fabricate an instruction nobody
+      // gave. Only a TIME trigger can be retimed.
+      if (step.trigger.kind !== "TIME") {
+        ask(
+          correction,
+          `"${step.stage}" runs on a cue rather than a clock — confirm when it happened.`,
+        );
         continue;
       }
-      step.atSeconds += correction.deltaSeconds;
+      step.trigger = {
+        ...step.trigger,
+        atSeconds: {
+          ...step.trigger.atSeconds,
+          value: (step.trigger.atSeconds.value ?? 0) + correction.deltaSeconds,
+        },
+      };
       continue;
     }
 
