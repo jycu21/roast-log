@@ -418,12 +418,54 @@ Clamp to −1…+1 → `GENTLER` / `STANDARD` / `STRONGER`.
 Not a hidden score: the sum is a sum of displayed rows, each worth exactly one
 step or nothing, and the clamp is stated.
 
+### One versioned policy, not a set of loose helpers
+
+`generic-v1` is packaged as a single object carrying its id, its version, its
+bands, its two choosers **and its voting policy**:
+
+```ts
+GENERIC_V1 = {
+  id: "generic-v1", version: "1.0.0",
+  densityBand, moistureBand, choose,
+  votingPolicy: {
+    reasons: ["NEAREST_DENSITY", "NEAREST_MOISTURE"],
+    charge:      { measurement: "densityGramsPerLitre", band: densityBand, eligible },
+    earlyEnergy: { measurement: "moisturePct",          band: moistureBand, eligible },
+  },
+}
+```
+
+**The history correction depends on the SELECTED heuristic's policy**, never on
+these bands imported directly. Importing them would quietly turn
+history-correction logic into *history correction that assumes `generic-v1`*,
+and the day a second family exists it would inherit rules nobody chose for it.
+The `eligible` functions hold the same `densityBand` reference the bias decision
+used — not a copy — so replacing the bands replaces both in one edit.
+
 ### Storing enough to judge the rule later
 
 Every decision records the features used, the features present but ignored, the
 rows and their steps, and the version — so a future review can ask *"did the
 density rule actually predict good roasts?"* rather than guessing. See
 `machine-model.md` §6.
+
+**`featuresIgnored` keeps the VALUE, not just the field name.** A lot recording
+water activity `0.54` that v1 does not understand stores
+`{ name: "waterActivity", value: 0.54 }`. Deciding later whether v2 should read
+it needs the numbers; knowing only that the field existed is nearly useless, and
+the roasts that recorded it are the entire evidence base for that decision.
+
+**A row says which of two very different STANDARDs it is.** *Mid band* and *not
+recorded* produce the same bias and are not the same reasoning:
+
+| Density | Row reads | Bias | In `featuresUsed`? |
+|---|---|---|---|
+| 800 g/L | `800 g/L · mid band` | `STANDARD` | yes |
+| not recorded | `not recorded` | `STANDARD` | **no** |
+
+A review that cannot tell those apart cannot judge the rule — the first is the
+rule working, the second is the rule having nothing to work on. And an absent
+measurement is never given a band: `densityBand(null)` is `null`, not `MID`.
 
 ---
 
