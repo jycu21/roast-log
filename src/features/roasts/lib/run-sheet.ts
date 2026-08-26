@@ -6,6 +6,13 @@ import {
   rangeSeconds,
 } from "../../../entities/measurement";
 import { BIAS_LABEL } from "../../../entities/roast/batch-profile";
+import type { Machine } from "../../../entities/roast/machine";
+import type { ResolvedStep } from "../../../entities/roast/resolve-plan";
+import {
+  projectRunSheet,
+  type RunSheetCell,
+  type RunSheetColumn,
+} from "./run-sheet-columns";
 import { CUP_GOAL_META } from "../../../entities/roast/cup-goal";
 import type { ResolvedPlan } from "./roast-plan";
 
@@ -47,9 +54,14 @@ export interface RunSheetRow {
   eta: string;
   /** The thing to wait for: "BT ~165°". */
   condition: string;
-  heat: string;
-  air: string;
-  drum: string;
+  /**
+   * One cell per column the MACHINE exposes, in the machine's own order.
+   *
+   * Not `{ heat, air, drum }`. Those were three of one machine's channels
+   * hard-coded into the row, which made a fluid bed with no drum and a hybrid
+   * with two energy inputs both unrenderable.
+   */
+  cells: readonly RunSheetCell[];
 }
 
 export interface RunSheetAction {
@@ -70,6 +82,8 @@ export interface ReferenceRoastActuals {
 }
 
 export interface RunSheet {
+  /** The machine's control channels, ordered by `ordinal`. */
+  columns: readonly RunSheetColumn[];
   lotName: string;
   /** "Batch 07 · High heat tolerance · omni" */
   subtitle: string;
@@ -118,12 +132,24 @@ const clockRange = (low: number, high: number): string =>
 
 export function buildRunSheet({
   plan,
+  machine,
+  sequence,
   lotName,
   batch,
   reference,
   lastLoggedBeadTemps,
 }: {
   plan: ResolvedPlan;
+  /**
+   * The machine this sheet is for. Its channels ARE the columns — there is no
+   * fixed set, and no role-to-column mapping.
+   */
+  machine: Machine;
+  /**
+   * The resolved control sequence. Setpoints are matched to columns by
+   * `channelId`, and an explicit null stays "leave this channel alone".
+   */
+  sequence: readonly ResolvedStep[];
   lotName: string;
   /** Absent when the sheet is built from an unsaved plan draft. */
   batch?: string | null;
@@ -213,99 +239,77 @@ export function buildRunSheet({
       stage: "Preheat",
       eta: "—",
       condition: "BT 220°",
-      heat: "—",
-      air: "20",
-      drum: "80",
+      stepId: "s1",
       action: "Soak the drum. Do not charge until the reading settles.",
     },
     {
       stage: "Charge",
       eta: "0:00",
       condition: `BT ${chargeText}`,
-      heat: "40",
-      air: "10",
-      drum: "80",
+      stepId: "s2",
       action: "Beans in. Air low so the drum keeps its heat.",
     },
     {
       stage: "End soak",
       eta: `~${clockRange(15, 20)}`,
       condition: "—",
-      heat: "100",
-      air: "10",
-      drum: "80",
+      stepId: "s3",
       action: "Heat to full. This is the only place you go to 100.",
     },
     {
       stage: "Turning point",
       eta: `~${reference ? formatClock(turningPoint) : "0:50–1:00"}`,
       condition: "BT ~95°",
-      heat: "100",
-      air: "10",
-      drum: "80",
+      stepId: "s4",
       action: "Note the low point. Everything below is measured from it.",
     },
     {
       stage: "Rise",
       eta: eta(...preDry(120)),
       condition: "BT ~120°",
-      heat: "100",
-      air: "15",
-      drum: "80",
+      stepId: "s5",
       action: "First air step. Let the curve settle before the next one.",
     },
     {
       stage: "Rise",
       eta: eta(...preDry(137)),
       condition: "BT ~135–140°",
-      heat: "95",
-      air: "20",
-      drum: "80",
+      stepId: "s6",
       action: "Ease heat off the top.",
     },
     {
       stage: "Rise",
       eta: eta(...preDry(150)),
       condition: "BT ~150°",
-      heat: "90",
-      air: "25",
-      drum: "80",
+      stepId: "s7",
       action: "Steady climb. No corrections here.",
     },
     {
       stage: "Rise",
       eta: eta(...preDry(159)),
       condition: "BT ~158–160°",
-      heat: "85",
-      air: "30",
-      drum: "80",
+      stepId: "s8",
       action: "Drying is nearly done — watch the colour turn.",
     },
     {
       stage: "Dry end",
       eta: eta(dryLow, dryHigh),
       condition: `BT ~${DRY_END_BT}°`,
-      heat: "80",
-      air: "40",
-      drum: "80",
+      stepId: "s9",
       action: "Yellow, grassy smell gone. Compare against the plan here.",
     },
     {
       stage: "Early Maillard",
       eta: eta(...maillardAt(0.2)),
       condition: `BT ${maillardBt(0.2)}`,
-      heat: "75",
-      air: "45",
-      drum: "80",
+      stepId: "s10",
       action: "Sugars start. Air up, heat down, one step at a time.",
     },
     {
       stage: "Mid Maillard",
       eta: eta(...maillardAt(0.45)),
       condition: `BT ${maillardBt(0.45)}`,
-      heat: "65",
-      air: "55",
-      drum: "80",
+      stepId: "s11",
       action:
         "RoR easing step by step; BT still climbing. If BT flattens, that's a stall — hold heat, don't cut.",
     },
@@ -313,27 +317,21 @@ export function buildRunSheet({
       stage: "Late Maillard",
       eta: eta(...maillardAt(0.7)),
       condition: `BT ${maillardBt(0.7)}`,
-      heat: "55",
-      air: "65",
-      drum: "80",
+      stepId: "s12",
       action: "Smell shifts to bread. Prepare for first crack.",
     },
     {
       stage: "Approaching FC",
       eta: eta(...maillardAt(0.9)),
       condition: `BT ${maillardBt(0.9)}`,
-      heat: "50",
-      air: "75",
-      drum: "80",
+      stepId: "s13",
       action: "Hold here. Do not cut heat on the clock.",
     },
     {
       stage: "First crack",
       eta: eta(fcLow, fcHigh),
       condition: firstCrackCell,
-      heat: "50",
-      air: "80",
-      drum: "80",
+      stepId: "s14",
       action:
         "Start the development timer at the beginning of sustained first crack; ignore isolated early pops.",
     },
@@ -341,27 +339,21 @@ export function buildRunSheet({
       stage: "FC + 0:20",
       eta: eta(fcLow + 20, fcHigh + 20),
       condition: afterFc(2),
-      heat: "40",
-      air: "90",
-      drum: "80",
+      stepId: "s15",
       action: "Cracks should be running together by now.",
     },
     {
       stage: "FC + 0:50",
       eta: eta(fcLow + 50, fcHigh + 50),
       condition: afterFc(4),
-      heat: "30",
-      air: "95",
-      drum: "80",
+      stepId: "s16",
       action: "Last chance to stretch or shorten development.",
     },
     {
       stage: "Drop",
       eta: eta(dropLow, dropHigh),
       condition: dropCell,
-      heat: "0",
-      air: "100",
-      drum: "80",
+      stepId: "s17",
       action: "Drop and cool hard. Log the numbers off the machine.",
     },
   ];
@@ -369,7 +361,15 @@ export function buildRunSheet({
   const bias = BIAS_LABEL[plan.chargeBias];
   const goal = CUP_GOAL_META[plan.cupGoal].label.toLowerCase();
 
+  // THE PROJECTION. Columns, cells and formatting all come from the machine,
+  // through the one path a fluid bed and a two-element hybrid also take.
+  const projected = projectRunSheet(machine, sequence);
+  const cellsFor = (stepId: string) =>
+    projected.rows.find((r) => r.stepId === stepId)?.cells ??
+    projected.columns.map((c) => ({ channelId: c.channelId, text: "—" }));
+
   return {
+    columns: projected.columns,
     lotName: lotName || "Untitled lot",
     subtitle: [batch ? `Batch ${batch}` : null, `${bias} charge`, goal]
       .filter(Boolean)
@@ -387,7 +387,7 @@ export function buildRunSheet({
         ? "text-muted"
         : "text-status-resting",
     cue: RUN_SHEET_CUE,
-    rows,
+    rows: rows.map((row) => ({ ...row, cells: cellsFor(row.stepId) })),
     rules: RUN_SHEET_RULES,
   };
 }

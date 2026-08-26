@@ -1,6 +1,10 @@
 import { buildRunSheet, type RunSheet } from "./run-sheet";
 import { resolvePlan, type SavedPlanFields } from "./roast-plan";
 import type { MachineBatchProfile } from "../../../entities/roast/batch-profile";
+import { M10_CONFIG } from "../../../entities/roast/machine";
+import { CUP_GOAL_OFFSETS } from "../../../entities/roast/cup-goal";
+import { GENERIC_V1 } from "../../../entities/roast/generic-v1";
+import { resolvePlan as resolveMachinePlan } from "../../../entities/roast/resolve-plan";
 
 /**
  * Build a run sheet from a saved roast.
@@ -39,12 +43,27 @@ export interface RunSheetRoast {
 
 export function runSheetForRoast(roast: RunSheetRoast): RunSheet | null {
   const reference = roast.plan?.referenceRoast ?? null;
-  const plan = resolvePlan(roast.plan ?? null, roast.batchProfile ?? null);
+  const profile = roast.batchProfile ?? null;
+  const plan = resolvePlan(roast.plan ?? null, profile);
   // No plan and no profile means no targets. A sheet built from nothing would
   // look exactly like a sheet built from something.
-  if (!plan) return null;
+  if (!plan || !profile) return null;
+
+  // The executable sequence, resolved from the profile the roast ran on. The
+  // sheet's columns and cells come from this — nothing here reconstructs an
+  // M10-shaped table.
+  const resolved = resolveMachinePlan({
+    machine: M10_CONFIG,
+    profile,
+    chargeBias: plan.chargeBias,
+    earlyEnergyBias: "STANDARD",
+    cupGoal: CUP_GOAL_OFFSETS[plan.cupGoal],
+    heuristic: GENERIC_V1,
+  });
 
   return buildRunSheet({
+    machine: M10_CONFIG,
+    sequence: resolved.resolvedSequence,
     // A roast with no plan still gets a sheet off its BATCH PROFILE's own
     // defaults, and the header says which it is rather than pretending. With
     // neither there is no sheet — see runSheetForRoast's return type.

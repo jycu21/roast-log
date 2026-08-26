@@ -3,6 +3,9 @@ import { buildRunSheet, RUN_SHEET_RULES } from "./run-sheet";
 import { planDefaults, resolvePlan } from "./roast-plan";
 import { authoredStartingProfiles } from "../../../entities/roast/batch-profile";
 import { M10_CONFIG } from "../../../entities/roast/machine";
+import { CUP_GOAL_OFFSETS } from "../../../entities/roast/cup-goal";
+import { GENERIC_V1 } from "../../../entities/roast/generic-v1";
+import { resolvePlan as resolveMachinePlan } from "../../../entities/roast/resolve-plan";
 
 const PROFILE = authoredStartingProfiles(M10_CONFIG).find(
   (p) => p.nominalBatchSizeG === 600,
@@ -11,8 +14,8 @@ const PROFILE = authoredStartingProfiles(M10_CONFIG).find(
 /**
  * The run sheet's derivation.
  *
- * High tolerance + omni gives drying 5:00–5:20 and Maillard 3:05–3:25, so
- * first crack projects to 8:05–8:45 and the drop to 9:20–10:15. Every number
+ * The 600 g profile + omni gives drying 5:15–5:35 and Maillard 3:05–3:25, so
+ * first crack projects to 8:20–9:00 and the drop to 9:35–10:30. Every number
  * below follows from those, and is checkable by hand.
  */
 const highOmni = resolvePlan(null, PROFILE)!;
@@ -20,8 +23,23 @@ const planned = resolvePlan(planDefaults(PROFILE, "STRONGER", "OMNI"), PROFILE)!
 
 type SheetInput = Parameters<typeof buildRunSheet>[0];
 
+const SEQUENCE = resolveMachinePlan({
+  machine: M10_CONFIG,
+  profile: PROFILE,
+  chargeBias: "STANDARD",
+  earlyEnergyBias: "STANDARD",
+  cupGoal: CUP_GOAL_OFFSETS.OMNI,
+  heuristic: GENERIC_V1,
+}).resolvedSequence;
+
 const sheet = (over: Partial<SheetInput> = {}) =>
-  buildRunSheet({ plan: highOmni, lotName: "Kenya Kiambu AA", ...over });
+  buildRunSheet({
+    plan: highOmni,
+    machine: M10_CONFIG,
+    sequence: SEQUENCE,
+    lotName: "Kenya Kiambu AA",
+    ...over,
+  });
 
 const rowFor = (
   built: ReturnType<typeof buildRunSheet>,
@@ -55,20 +73,27 @@ describe("run sheet stages", () => {
     expect(rowFor(sheet(), "Dry end")?.condition).toBe("BT ~165°");
   });
 
-  it("gives a starting heat, air and drum for every stage", () => {
+  it("gives a setting for each of the MACHINE's channels at every stage", () => {
     const built = sheet();
-    expect(rowFor(built, "Charge")).toMatchObject({
-      heat: "40",
-      air: "10",
-      drum: "80",
-    });
-    expect(rowFor(built, "Drop")).toMatchObject({
-      heat: "0",
-      air: "100",
-      drum: "80",
-    });
-    // The drum never moves.
-    expect(built.rows.every((row) => row.drum === "80")).toBe(true);
+    expect(built.columns.map((c) => c.label)).toEqual(["Heat", "Air", "Drum"]);
+
+    expect(rowFor(built, "Charge")?.cells).toEqual([
+      { channelId: "heater", text: "40" },
+      { channelId: "airflow", text: "10" },
+      { channelId: "drum", text: "80 RPM" },
+    ]);
+    expect(rowFor(built, "Drop")?.cells).toEqual([
+      { channelId: "heater", text: "0" },
+      { channelId: "airflow", text: "100" },
+      { channelId: "drum", text: "80 RPM" },
+    ]);
+
+    // Preheat sets no heater value. The column stays, and "leave it alone" is
+    // a dash rather than a zero — the Drop step's real 0 must not look alike.
+    expect(rowFor(built, "Preheat")?.cells[0]).toEqual({ channelId: "heater", text: "—" });
+
+    // The drum never moves, and it prints in RPM rather than as a percentage.
+    expect(built.rows.every((row) => row.cells[2]?.text === "80 RPM")).toBe(true);
   });
 
   it("carries the cue that the whole document exists for", () => {

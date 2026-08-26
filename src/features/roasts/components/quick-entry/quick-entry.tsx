@@ -16,6 +16,9 @@ import { onSaved } from "../../../../shared/lib/on-saved";
 import { EMPTY } from "../../../../shared/lib/format";
 import { profileById } from "../../../../entities/roast/batch-profile";
 import { M10_CONFIG } from "../../../../entities/roast/machine";
+import { CUP_GOAL_OFFSETS } from "../../../../entities/roast/cup-goal";
+import { GENERIC_V1 } from "../../../../entities/roast/generic-v1";
+import { resolvePlan as resolveMachinePlan } from "../../../../entities/roast/resolve-plan";
 import { formatClock } from "../../../../entities/measurement";
 import { formatReferenceStatus } from "../../../../entities/roast/execution";
 import { PlanStep, type ReferenceOption } from "./plan-step";
@@ -296,6 +299,15 @@ export function QuickEntry({
   const runSheet =
     plan && runSheetOpen && chosenProfile
       ? buildRunSheet({
+          machine: M10_CONFIG,
+          sequence: resolveMachinePlan({
+            machine: M10_CONFIG,
+            profile: chosenProfile,
+            chargeBias: plan.chargeBias,
+            earlyEnergyBias: "STANDARD",
+            cupGoal: CUP_GOAL_OFFSETS[plan.cupGoal],
+            heuristic: GENERIC_V1,
+          }).resolvedSequence,
           plan: resolvePlan(draftToPlan(plan, chosenProfile), chosenProfile)!,
           lotName: matched?.name ?? (typed || "Untitled lot"),
           reference: (() => {

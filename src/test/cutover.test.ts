@@ -15,7 +15,10 @@ describe("the heat-tolerance path is dead", () => {
     { cwd: process.cwd(), encoding: "utf8" },
   )
     .split("\n")
-    .filter((f) => f && !f.startsWith("src/gql/"));
+    // This file names the very patterns it forbids, so it would match itself
+    // once committed. src/gql is generated from schema.graphql and cannot
+    // reintroduce a concept the schema no longer has.
+    .filter((f) => f && !f.startsWith("src/gql/") && f !== "src/test/cutover.test.ts");
 
   const hits = (pattern: RegExp) =>
     sourceFiles.filter((f) => pattern.test(readFileSync(f, "utf8")));

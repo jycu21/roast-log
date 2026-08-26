@@ -57,7 +57,7 @@ export function RunSheetView({
         </button>
       </div>
 
-      <div className="hidden grid-cols-[104px_104px_1fr_168px_176px] gap-4 rule-b-ink px-6 pt-3 pb-2.5 sm:px-8 lg:grid">
+      <div className="hidden grid-cols-[104px_104px_1fr_168px_minmax(176px,auto)] gap-4 rule-b-ink px-6 pt-3 pb-2.5 sm:px-8 lg:grid">
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           Stage
         </span>
@@ -70,15 +70,21 @@ export function RunSheetView({
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           Condition
         </span>
-        {/* The three control labels live here and only here. Repeating them on
-            every row turned a 17-row table into 51 redundant words. */}
-        <span className="grid grid-cols-3 gap-4">
-          {(["Heat", "Air", "Drum"] as const).map((label) => (
+        {/* ONE COLUMN PER CHANNEL THE MACHINE EXPOSES, in its own order.
+            Not a fixed Heat/Air/Drum: a fluid bed has no drum, and a hybrid has
+            two energy inputs that must both appear by name. The labels live
+            here and only here — repeating them on every row turned a 17-row
+            table into 51 redundant words. */}
+        <span
+          className="grid gap-4"
+          style={{ gridTemplateColumns: `repeat(${sheet.columns.length}, minmax(0, 1fr))` }}
+        >
+          {sheet.columns.map((column) => (
             <span
-              key={label}
+              key={column.channelId}
               className="text-center text-9 font-semibold tracking-caps-md uppercase text-muted"
             >
-              {label}
+              {column.label}
             </span>
           ))}
         </span>
@@ -88,7 +94,7 @@ export function RunSheetView({
         {sheet.rows.map((row, index) => (
           <li
             key={`${row.stage}-${index}`}
-            className="grid grid-cols-1 items-start gap-2 rule-b px-6 py-3 sm:px-8 lg:grid-cols-[104px_104px_1fr_168px_176px] lg:gap-4"
+            className="grid grid-cols-1 items-start gap-2 rule-b px-6 py-3 sm:px-8 lg:grid-cols-[104px_104px_1fr_168px_minmax(176px,auto)] lg:gap-4"
           >
             <span className="text-15 font-semibold tracking-slight">
               {row.stage}
@@ -100,27 +106,24 @@ export function RunSheetView({
             <span className="font-mono text-14 leading-snug font-semibold">
               {row.condition}
             </span>
-            <span className="grid grid-cols-3 gap-4">
-              {(
-                [
-                  ["Heat", row.heat],
-                  ["Air", row.air],
-                  ["Drum", row.drum],
-                ] as const
-              ).map(([label, value]) => (
+            <span
+              className="grid gap-4"
+              style={{ gridTemplateColumns: `repeat(${sheet.columns.length}, minmax(0, 1fr))` }}
+            >
+              {row.cells.map((cell, cellIndex) => (
                 // Centred, not right-aligned: the three labels are 4, 3 and 4
                 // characters, so ranging them right made the gap between AIR
                 // and DRUM visibly tighter than the one before it.
                 <span
-                  key={label}
+                  key={cell.channelId}
                   className="flex flex-col items-start gap-0.5 lg:items-center"
                 >
                   {/* Below `lg` the table is a stack with no header, so the
                       label has to travel with the number. */}
                   <span className="text-7 font-semibold tracking-label-lg uppercase text-muted lg:hidden">
-                    {label}
+                    {sheet.columns[cellIndex]?.label}
                   </span>
-                  <span className="font-mono text-15 font-semibold">{value}</span>
+                  <span className="font-mono text-15 font-semibold">{cell.text}</span>
                 </span>
               ))}
             </span>
