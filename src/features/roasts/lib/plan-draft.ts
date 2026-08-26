@@ -4,6 +4,8 @@ import {
 } from "../../../entities/measurement";
 import type { BiasValue, MachineBatchProfile } from "../../../entities/roast/batch-profile";
 import { DEFAULT_CUP_GOAL, type CupGoalValue } from "../../../entities/roast/cup-goal";
+import type { ResolvePlanResponse } from "../../../shared/api/contracts";
+import { formatClock } from "../../../entities/measurement";
 import { planDefaults, type SavedPlanFields } from "./roast-plan";
 
 /**
@@ -86,6 +88,48 @@ export const withProfileDefaults = (
   };
 };
 
+/** Clear every value supplied by a resolved plan while keeping user context. */
+export const withoutResolvedPlan = (draft: PlanDraft): PlanDraft => ({
+  ...draft,
+  chargeTempC: "",
+  drying: "",
+  maillard: "",
+  development: "",
+  deltaBtC: "",
+  referenceRoastId: null,
+});
+
+const clockWindow = (range: { min: number; max: number } | null): string =>
+  range ? `${formatClock(range.min)}–${formatClock(range.max)}` : "";
+
+const numericWindow = (range: { min: number; max: number } | null): string =>
+  range ? `${range.min}–${range.max}` : "";
+
+/**
+ * Project the immutable REST snapshot into the editable legacy form fields.
+ *
+ * This is display mapping only. It never resolves profile values locally; the
+ * semantic sequence, cues, targets and decision record remain on `response`.
+ */
+export const withResolvedPlan = (
+  draft: PlanDraft,
+  response: ResolvePlanResponse,
+): PlanDraft => {
+  const resolved = response.resolvedPlan;
+  if (!resolved) return withoutResolvedPlan(draft);
+  return {
+    ...draft,
+    cupGoal: response.cupGoal,
+    chargeBias: response.decision.finalChargeBias ?? draft.chargeBias,
+    chargeTempC: String(resolved.resolvedCharge.value),
+    drying: clockWindow(resolved.resolvedTargets.dryingSeconds),
+    maillard: clockWindow(resolved.resolvedTargets.maillardSeconds),
+    development: clockWindow(resolved.resolvedTargets.developmentSeconds),
+    deltaBtC: numericWindow(resolved.resolvedTargets.deltaBtC),
+    referenceRoastId: response.sameLotPlanBasis?.sourceRoastId ?? null,
+  };
+};
+
 /**
  * Parse a draft back into bounds for the mutation. Unparseable text falls back
  * to the profile/goal default rather than blocking the save — a half-typed
@@ -106,4 +150,3 @@ export function draftToPlan(
     deltaBtC: parseRange(draft.deltaBtC) ?? defaults.deltaBtC,
   };
 }
-

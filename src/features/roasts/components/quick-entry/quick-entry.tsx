@@ -2,8 +2,6 @@ import { useEffect, useId, useState } from "react";
 import { useMutation, useQuery } from "@apollo/client/react";
 import {
   RoastEntryOptionsQuery,
-  ReferenceRoastsQuery,
-  ObservedDeltaBtQuery,
   SaveRoastPlanMutation,
   type LogRoastData,
 } from "../../graphql/roasts.graphql";
@@ -11,22 +9,21 @@ import { useLogRoast } from "../../hooks/use-log-roast";
 import { photoRejection, uploadCurvePhoto } from "../../lib/curve-photo";
 import { useModalShell } from "../../../../shared/ui/use-modal-shell";
 import { onSaved } from "../../../../shared/lib/on-saved";
-import { EMPTY } from "../../../../shared/lib/format";
 import { api } from "../../../../shared/api/client";
+import type {
+  ResolvePlanAction,
+  ResolvePlanResponse,
+} from "../../../../shared/api/contracts";
 import type { MachineBatchProfile } from "../../../../entities/roast/batch-profile";
-import { CUP_GOAL_OFFSETS } from "../../../../entities/roast/cup-goal";
-import { GENERIC_V1 } from "../../../../entities/roast/generic-v1";
-import { resolvePlan as resolveMachinePlan } from "../../../../entities/roast/resolve-plan";
-import { formatClock } from "../../../../entities/measurement";
-import { formatReferenceStatus } from "../../../../entities/roast/execution";
-import { PlanStep, type ReferenceOption } from "./plan-step";
+import { PlanStep } from "./plan-step";
 import { RunSheetView } from "../run-sheet/run-sheet";
 import { buildRunSheet } from "../../lib/run-sheet";
 import { resolvePlan } from "../../lib/roast-plan";
 import {
   draftToPlan,
   newPlanDraft,
-  withProfileDefaults,
+  withoutResolvedPlan,
+  withResolvedPlan,
   type PlanDraft,
 } from "../../lib/plan-draft";
 import { selectMachine, type ProfileOption } from "../../lib/machine-selection";
@@ -83,6 +80,7 @@ export function QuickEntry({
   const matched = lots.find(
     (lot) => lot.name.toLowerCase() === typed.toLowerCase(),
   );
+  const matchedLotId = matched?.id ?? null;
 
   // The design's `lotOptions`: everything when the box is empty, otherwise a
   // match across bean, origin and process — so "washed" or "ethiopia" finds a
@@ -116,17 +114,23 @@ export function QuickEntry({
     useState<MachineBatchProfile | null>(null);
   const [machineReadError, setMachineReadError] = useState<string | null>(null);
   const [profileReadError, setProfileReadError] = useState<string | null>(null);
+  const [planResolution, setPlanResolution] =
+    useState<ResolvePlanResponse | null>(null);
+  const [planResolutionError, setPlanResolutionError] = useState<string | null>(null);
+  const [planResolutionLoading, setPlanResolutionLoading] = useState(false);
+  const [planAction, setPlanAction] = useState<{
+    profileId: string;
+    greenLotId: string;
+    cupGoal: PlanDraft["cupGoal"];
+    action: ResolvePlanAction;
+  }>();
   const [savePlan] = useMutation(SaveRoastPlanMutation);
-  const referenceQuery = useQuery(ReferenceRoastsQuery, { skip: plan === null });
 
-  // Evidence is asked for by PROFILE IDENTITY, never by batch size. Two
+  // Planning is requested by PROFILE IDENTITY, never by batch size. Two
   // machines may both have a profile at 600 g, and 598 g on the scale is not a
-  // profile at all — so nothing downstream receives a weight and goes looking
-  // for the profile again.
+  // profile at all. Skipped until the roaster has chosen one.
   //
-  // Skipped until the roaster has chosen one. An evidence result computed
-  // against a guessed profile is worse than none, because it looks the same.
-  // Machines and their profiles. A machine with no authored profile still
+  // A machine with no authored profile still
   // appears — it can log roasts, it just cannot plan, and the plan step says
   // which of those two situations the roaster is looking at.
   const planOpen = plan !== null;
@@ -210,11 +214,6 @@ export function QuickEntry({
             `profile ${profile.id} does not belong to machine ${machineId}`,
           );
         setChosenProfile(profile);
-        setPlan((draft) =>
-          draft?.machineBatchProfileId === profile.id
-            ? withProfileDefaults(draft, profile)
-            : draft,
-        );
       })
       .catch((reason: unknown) => {
         if (!current) return;
@@ -229,29 +228,65 @@ export function QuickEntry({
     };
   }, [machineId, profileId]);
 
-  const evidenceQuery = useQuery(ObservedDeltaBtQuery, {
-    skip: plan === null || plan.machineBatchProfileId === null,
-    variables: {
-      machineBatchProfileId: plan?.machineBatchProfileId ?? "",
-      cupGoal: plan?.cupGoal ?? "OMNI",
-      excludeRoastId: null,
-    },
-  });
+  useEffect(() => {
+    setPlanAction((current) =>
+      current?.profileId === profileId &&
+      current.greenLotId === matched?.id &&
+      current.cupGoal === plan?.cupGoal
+        ? current
+        : undefined,
+    );
+  }, [matched?.id, plan?.cupGoal, profileId]);
 
-  const references: ReferenceOption[] = (
-    referenceQuery.data?.roasts.edges ?? []
-  )
-    .map((edge) => edge.node)
-    .filter((node) => node.isReference)
-    .map((node) => ({
-      id: node.id,
-      batch: node.batch,
-      lotName: node.greenLot.name,
-      actuals: [node.dryEndSeconds, node.firstCrackSeconds, node.dropSeconds]
-        .map((seconds) => (seconds == null ? EMPTY : formatClock(seconds)))
-        .join(" · "),
-      status: formatReferenceStatus(node.execution, node.cuppingVerdict),
-    }));
+  useEffect(() => {
+    setPlanResolution(null);
+    setPlanResolutionError(null);
+    setPlanResolutionLoading(false);
+    setPlan((draft) => draft ? withoutResolvedPlan(draft) : draft);
+
+    if (!planOpen || profileId === null || chosenProfile?.id !== profileId) return;
+    if (matchedLotId === null) {
+      setPlanResolutionError(
+        "Automatic planning needs a saved green lot. Save this new lot first, or skip the plan.",
+      );
+      return;
+    }
+
+    let current = true;
+    setPlanResolutionLoading(true);
+    const applicableAction =
+      planAction?.profileId === profileId &&
+      planAction.greenLotId === matchedLotId &&
+      planAction.cupGoal === (plan?.cupGoal ?? "OMNI")
+        ? planAction.action
+        : undefined;
+    void api.resolvePlan({
+      machineBatchProfileId: profileId,
+      greenLotId: matchedLotId,
+      cupGoal: plan?.cupGoal ?? "OMNI",
+      ...(applicableAction ? { action: applicableAction } : {}),
+    }).then((resolved) => {
+      if (!current) return;
+      setPlanResolution(resolved);
+      setPlan((draft) =>
+        draft?.machineBatchProfileId === resolved.machineBatchProfileId &&
+        draft.cupGoal === resolved.cupGoal
+          ? withResolvedPlan(draft, resolved)
+          : draft,
+      );
+    }).catch((reason: unknown) => {
+      if (!current) return;
+      setPlanResolutionError(
+        `Could not resolve this plan from REST. ${reason instanceof Error ? reason.message : "Unknown error."}`,
+      );
+    }).finally(() => {
+      if (current) setPlanResolutionLoading(false);
+    });
+
+    return () => {
+      current = false;
+    };
+  }, [chosenProfile?.id, matchedLotId, plan?.cupGoal, planAction, planOpen, profileId]);
 
   const attach = (file: File | undefined) => {
     if (!file) return;
@@ -263,7 +298,8 @@ export function QuickEntry({
   const submit = async (attach: PlanDraft | null = null) => {
     // A plan's numbers all belong to a batch profile. Saving one without it
     // would store figures with nothing to say where they came from.
-    const planToSave = attach && chosenProfile ? attach : null;
+    const planToSave =
+      attach && chosenProfile && planResolution?.resolvedPlan ? attach : null;
     // Uploading before the mutation, not after: `curvePhotoUrl` is part of the
     // roast, and a save that succeeds without its photo is the one failure
     // this screen cannot afford.
@@ -279,7 +315,9 @@ export function QuickEntry({
             // is still a roast that happened. Renaming it is one field in the
             // edit form.
             newLotName: matched ? null : typed || "Untitled lot",
-            roasterId: null,
+            roasterId: planToSave?.machineId ?? null,
+            machineBatchProfileId:
+              planToSave?.machineBatchProfileId ?? null,
             roastDate: new Date().toISOString().slice(0, 10),
             greenInGrams: null,
             curvePhotoUrl,
@@ -314,7 +352,8 @@ export function QuickEntry({
               roastedOutGrams: null,
               firstCrackSeconds: null,
               dropSeconds: null,
-              machineBatchProfileId: null,
+              machineBatchProfileId:
+                planToSave?.machineBatchProfileId ?? null,
               dryEndSeconds: null,
               dryEndTempC: null,
               turningPointSeconds: null,
@@ -394,36 +433,13 @@ export function QuickEntry({
   // anything saved — the whole point is to read it before the roast exists.
   const chosenMachine = machines.find((machine) => machine.id === plan?.machineId);
   const runSheet =
-    plan && runSheetOpen && chosenProfile && chosenMachine
+    plan && runSheetOpen && chosenProfile && chosenMachine && planResolution?.resolvedPlan
       ? buildRunSheet({
           machine: chosenMachine,
-          sequence: resolveMachinePlan({
-            machine: chosenMachine,
-            profile: chosenProfile,
-            chargeBias: plan.chargeBias,
-            earlyEnergyBias: "STANDARD",
-            cupGoal: CUP_GOAL_OFFSETS[plan.cupGoal],
-            heuristic: GENERIC_V1,
-          }).resolvedSequence,
+          sequence: planResolution.resolvedPlan.resolvedSequence,
           plan: resolvePlan(draftToPlan(plan, chosenProfile), chosenProfile)!,
           lotName: matched?.name ?? (typed || "Untitled lot"),
-          reference: (() => {
-            const picked = referenceQuery.data?.roasts.edges.find(
-              (edge) => edge.node.id === plan.referenceRoastId,
-            )?.node;
-            if (!picked) return null;
-            return {
-              batch: picked.batch,
-              lotName: picked.greenLot.name,
-              turningPointSeconds: null,
-              dryEndSeconds: picked.dryEndSeconds,
-              firstCrackSeconds: picked.firstCrackSeconds,
-              dropSeconds: picked.dropSeconds,
-              chargeTempC: null,
-              firstCrackTempC: null,
-              dropTempC: null,
-            };
-          })(),
+          reference: null,
         })
       : null;
 
@@ -486,12 +502,18 @@ export function QuickEntry({
             draft={plan}
             onChange={setPlan}
             lotName={matched?.name ?? (typed || "Untitled lot")}
-            references={references}
-            deltaBtEvidence={
-              evidenceQuery.loading
-                ? null
-                : (evidenceQuery.data?.observedDeltaBt ?? null)
-            }
+            resolution={planResolution}
+            resolutionLoading={planResolutionLoading}
+            resolutionError={planResolutionError}
+            onResolveAction={(action) => {
+              if (profileId && matched)
+                setPlanAction({
+                  profileId,
+                  greenLotId: matched.id,
+                  cupGoal: plan.cupGoal,
+                  action,
+                });
+            }}
             machineProfileError={machineReadError ?? profileReadError}
             onBack={() => setPlan(null)}
             onSkip={() => void submit(null)}

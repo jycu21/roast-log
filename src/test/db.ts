@@ -28,10 +28,6 @@ import {
 import { resolvePlan } from "../features/roasts/lib/roast-plan";
 import { advisorCard } from "../features/roasts/lib/advisor";
 import {
-  getObservedEvidence,
-  type EvidenceRoast,
-} from "../features/roasts/lib/observed-evidence";
-import {
   deltaBtC,
   dryDeltaSeconds,
   DRY_TOLERANCE_SECONDS,
@@ -697,57 +693,6 @@ export function queryAttention() {
     __typename: "Attention" as const,
     cupReferenceRoasts,
     recheckTolerance,
-  };
-}
-
-/**
- * ΔBT evidence from this roaster's own history.
- *
- * Lives here rather than in the client for the §6 reason: the client holds a
- * FILTERED list, and evidence computed from whatever happens to be on screen is
- * worse than no evidence at all.
- */
-export function queryObservedDeltaBt(args: {
-  machineBatchProfileId: string;
-  cupGoal: CupGoalValue;
-  excludeRoastId?: string | null;
-}) {
-  const candidates: EvidenceRoast[] = data.roasts.map((roast) => ({
-    id: roast.id,
-    greenLotId: roast.greenLotId,
-    // The profile the roaster CHOSE, never one inferred from what the scale
-    // read. Comparing greenInGrams pooled a Probat P12 roast at 600 g with a
-    // Kaleido M10 roast at 600 g and averaged their probe readings.
-    machineBatchProfileId: roast.machineBatchProfileId,
-    // A roast's goal is the one it was planned against; unplanned roasts
-    // cannot be attributed to a goal and drop out of every comparison.
-    cupGoal: roast.plan?.cupGoal ?? null,
-    value: deltaBtC(roast.firstCrackTempC, roast.dropTempC) ?? null,
-    primaryOutcome: roast.cupping?.primaryOutcome ?? null,
-    approved: roast.cuppingVerdict === "APPROVED",
-  }));
-
-  const evidence = getObservedEvidence({
-    target: {
-      id: args.excludeRoastId ?? "",
-      greenLotId: "",
-      machineBatchProfileId: args.machineBatchProfileId,
-      cupGoal: args.cupGoal,
-    },
-    candidates,
-  });
-
-  const group = (g: (typeof evidence)["approved"]) => ({
-    __typename: "EvidenceGroup" as const,
-    ...g,
-  });
-
-  return {
-    __typename: "ObservedEvidence" as const,
-    approved: group(evidence.approved),
-    rejectedUnder: group(evidence.rejectedUnder),
-    rejectedOver: group(evidence.rejectedOver),
-    excludedCount: evidence.excludedCount,
   };
 }
 

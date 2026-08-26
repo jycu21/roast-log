@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { graphql, http, HttpResponse } from "msw";
+import { delay, graphql, http, HttpResponse } from "msw";
 import { renderApp } from "../../../../test/render";
-import { db, queryRoast } from "../../../../test/db";
+import { db } from "../../../../test/db";
 import { server } from "../../../../test/server";
 import { api } from "../../../../shared/api/client";
 
@@ -36,7 +36,7 @@ const openPlan = async (user: ReturnType<typeof userEvent.setup>) => {
 /**
  * Choosing the machine and the batch profile.
  *
- * Evidence is not fetched until this happens, deliberately: a result computed
+ * A plan is not resolved until this happens, deliberately: a result computed
  * against a guessed profile looks exactly like one computed against the right
  * profile. The machine may be preselected from last use; the batch size may
  * not, because choosing 800 g when the roaster meant 1000 g contaminates the
@@ -45,10 +45,11 @@ const openPlan = async (user: ReturnType<typeof userEvent.setup>) => {
 const chooseProfile = async (
   user: ReturnType<typeof userEvent.setup>,
   dialog: HTMLElement,
-  { machine = "Kaleido M10", grams = "600 g" } = {},
+  { machine = "Kaleido M10", grams = "800 g" } = {},
 ) => {
   await user.click(await within(dialog).findByRole("button", { name: machine }));
   await user.click(await within(dialog).findByRole("button", { name: grams }));
+  await within(dialog).findByText(/generic-v1/);
 };
 
 describe("the plan step", () => {
@@ -73,16 +74,18 @@ describe("the plan step", () => {
     expect(within(dialog).getByLabelText("Drying")).toHaveValue("");
   });
 
-  it("fills from the profile once one is chosen, and names it", async () => {
+  it("fills from the REST resolution once a profile is chosen, and names it", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
     await chooseProfile(user, dialog);
 
-    expect(within(dialog).getByText(/600 g on Kaleido M10/)).toBeVisible();
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("211");
+    expect(within(dialog).getByText(/800 g on Kaleido M10/)).toBeVisible();
+    // Kenya's measured properties select the stronger charge intention. The
+    // profile turns that decision into 213°C on this explicit profile.
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("213");
     expect(within(dialog).getByLabelText("Drying")).toHaveValue("5:15–5:35");
     expect(
-      within(dialog).getByRole("button", { name: /Standard · 211°/ }),
+      within(dialog).getByRole("button", { name: /Stronger · 213°/ }),
     ).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -133,7 +136,9 @@ describe("the plan step", () => {
     await chooseProfile(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "Milk" }));
 
-    expect(within(dialog).getByLabelText("Maillard")).toHaveValue("3:20–3:40");
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("Maillard")).toHaveValue("3:20–3:40"),
+    );
     expect(within(dialog).getByLabelText("Development")).toHaveValue(
       "1:25–1:35",
     );
@@ -148,7 +153,9 @@ describe("the plan step", () => {
     await chooseProfile(user, dialog);
     await user.click(within(dialog).getByRole("button", { name: "Clarity" }));
     // Charge belongs to the profile and the bias, not to the goal.
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("211");
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("Charge")).toHaveValue("213"),
+    );
   });
 
   it("labels the targets as a heuristic, not a sourced number", async () => {
@@ -186,8 +193,9 @@ describe("the plan step", () => {
     await waitFor(() => {
       const logged = db.roasts.find((r) => r.batch === "15");
       expect(logged?.plan?.cupGoal).toBe("MILK");
-      expect(logged?.plan?.chargeBias).toBe("STANDARD");
+      expect(logged?.plan?.chargeBias).toBe("STRONGER");
       expect(logged?.plan?.drying).toEqual({ low: "5:15", high: "5:35" });
+      expect(logged?.machineBatchProfileId).toBe("Kaleido M10:800");
     });
   });
 
@@ -203,73 +211,34 @@ describe("the plan step", () => {
   });
 });
 
-describe("the reference roast", () => {
-  it("offers the lot's reference roasts", async () => {
+describe("same-lot planning choices", () => {
+  it("does not fall back to a default plan when same-profile history is unusable", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await user.click(await within(dialog).findByRole("button", { name: "Kaleido M10" }));
+    await user.click(await within(dialog).findByRole("button", { name: "600 g" }));
 
-    // 01, 04, 08 and 10 are the seeded references.
-    const references = within(dialog).getAllByRole("button", {
-      name: /Reference/,
-    });
-    expect(references.length).toBeGreaterThan(0);
+    expect(
+      await within(dialog).findByText(/none can become a plan automatically/i),
+    ).toBeVisible();
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
+    expect(within(dialog).getByRole("button", { name: /Save plan/ })).toBeDisabled();
   });
 
-  it("saves which roast the plan was copied from", async () => {
+  it("resolves only after the user explicitly chooses to start fresh", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
-
-    const reference = within(dialog).getAllByRole("button", {
-      name: /Reference/,
-    })[0]!;
-    await user.click(reference);
-    expect(reference).toHaveAttribute("aria-pressed", "true");
-
-    await user.click(within(dialog).getByRole("button", { name: /Save plan/ }));
-
-    await waitFor(() => {
-      const logged = db.roasts.find((r) => r.batch === "15");
-      expect(logged?.plan?.referenceRoastId).not.toBeNull();
-    });
-  });
-
-  it("resolves the reference back out, not as a bare id", async () => {
-    const user = userEvent.setup();
-    const dialog = await openPlan(user);
-    await chooseProfile(user, dialog);
-
+    await user.click(await within(dialog).findByRole("button", { name: "Kaleido M10" }));
+    await user.click(await within(dialog).findByRole("button", { name: "600 g" }));
     await user.click(
-      within(dialog).getAllByRole("button", { name: /Reference/ })[0]!,
+      await within(dialog).findByRole("button", {
+        name: "Start fresh from this profile",
+      }),
     );
-    await user.click(within(dialog).getByRole("button", { name: /Save plan/ }));
 
-    await waitFor(() => {
-      const logged = db.roasts.find((r) => r.batch === "15");
-      expect(logged?.plan?.referenceRoastId).not.toBeNull();
-    });
-
-    const logged = db.roasts.find((r) => r.batch === "15")!;
-    const shaped = queryRoast(logged.id);
-    expect(shaped?.plan?.referenceRoast?.batch).toBeTruthy();
-    // The chain is cut at one level so a reference cannot walk forever.
-    expect(shaped?.plan?.referenceRoast?.plan).toBeNull();
-  });
-
-  it("does not let a plan reference its own roast", async () => {
-    const { saveRoastPlan } = await import("../../../../test/db");
-    const target = db.roasts[0]!;
-    const payload = saveRoastPlan({
-      roastId: target.id,
-      chargeBias: "STRONGER",
-      cupGoal: "OMNI",
-      chargeTempC: { low: "212", high: "214" },
-      drying: { low: "5:00", high: "5:20" },
-      maillard: { low: "3:05", high: "3:25" },
-      development: { low: "1:15", high: "1:30" },
-      deltaBtC: { low: "6", high: "7" },
-      referenceRoastId: target.id,
-    });
-    expect(payload.roast.plan?.referenceRoast).toBeNull();
+    expect(await within(dialog).findByText(/generic-v1/)).toBeVisible();
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("213");
+    expect(within(dialog).getByRole("button", { name: /Save plan/ })).toBeEnabled();
   });
 });
 
@@ -277,6 +246,7 @@ describe("ΔBT", () => {
   it("is editable, unlike the derived first crack window", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
 
     const deltaBt = within(dialog).getByLabelText("ΔBT");
     await user.clear(deltaBt);
@@ -307,46 +277,6 @@ describe("ΔBT", () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
     expect(within(dialog).getAllByText(/^Batch \d/)).toHaveLength(1);
-  });
-});
-
-/**
- * The evidence row under ΔBT.
- *
- * The seed has one planned roast (batch 10, fruity black) so the default omni
- * comparison finds nothing — which is itself the case worth pinning, because
- * the empty state is what a real roaster sees for months.
- */
-describe("ΔBT evidence", () => {
-  it("says plainly when there is no comparable history", async () => {
-    const user = userEvent.setup();
-    const dialog = await openPlan(user);
-    await chooseProfile(user, dialog);
-
-    expect(
-      await within(dialog).findByText(/No comparable roasts logged yet/),
-    ).toBeInTheDocument();
-  });
-
-  it("never offers a suggestion it cannot support", async () => {
-    const user = userEvent.setup();
-    const dialog = await openPlan(user);
-    await chooseProfile(user, dialog);
-    await within(dialog).findByText(/No comparable roasts logged yet/);
-
-    expect(
-      within(dialog).queryByRole("button", { name: /Use suggested range/ }),
-    ).toBeNull();
-  });
-
-  it("leaves the estimate alone — nothing is applied without asking", async () => {
-    const user = userEvent.setup();
-    const dialog = await openPlan(user);
-    await chooseProfile(user, dialog);
-    await within(dialog).findByText(/No comparable roasts logged yet/);
-
-    // Still the cup goal's heuristic, untouched by whatever the log holds.
-    expect(within(dialog).getByLabelText("ΔBT")).toHaveValue("6–7");
   });
 });
 
@@ -451,10 +381,40 @@ describe("choosing the machine and batch profile", () => {
     expect(legacyReadCount).toBe(0);
   });
 
+  it("does not fall back to old GraphQL planning reads when REST resolution fails", async () => {
+    let legacyReadCount = 0;
+    server.use(
+      http.post("/api/plans/resolve", () =>
+        HttpResponse.json(
+          { error: { code: "INVALID_REQUEST", message: "resolver unavailable" } },
+          { status: 503 },
+        ),
+      ),
+      graphql.query("ReferenceRoasts", () => {
+        legacyReadCount += 1;
+        return HttpResponse.json({ data: { roasts: { edges: [] } } });
+      }),
+      graphql.query("ObservedDeltaBt", () => {
+        legacyReadCount += 1;
+        return HttpResponse.json({ data: { observedDeltaBt: null } });
+      }),
+    );
+
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    await user.click(await within(dialog).findByRole("button", { name: "Kaleido M10" }));
+    await user.click(await within(dialog).findByRole("button", { name: "800 g" }));
+
+    expect(await within(dialog).findByText(/could not resolve this plan from REST/i)).toBeVisible();
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
+    expect(within(dialog).getByRole("button", { name: /Save plan/ })).toBeDisabled();
+    expect(legacyReadCount).toBe(0);
+  });
+
   it("reads calibrated profile state instead of regenerating authored defaults", async () => {
-    await api.approveCalibration("Kaleido M10:600", {
+    await api.approveCalibration("Kaleido M10:800", {
       revision: 0,
-      target: { kind: "CHARGE", bias: "STANDARD" },
+      target: { kind: "CHARGE", bias: "STRONGER" },
       proposedValue: 205,
       evidenceReviewed: {
         measurement: "CHARGE_TEMP_C",
@@ -469,7 +429,7 @@ describe("choosing the machine and batch profile", () => {
     await chooseProfile(user, dialog);
 
     expect(
-      await within(dialog).findByRole("button", { name: /Standard · 205°/ }),
+      await within(dialog).findByRole("button", { name: /Stronger · 205°/ }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(within(dialog).getByLabelText("Charge")).toHaveValue("205");
   });
@@ -495,24 +455,30 @@ describe("choosing the machine and batch profile", () => {
     expect(within(dialog).getByText(/still log a roast/)).toBeVisible();
   });
 
-  it("asks for a batch size before it will fetch any evidence", async () => {
+  it("does not request a plan before a batch profile is selected", async () => {
+    let resolveCount = 0;
+    server.use(
+      http.post("/api/plans/resolve", () => {
+        resolveCount += 1;
+        return HttpResponse.json(
+          { error: { code: "INVALID_REQUEST", message: "unexpected request" } },
+          { status: 500 },
+        );
+      }),
+    );
     const user = userEvent.setup();
     const dialog = await openPlan(user);
     await user.click(await within(dialog).findByRole("button", { name: "Kaleido M10" }));
 
-    // A profile was not chosen, so nothing was asked for. An evidence result
-    // computed against a guessed profile looks exactly like a real one.
     expect(within(dialog).getByText(/Choose a batch size/)).toBeVisible();
-    expect(within(dialog).queryByText(/No comparable roasts logged yet/)).toBeNull();
+    expect(resolveCount).toBe(0);
   });
 
-  it("carries no m10-600 state across to m10-1000", async () => {
+  it("clears profile-bound values before resolving a replacement profile", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
 
-    // 1-2. choose M10 / 600 g; evidence fires for that profile
     await chooseProfile(user, dialog);
-    await within(dialog).findByText(/No comparable roasts logged yet/);
 
     // 3. adjust the charge by hand
     const charge = within(dialog).getByLabelText(/Charge/);
@@ -520,27 +486,40 @@ describe("choosing the machine and batch profile", () => {
     await user.type(charge, "205–207");
     expect(charge).toHaveValue("205–207");
 
+    const replacement = await api.resolvePlan({
+      machineBatchProfileId: "Kaleido M10:1000",
+      greenLotId: "lot-kenya-kiambu-aa",
+      cupGoal: "OMNI",
+    });
+    server.use(
+      http.post("/api/plans/resolve", async () => {
+        await delay(50);
+        return HttpResponse.json(replacement);
+      }),
+    );
+
     // 4. switch to 1000 g
     await user.click(within(dialog).getByRole("button", { name: "1000 g" }));
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
 
-    // 5-7. the 1000 g profile is now the one selected, and the evidence panel
-    // is asking about it rather than still showing the 600 g answer.
     expect(within(dialog).getByRole("button", { name: "1000 g" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(within(dialog).getByRole("button", { name: "600 g" })).toHaveAttribute(
+    expect(within(dialog).getByRole("button", { name: "800 g" })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("211");
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("Charge")).toHaveValue("213"),
+    );
   });
 
   it("leaves no old profile numbers when the replacement REST read fails", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
     await chooseProfile(user, dialog);
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("211");
+    expect(within(dialog).getByLabelText("Charge")).toHaveValue("213");
 
     server.use(
       http.get("/api/profiles/:profileId", () =>

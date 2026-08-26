@@ -112,6 +112,10 @@ describe("the same-lot branch, all five outcomes", () => {
     expect(out.basis.kind).toBe("SEVERAL_APPROVED_CHOOSE_ONE");
     expect(out.resolved).toBeNull();
     expect(out.choices!.map((c) => c.batch)).toEqual(["04", "08"]);
+    expect(out.actions.map((a) => a.kind)).toEqual([
+      "BUILD_ON_ROAST",
+      "START_FRESH_FROM_PROFILE",
+    ]);
   });
 
   it("4 — builds roast #2 from the last roast plus the one accepted change", () => {

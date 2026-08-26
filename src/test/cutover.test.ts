@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
+import { ResolvePlanRequestSchema } from "../shared/api/contracts";
 
 /**
  * PROOF THE OLD PLANNING PATH IS GONE, not merely undocumented.
@@ -44,9 +45,17 @@ describe("the heat-tolerance path is dead", () => {
     expect(schema).not.toMatch(/HeatTolerance/);
   });
 
-  it("keys every roast's evidence to a batch profile", () => {
+  it("keys every roast's evidence and every plan request to a batch profile", () => {
     const schema = readFileSync("schema.graphql", "utf8");
     expect(schema).toMatch(/machineBatchProfileId: ID/);
-    expect(schema).toMatch(/machineBatchProfileId: ID!/); // the evidence query
+    expect(ResolvePlanRequestSchema.safeParse({
+      greenLotId: "lot-1",
+      cupGoal: "OMNI",
+    }).success).toBe(false);
+    expect(ResolvePlanRequestSchema.parse({
+      machineBatchProfileId: "machine-a:600",
+      greenLotId: "lot-1",
+      cupGoal: "OMNI",
+    }).machineBatchProfileId).toBe("machine-a:600");
   });
 });

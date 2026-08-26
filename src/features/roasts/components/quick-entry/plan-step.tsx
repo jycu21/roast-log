@@ -2,11 +2,14 @@ import {
   addClockRanges,
   formatRange,
   parseRange,
-  toRange,
 } from "../../../../entities/measurement";
 import { CUP_GOALS, CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
+import type {
+  ResolvePlanAction,
+  ResolvePlanResponse,
+} from "../../../../shared/api/contracts";
 import { EMPTY } from "../../../../shared/lib/format";
-import type { PlanDraft } from "../../lib/plan-draft";
+import { withoutResolvedPlan, type PlanDraft } from "../../lib/plan-draft";
 import {
   BIASES,
   BIAS_LABEL,
@@ -20,8 +23,6 @@ import {
   type MachineOption,
   type ProfileOption,
 } from "../../lib/machine-selection";
-import { DeltaBtEvidence } from "./delta-bt-evidence";
-import type { ObservedEvidence } from "../../lib/observed-evidence";
 
 /**
  * The plan step — quick entry's optional second screen.
@@ -32,26 +33,10 @@ import type { ObservedEvidence } from "../../lib/observed-evidence";
  * be filled in to get out of the form would defeat the screen it is attached
  * to.
  *
- * Two independent halves feed the targets:
- *   the tolerance chips reset charge and drying
- *   the cup goal chips reset Maillard, development and ΔBT
- * Both then stay editable. Changing either intentionally DISCARDS hand edits to
- * the fields it owns — picking "Milk" after typing a Maillard range means you
- * want Milk's Maillard, and silently keeping the old number would leave a plan
- * that matches neither.
- *
- * First crack and ΔBT are read-only: FC is drying + Maillard, and ΔBT belongs
- * to the goal. Neither is stored.
+ * The server resolves the selected profile, lot history, cup goal and policy
+ * into one immutable decision snapshot. The fields below project that result
+ * for the existing editable plan form; they never invent defaults locally.
  */
-
-export interface ReferenceOption {
-  id: string;
-  batch: string;
-  lotName: string;
-  /** "5:06 · 8:31 · 9:43" — what the roast actually did. */
-  actuals: string;
-  status: string;
-}
 
 export function PlanStep({
   draft,
@@ -60,8 +45,10 @@ export function PlanStep({
   machines,
   profiles,
   configuredProfile,
-  references,
-  deltaBtEvidence,
+  resolution,
+  resolutionLoading,
+  resolutionError,
+  onResolveAction,
   machineProfileError,
   onBack,
   onSkip,
@@ -77,9 +64,10 @@ export function PlanStep({
   profiles: readonly ProfileOption[];
   /** Complete mutable profile state from GET /api/profiles/:profileId. */
   configuredProfile: MachineBatchProfile | null;
-  references: readonly ReferenceOption[];
-  /** This roaster's own history. Null while it loads; never auto-applied. */
-  deltaBtEvidence: ObservedEvidence | null;
+  resolution: ResolvePlanResponse | null;
+  resolutionLoading: boolean;
+  resolutionError: string | null;
+  onResolveAction: (action: ResolvePlanAction) => void;
   machineProfileError: string | null;
   onBack: () => void;
   onSkip: () => void;
@@ -94,6 +82,8 @@ export function PlanStep({
   const availability = selectedMachine
     ? planningAvailability(selectedMachine, selectedProfile, machineProfiles)
     : ({ available: false, reason: "NO_PROFILE_SELECTED", message: "Choose a machine to plan this roast." } as const);
+  const hasResolvedPlan =
+    resolution?.status === "RESOLVED" && resolution.resolvedPlan !== null;
 
   // Derived from whatever is currently typed, so the window tracks the boxes.
   const drying = parseRange(draft.drying);
@@ -118,6 +108,15 @@ export function PlanStep({
         </span>
       </div>
 
+      {draft.machineBatchProfileId ? (
+        <PlanningState
+          resolution={resolution}
+          loading={resolutionLoading}
+          error={resolutionError}
+          onResolveAction={onResolveAction}
+        />
+      ) : null}
+
       <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           First charge
@@ -131,6 +130,7 @@ export function PlanStep({
                 key={value}
                 type="button"
                 aria-pressed={on}
+                disabled={!hasResolvedPlan}
                 // A DECISION, not a property of the coffee. The temperature
                 // beside it comes from the SELECTED PROFILE, so the same choice
                 // reads differently at 600 g and at 1000 g — which is the whole
@@ -142,7 +142,7 @@ export function PlanStep({
                     chargeTempC: target ? String(target.value) : "",
                   })
                 }
-                className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap ${
+                className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap disabled:cursor-default disabled:opacity-50 ${
                   on ? "bg-ink text-paper" : "bg-transparent"
                 }`}
               >
@@ -179,18 +179,21 @@ export function PlanStep({
           label="Charge"
           unit="°C"
           value={draft.chargeTempC}
+          disabled={!hasResolvedPlan}
           onChange={(next) => onChange({ ...draft, chargeTempC: next })}
         />
         <PhaseRow
           label="Drying"
           unit="min"
           value={draft.drying}
+          disabled={!hasResolvedPlan}
           onChange={(next) => onChange({ ...draft, drying: next })}
         />
         <PhaseRow
           label="Maillard"
           unit="min"
           value={draft.maillard}
+          disabled={!hasResolvedPlan}
           onChange={(next) => onChange({ ...draft, maillard: next })}
         />
         <PhaseRow
@@ -202,6 +205,7 @@ export function PlanStep({
           label="Development"
           unit="min"
           value={draft.development}
+          disabled={!hasResolvedPlan}
           onChange={(next) => onChange({ ...draft, development: next })}
         />
         {/* Editable. The per-goal value is a recommendation the cup goal seeds,
@@ -211,19 +215,9 @@ export function PlanStep({
           label="ΔBT"
           unit="°C"
           value={draft.deltaBtC}
+          disabled={!hasResolvedPlan}
           onChange={(next) => onChange({ ...draft, deltaBtC: next })}
         />
-        {deltaBtEvidence ? (
-          <DeltaBtEvidence
-            evidence={deltaBtEvidence}
-            onAdopt={(range) =>
-              onChange({
-                ...draft,
-                deltaBtC: `${range.low.toFixed(1)}–${range.high.toFixed(1)}`,
-              })
-            }
-          />
-        ) : null}
       </div>
 
       <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">
@@ -260,8 +254,8 @@ export function PlanStep({
                 type="button"
                 aria-pressed={on}
                 aria-label={`${profile.nominalBatchSizeG} g`}
-                // Choosing a profile clears everything decided against the old one,
-                // then fills the draft from the new one's own numbers.
+                // Choosing a profile clears everything decided against the old
+                // one. The REST operation supplies the next resolved values.
                 onClick={() => {
                   const cleared = selectProfile(draft, profile.id, profiles);
                   onChange(cleared);
@@ -301,19 +295,10 @@ export function PlanStep({
                 type="button"
                 aria-pressed={on}
                 onClick={() =>
-                  onChange({
+                  onChange(withoutResolvedPlan({
                     ...draft,
                     cupGoal: goal,
-                    maillard: formatRange(
-                      toRange(CUP_GOAL_META[goal].maillardRange),
-                    ),
-                    development: formatRange(
-                      toRange(CUP_GOAL_META[goal].developmentRange),
-                    ),
-                    deltaBtC: formatRange(
-                      toRange(CUP_GOAL_META[goal].deltaBtRange),
-                    ),
-                  })
+                  }))
                 }
                 className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap ${
                   on ? "bg-ink text-paper" : "bg-transparent"
@@ -325,53 +310,6 @@ export function PlanStep({
           })}
         </div>
       </div>
-
-      {references.length > 0 ? (
-        <div className="flex flex-col">
-          <div className="px-6 pt-4 pb-2.5 sm:px-8">
-            <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-              Or copy a past roast
-            </span>
-          </div>
-          {references.map((reference) => {
-            const on = draft.referenceRoastId === reference.id;
-            return (
-              <button
-                key={reference.id}
-                type="button"
-                aria-pressed={on}
-                onClick={() =>
-                  onChange({
-                    ...draft,
-                    referenceRoastId: on ? null : reference.id,
-                  })
-                }
-                className={`grid cursor-pointer grid-cols-[14px_40px_1fr_auto] items-center gap-3.5 rule-t px-6 py-3 text-left hover:bg-surface sm:px-8 ${
-                  on ? "bg-surface" : ""
-                }`}
-              >
-                <span
-                  className={`block h-3 w-3 rule-ink ${on ? "bg-ink" : ""}`}
-                />
-                <span className="font-mono text-12 text-muted">
-                  {reference.batch}
-                </span>
-                <span className="flex flex-col gap-1">
-                  <span className="text-14 font-semibold">
-                    {reference.lotName}
-                  </span>
-                  <span className="font-mono text-11 text-muted">
-                    {reference.actuals}
-                  </span>
-                </span>
-                <span className="border border-brass px-2.5 py-1.25 text-9 font-semibold tracking-label-md uppercase whitespace-nowrap text-brass">
-                  Reference
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
 
       </div>
 
@@ -398,20 +336,126 @@ export function PlanStep({
         <button
           type="button"
           onClick={onRunSheet}
-          className="shrink-0 cursor-pointer rule-ink bg-transparent px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase"
+          disabled={!hasResolvedPlan || resolutionLoading}
+          className="shrink-0 cursor-pointer rule-ink bg-transparent px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase disabled:cursor-default disabled:opacity-50"
         >
           Run sheet
         </button>
         <button
           type="button"
           onClick={onSave}
-          disabled={saving}
+          disabled={saving || !hasResolvedPlan || resolutionLoading}
           className="shrink-0 cursor-pointer bg-ink px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-paper disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save plan →"}
         </button>
       </div>
     </div>
+  );
+}
+
+function PlanningState({
+  resolution,
+  loading,
+  error,
+  onResolveAction,
+}: {
+  resolution: ResolvePlanResponse | null;
+  loading: boolean;
+  error: string | null;
+  onResolveAction: (action: ResolvePlanAction) => void;
+}) {
+  if (loading)
+    return (
+      <p className="rule-b-ink px-6 py-3 font-mono text-10 text-muted sm:px-8" aria-live="polite">
+        Resolving from this profile and lot history…
+      </p>
+    );
+
+  if (error)
+    return (
+      <p className="rule-b-ink px-6 py-3 font-mono text-10 text-status-resting sm:px-8" role="alert">
+        {error}
+      </p>
+    );
+
+  if (!resolution) return null;
+
+  if (resolution.status === "PLANNING_UNAVAILABLE")
+    return (
+      <p className="rule-b-ink px-6 py-3 text-11 text-muted sm:px-8">
+        {resolution.planningUnavailableBecause ??
+          "This profile cannot create an automatic first-roast plan."}
+      </p>
+    );
+
+  if (resolution.status === "NEEDS_USER_CHOICE") {
+    const mayStartFresh = resolution.actions.some(
+      (action) => action.kind === "START_FRESH_FROM_PROFILE",
+    );
+    return (
+      <section className="rule-b-ink px-6 py-3 sm:px-8" aria-live="polite">
+        <p className="text-11 font-semibold">
+          {resolution.basis.kind === "SEVERAL_APPROVED_CHOOSE_ONE"
+            ? "Choose which approved roast to build on, or start fresh."
+            : "This profile has history for this lot, but none can become a plan automatically."}
+        </p>
+        {resolution.sameLotHistory.length > 0 ? (
+          <ul className="mt-2 flex flex-col gap-1">
+            {resolution.sameLotHistory.map((roast) => (
+              <li key={roast.roastId} className="font-mono text-10 text-muted">
+                {roast.batch}
+                {roast.unusableBecause ? ` · ${roast.unusableBecause}` : " · available"}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {resolution.choices?.map((choice) => (
+            <button
+              key={choice.roastId}
+              type="button"
+              onClick={() =>
+                onResolveAction({ kind: "BUILD_ON_ROAST", roastId: choice.roastId })
+              }
+              className="cursor-pointer rule-ink bg-transparent px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase"
+            >
+              Build on {choice.batch}
+            </button>
+          ))}
+          {mayStartFresh ? (
+            <button
+              type="button"
+              onClick={() => onResolveAction({ kind: "START_FRESH_FROM_PROFILE" })}
+              className="cursor-pointer rule-ink bg-transparent px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase"
+            >
+              Start fresh from this profile
+            </button>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
+
+  const copied = resolution.sameLotPlanBasis;
+  const correction = resolution.historyCorrection;
+  return (
+    <section className="rule-b-ink px-6 py-3 sm:px-8" aria-live="polite">
+      <p className="text-11 font-semibold">
+        {copied
+          ? `Built on ${copied.sourceBatch} at profile revision ${copied.sourceProfileRevision}.`
+          : `${resolution.decision.heuristicId} ${resolution.decision.heuristicVersion} · profile revision ${resolution.profileRevision}`}
+      </p>
+      {correction?.corrected.length ? (
+        <p className="mt-1 font-mono text-10 text-muted">
+          History corrected {correction.corrected.join(" and ")} after shortlist and eligibility checks.
+        </p>
+      ) : resolution.relevantLots.length > 0 ? (
+        <p className="mt-1 font-mono text-10 text-muted">
+          {resolution.relevantLots.length} relevant lot{resolution.relevantLots.length === 1 ? "" : "s"} reviewed; voting gates did not change both green-property biases.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -425,18 +469,21 @@ function PhaseRow({
   unit,
   value,
   onChange,
+  disabled = false,
 }: {
   label: string;
   unit: string;
   value: string;
   onChange?: (next: string) => void;
+  disabled?: boolean;
 }) {
   const body = onChange ? (
     <input
       value={value}
       onChange={(event) => onChange(event.target.value)}
+      disabled={disabled}
       aria-label={label}
-      className="w-full rule-b-ink bg-transparent py-1.5 text-right font-mono text-17 outline-none"
+      className="w-full rule-b-ink bg-transparent py-1.5 text-right font-mono text-17 outline-none disabled:opacity-50"
     />
   ) : (
     <span className="py-1.5 text-right font-mono text-17 text-muted">

@@ -551,50 +551,6 @@ type Attention {
   recheckTolerance: [ToleranceRecheck!]!
 }
 
-"""
-Observed evidence for one measurement, split by what the roasts were judged to
-be. Rejections are the counter-evidence that turns a cluster into a window:
-without them you know where good roasts landed and nothing about where the
-edges are.
-"""
-type ObservedEvidence {
-  "Cupped and judged worth repeating."
-  approved: EvidenceGroup!
-  "Rejected with an outcome our rule table fixes by ADDING development."
-  rejectedUnder: EvidenceGroup!
-  "Rejected with an outcome our rule table fixes by SHORTENING development."
-  rejectedOver: EvidenceGroup!
-  """
-  Comparable roasts whose outcome is fixed at the charge or Maillard end, and
-  so say nothing about the development window. Counted, not folded in — an
-  excluded roast is not a neutral data point.
-  """
-  excludedCount: Int!
-}
-
-"""
-Raw primitives, not a verdict.
-
-Quartiles are returned at every sample size, but the client decides what is
-honest to print: three readings shown as an interquartile range make sparse
-data look like a distribution, so small samples are listed value by value.
-"""
-type EvidenceGroup {
-  n: Int!
-  """
-  Distinct coffees represented. Ten roasts of one lot is not ten pieces of
-  evidence about how a cup goal behaves.
-  """
-  uniqueCoffeeCount: Int!
-  "Ascending."
-  values: [Float!]!
-  median: Float
-  q1: Float
-  q3: Float
-  min: Float
-  max: Float
-}
-
 type ToleranceRecheck {
   greenLot: GreenLot!
   "How many of the lot's roasts missed their drying target by more than ±30 s."
@@ -709,31 +665,6 @@ type Query {
   "The two-panel attention band under the Today board."
   attention: Attention!
 
-  """
-  What this roaster's own history says about ΔBT for a comparable roast.
-
-  Server-side because a filtered roast list cannot compute it (§6) — and
-  because the answer depends on which past roasts count as comparable, which
-  is a judgement the client must not be making independently.
-
-  Returns evidence, never a decision. The client shows it beside the cup goal's
-  heuristic estimate; adopting a suggested range is an explicit user action.
-  """
-  observedDeltaBt(
-    """
-    HARD BOUNDARY. A bead-probe reading on one machine at one batch size is not
-    a reading on another, and this is the identity that says which.
-
-    Pass the profile the roaster CHOSE. Never a batch size for the server to go
-    and find a profile from: 598 g is a scale reading, and two machines may both
-    have a profile at 600 g.
-    """
-    machineBatchProfileId: ID!
-    cupGoal: CupGoal!
-    "Excluded from its own evidence."
-    excludeRoastId: ID
-  ): ObservedEvidence!
-
   "Distinct values for the filter popover's value pane."
   roastFilterFacets: RoastFilterFacets!
 
@@ -789,6 +720,8 @@ input LogRoastInput {
   "Used when greenLotId is absent: creates a new lot with this name."
   newLotName: String
   roasterId: ID
+  "The explicitly selected batch profile. Never inferred from green weight."
+  machineBatchProfileId: ID
   roastDate: Date!
   greenInGrams: Int
   curvePhotoUrl: String

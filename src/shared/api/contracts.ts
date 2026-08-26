@@ -520,5 +520,6 @@ export type ApproveCalibrationResponse = z.infer<
   typeof ApproveCalibrationResponseSchema
 >;
 export type ResolvePlanRequest = z.infer<typeof ResolvePlanRequestSchema>;
+export type ResolvePlanAction = z.infer<typeof ResolvePlanActionSchema>;
 export type ResolvePlanResponse = z.infer<typeof ResolvePlanResponseSchema>;
 export type ApiError = z.infer<typeof ApiErrorSchema>;

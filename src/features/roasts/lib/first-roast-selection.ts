@@ -256,7 +256,15 @@ export const selectFirstRoast = (input: {
     const approved = usable.filter((h) => h.cuppingVerdict === "APPROVED");
     if (approved.length === 1) return copy("COPIED_FROM_ONLY_APPROVED", approved[0]!);
     if (approved.length > 1)
-      return { ...base, basis: { kind: "SEVERAL_APPROVED_CHOOSE_ONE" }, choices: approved };
+      return {
+        ...base,
+        basis: { kind: "SEVERAL_APPROVED_CHOOSE_ONE" },
+        choices: approved,
+        actions: [
+          { kind: "BUILD_ON_ROAST", label: "Build on one of these roasts" },
+          { kind: "START_FRESH_FROM_PROFILE", label: "Start fresh from this profile" },
+        ],
+      };
 
     const accepted = usable.find((h) => h.advisorState === "ACCEPTED" && h.acceptedChange != null);
     if (accepted) return copy("COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE", accepted);
