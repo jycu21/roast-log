@@ -49,7 +49,26 @@ const chooseProfile = async (
 ) => {
   await user.click(await within(dialog).findByRole("button", { name: machine }));
   await user.click(await within(dialog).findByRole("button", { name: grams }));
-  await within(dialog).findByText(/generic-v1/);
+  await within(dialog).findByText(/starting guess from this batch profile/i);
+};
+
+const PLAN_FIELDS = ["Charge", "Drying", "Maillard", "Development", "ΔBT"];
+
+/**
+ * An unresolved plan has no numbers AND no boxes.
+ *
+ * The rows fall back to the derived rendering the phase table already uses for
+ * first crack — muted em dashes — rather than to disabled inputs, so this
+ * asserts the input is GONE, not merely greyed out. A greyed box still invites
+ * a click.
+ */
+const expectNoPlanNumbers = (dialog: HTMLElement) => {
+  for (const label of PLAN_FIELDS)
+    expect(within(dialog).queryByLabelText(label)).toBeNull();
+  // Six rows, first crack included, every one of them reading as unknown.
+  expect(within(dialog).getAllByText("—")).toHaveLength(
+    PLAN_FIELDS.length + 1,
+  );
 };
 
 describe("the plan step", () => {
@@ -70,8 +89,7 @@ describe("the plan step", () => {
     const dialog = await openPlan(user);
 
     expect(within(dialog).getByText(/no batch profile chosen yet/i)).toBeVisible();
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
-    expect(within(dialog).getByLabelText("Drying")).toHaveValue("");
+    expectNoPlanNumbers(dialog);
   });
 
   it("fills from the REST resolution once a profile is chosen, and names it", async () => {
@@ -161,6 +179,10 @@ describe("the plan step", () => {
   it("labels the targets as a heuristic, not a sourced number", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
+
+    // Only once there are numbers to label. An empty table that still claims a
+    // "starting estimate" is claiming something it does not have.
     expect(
       within(dialog).getByText("starting estimate · heuristic"),
     ).toBeInTheDocument();
@@ -219,9 +241,11 @@ describe("same-lot planning choices", () => {
     await user.click(await within(dialog).findByRole("button", { name: "600 g" }));
 
     expect(
-      await within(dialog).findByText(/none can become a plan automatically/i),
+      await within(dialog).findByText(
+        /none of those roasts can be turned into a plan/i,
+      ),
     ).toBeVisible();
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
+    expectNoPlanNumbers(dialog);
     expect(within(dialog).getByRole("button", { name: /Save plan/ })).toBeDisabled();
   });
 
@@ -236,7 +260,9 @@ describe("same-lot planning choices", () => {
       }),
     );
 
-    expect(await within(dialog).findByText(/generic-v1/)).toBeVisible();
+    expect(
+      await within(dialog).findByText(/starting guess from this batch profile/i),
+    ).toBeVisible();
     expect(within(dialog).getByLabelText("Charge")).toHaveValue("213");
     expect(within(dialog).getByRole("button", { name: /Save plan/ })).toBeEnabled();
   });
@@ -300,7 +326,7 @@ describe("choosing the machine and batch profile", () => {
       "aria-pressed",
       "false",
     );
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
+    expectNoPlanNumbers(dialog);
     expect(within(dialog).getByText(/Choose a batch size/)).toBeVisible();
   });
 
@@ -406,7 +432,7 @@ describe("choosing the machine and batch profile", () => {
     await user.click(await within(dialog).findByRole("button", { name: "800 g" }));
 
     expect(await within(dialog).findByText(/could not resolve this plan from REST/i)).toBeVisible();
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
+    expectNoPlanNumbers(dialog);
     expect(within(dialog).getByRole("button", { name: /Save plan/ })).toBeDisabled();
     expect(legacyReadCount).toBe(0);
   });
@@ -500,7 +526,7 @@ describe("choosing the machine and batch profile", () => {
 
     // 4. switch to 1000 g
     await user.click(within(dialog).getByRole("button", { name: "1000 g" }));
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
+    expectNoPlanNumbers(dialog);
 
     expect(within(dialog).getByRole("button", { name: "1000 g" })).toHaveAttribute(
       "aria-pressed",
@@ -532,8 +558,7 @@ describe("choosing the machine and batch profile", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "1000 g" }));
     expect(await within(dialog).findByText(/could not load the selected batch profile/i)).toBeVisible();
-    expect(within(dialog).getByLabelText("Charge")).toHaveValue("");
-    expect(within(dialog).getByLabelText("Drying")).toHaveValue("");
+    expectNoPlanNumbers(dialog);
   });
 });
 

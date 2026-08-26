@@ -84,6 +84,7 @@ export function PlanStep({
     : ({ available: false, reason: "NO_PROFILE_SELECTED", message: "Choose a machine to plan this roast." } as const);
   const hasResolvedPlan =
     resolution?.status === "RESOLVED" && resolution.resolvedPlan !== null;
+  const copiedFrom = hasResolvedPlan ? resolution.sameLotPlanBasis : null;
 
   // Derived from whatever is currently typed, so the window tracks the boxes.
   const drying = parseRange(draft.drying);
@@ -121,37 +122,48 @@ export function PlanStep({
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           First charge
         </span>
-        <div className="flex flex-wrap gap-2">
-          {BIASES.map((value) => {
-            const on = draft.chargeBias === value;
-            const target = configuredProfile?.charge[value].value;
-            return (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={on}
-                disabled={!hasResolvedPlan}
-                // A DECISION, not a property of the coffee. The temperature
-                // beside it comes from the SELECTED PROFILE, so the same choice
-                // reads differently at 600 g and at 1000 g — which is the whole
-                // reason the bias and the number are separate things.
-                onClick={() =>
-                  onChange({
-                    ...draft,
-                    chargeBias: value,
-                    chargeTempC: target ? String(target.value) : "",
-                  })
-                }
-                className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap disabled:cursor-default disabled:opacity-50 ${
-                  on ? "bg-ink text-paper" : "bg-transparent"
-                }`}
-              >
-                {BIAS_LABEL[value]}
-                {target ? ` · ${target.value}°` : ""}
-              </button>
-            );
-          })}
-        </div>
+        {hasResolvedPlan ? (
+          <div className="flex flex-wrap gap-2">
+            {BIASES.map((value) => {
+              const on = draft.chargeBias === value;
+              const target = configuredProfile?.charge[value].value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={on}
+                  // A DECISION, not a property of the coffee. The temperature
+                  // beside it comes from the SELECTED PROFILE, so the same
+                  // choice reads differently at 600 g and at 1000 g — which is
+                  // the whole reason the bias and the number are separate
+                  // things.
+                  onClick={() =>
+                    onChange({
+                      ...draft,
+                      chargeBias: value,
+                      chargeTempC: target ? String(target.value) : "",
+                    })
+                  }
+                  className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap ${
+                    on ? "bg-ink text-paper" : "bg-transparent"
+                  }`}
+                >
+                  {BIAS_LABEL[value]}
+                  {target ? ` · ${target.value}°` : ""}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          // The same idiom the machine block uses below: say what is missing
+          // rather than show chips that cannot be pressed. A selected chip
+          // greyed by `disabled:opacity-50` is half-black, which reads as a
+          // third state beside the solid ones two blocks down.
+          <p className="text-10 text-muted">
+            The charge choice appears once this profile and lot settle into a
+            plan.
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col">
@@ -159,11 +171,16 @@ export function PlanStep({
           <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
             Expected milestones
           </span>
-          {/* The cup goal's bands are authored constants with no source. Say
-              so rather than letting them read as a measured target. */}
-          <span className="font-mono text-11 text-brass">
-            starting estimate · heuristic
-          </span>
+          {/* Where the numbers below came from. Nothing is claimed while the
+              table is still empty, and a copied plan says which batch it came
+              from rather than repeating the heuristic's name. */}
+          {hasResolvedPlan ? (
+            <span className="font-mono text-11 text-brass">
+              {copiedFrom
+                ? `copied from batch ${copiedFrom.sourceBatch}`
+                : "starting estimate · heuristic"}
+            </span>
+          ) : null}
         </div>
 
         <div className="grid grid-cols-[1fr_220px] gap-4 rule-b-ink px-6 pb-2 sm:px-8">
@@ -175,26 +192,38 @@ export function PlanStep({
           </span>
         </div>
 
+        {/* Until a plan resolves these rows have no numbers to hold, so they
+            render as derived rows — muted text — exactly like first crack.
+            A disabled input is a box that still invites a click. */}
         <PhaseRow
           label="Charge"
           unit="°C"
           value={draft.chargeTempC}
-          disabled={!hasResolvedPlan}
-          onChange={(next) => onChange({ ...draft, chargeTempC: next })}
+          onChange={
+            hasResolvedPlan
+              ? (next) => onChange({ ...draft, chargeTempC: next })
+              : undefined
+          }
         />
         <PhaseRow
           label="Drying"
           unit="min"
           value={draft.drying}
-          disabled={!hasResolvedPlan}
-          onChange={(next) => onChange({ ...draft, drying: next })}
+          onChange={
+            hasResolvedPlan
+              ? (next) => onChange({ ...draft, drying: next })
+              : undefined
+          }
         />
         <PhaseRow
           label="Maillard"
           unit="min"
           value={draft.maillard}
-          disabled={!hasResolvedPlan}
-          onChange={(next) => onChange({ ...draft, maillard: next })}
+          onChange={
+            hasResolvedPlan
+              ? (next) => onChange({ ...draft, maillard: next })
+              : undefined
+          }
         />
         <PhaseRow
           label="First crack (projected)"
@@ -205,8 +234,11 @@ export function PlanStep({
           label="Development"
           unit="min"
           value={draft.development}
-          disabled={!hasResolvedPlan}
-          onChange={(next) => onChange({ ...draft, development: next })}
+          onChange={
+            hasResolvedPlan
+              ? (next) => onChange({ ...draft, development: next })
+              : undefined
+          }
         />
         {/* Editable. The per-goal value is a recommendation the cup goal seeds,
             not a derived quantity — unlike first crack, which really is drying
@@ -215,8 +247,11 @@ export function PlanStep({
           label="ΔBT"
           unit="°C"
           value={draft.deltaBtC}
-          disabled={!hasResolvedPlan}
-          onChange={(next) => onChange({ ...draft, deltaBtC: next })}
+          onChange={
+            hasResolvedPlan
+              ? (next) => onChange({ ...draft, deltaBtC: next })
+              : undefined
+          }
         />
       </div>
 
@@ -276,7 +311,7 @@ export function PlanStep({
           <p className="text-10 text-muted">{availability.message}</p>
         )}
         {machineProfileError ? (
-          <p className="font-mono text-10 text-status-resting">
+          <p className="font-mono text-12 text-status-resting">
             {machineProfileError}
           </p>
         ) : null}
@@ -337,7 +372,7 @@ export function PlanStep({
           type="button"
           onClick={onRunSheet}
           disabled={!hasResolvedPlan || resolutionLoading}
-          className="shrink-0 cursor-pointer rule-ink bg-transparent px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase disabled:cursor-default disabled:opacity-50"
+          className="shrink-0 cursor-pointer rule-ink bg-transparent px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase disabled:opacity-50"
         >
           Run sheet
         </button>
@@ -354,6 +389,21 @@ export function PlanStep({
   );
 }
 
+/** What "charge" and "earlyEnergy" are called out loud. */
+const AXIS_LABEL: Record<"charge" | "earlyEnergy", string> = {
+  charge: "the charge temperature",
+  earlyEnergy: "the early energy",
+};
+
+/**
+ * Where the numbers below came from, and what to press when the answer is
+ * "nothing yet". One block with one caps label in every state, so the section
+ * keeps its place in the stack instead of appearing and vanishing as the
+ * request resolves.
+ *
+ * Sentences are set in the body face. `font-mono` in this app marks a figure,
+ * a batch code or a clock time — not prose.
+ */
 function PlanningState({
   resolution,
   loading,
@@ -365,16 +415,49 @@ function PlanningState({
   error: string | null;
   onResolveAction: (action: ResolvePlanAction) => void;
 }) {
+  if (!loading && !error && !resolution) return null;
+
+  return (
+    <section
+      className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8"
+      aria-live="polite"
+    >
+      <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+        Where this plan comes from
+      </span>
+      <PlanningStateBody
+        resolution={resolution}
+        loading={loading}
+        error={error}
+        onResolveAction={onResolveAction}
+      />
+    </section>
+  );
+}
+
+function PlanningStateBody({
+  resolution,
+  loading,
+  error,
+  onResolveAction,
+}: {
+  resolution: ResolvePlanResponse | null;
+  loading: boolean;
+  error: string | null;
+  onResolveAction: (action: ResolvePlanAction) => void;
+}) {
+  // The app's one loading idiom, borrowed from RoutePending: a pulsing caps
+  // token rather than a sentence that has to be read.
   if (loading)
     return (
-      <p className="rule-b-ink px-6 py-3 font-mono text-10 text-muted sm:px-8" aria-live="polite">
-        Resolving from this profile and lot history…
-      </p>
+      <span className="animate-pulse font-mono text-11 tracking-label uppercase text-dim">
+        Resolving…
+      </span>
     );
 
   if (error)
     return (
-      <p className="rule-b-ink px-6 py-3 font-mono text-10 text-status-resting sm:px-8" role="alert">
+      <p className="font-mono text-12 text-status-resting" role="alert">
         {error}
       </p>
     );
@@ -383,79 +466,133 @@ function PlanningState({
 
   if (resolution.status === "PLANNING_UNAVAILABLE")
     return (
-      <p className="rule-b-ink px-6 py-3 text-11 text-muted sm:px-8">
+      <p className="text-11 text-muted">
         {resolution.planningUnavailableBecause ??
-          "This profile cannot create an automatic first-roast plan."}
+          "This profile cannot work out a first plan on its own."}
       </p>
     );
 
-  if (resolution.status === "NEEDS_USER_CHOICE") {
-    const mayStartFresh = resolution.actions.some(
-      (action) => action.kind === "START_FRESH_FROM_PROFILE",
-    );
+  if (resolution.status === "NEEDS_USER_CHOICE")
     return (
-      <section className="rule-b-ink px-6 py-3 sm:px-8" aria-live="polite">
-        <p className="text-11 font-semibold">
-          {resolution.basis.kind === "SEVERAL_APPROVED_CHOOSE_ONE"
-            ? "Choose which approved roast to build on, or start fresh."
-            : "This profile has history for this lot, but none can become a plan automatically."}
-        </p>
-        {resolution.sameLotHistory.length > 0 ? (
-          <ul className="mt-2 flex flex-col gap-1">
-            {resolution.sameLotHistory.map((roast) => (
-              <li key={roast.roastId} className="font-mono text-10 text-muted">
-                {roast.batch}
-                {roast.unusableBecause ? ` · ${roast.unusableBecause}` : " · available"}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <div className="mt-3 flex flex-wrap gap-2">
-          {resolution.choices?.map((choice) => (
-            <button
-              key={choice.roastId}
-              type="button"
-              onClick={() =>
-                onResolveAction({ kind: "BUILD_ON_ROAST", roastId: choice.roastId })
-              }
-              className="cursor-pointer rule-ink bg-transparent px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase"
-            >
-              Build on {choice.batch}
-            </button>
-          ))}
-          {mayStartFresh ? (
-            <button
-              type="button"
-              onClick={() => onResolveAction({ kind: "START_FRESH_FROM_PROFILE" })}
-              className="cursor-pointer rule-ink bg-transparent px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase"
-            >
-              Start fresh from this profile
-            </button>
-          ) : null}
-        </div>
-      </section>
+      <NeedsChoice resolution={resolution} onResolveAction={onResolveAction} />
     );
-  }
 
   const copied = resolution.sameLotPlanBasis;
   const correction = resolution.historyCorrection;
+  const corrected = correction?.corrected ?? [];
   return (
-    <section className="rule-b-ink px-6 py-3 sm:px-8" aria-live="polite">
-      <p className="text-11 font-semibold">
+    <>
+      <p className="text-11">
         {copied
-          ? `Built on ${copied.sourceBatch} at profile revision ${copied.sourceProfileRevision}.`
-          : `${resolution.decision.heuristicId} ${resolution.decision.heuristicVersion} · profile revision ${resolution.profileRevision}`}
+          ? `Copied from batch ${copied.sourceBatch}.`
+          : "A starting guess from this batch profile's own numbers."}
       </p>
-      {correction?.corrected.length ? (
-        <p className="mt-1 font-mono text-10 text-muted">
-          History corrected {correction.corrected.join(" and ")} after shortlist and eligibility checks.
-        </p>
-      ) : resolution.relevantLots.length > 0 ? (
-        <p className="mt-1 font-mono text-10 text-muted">
-          {resolution.relevantLots.length} relevant lot{resolution.relevantLots.length === 1 ? "" : "s"} reviewed; voting gates did not change both green-property biases.
+      {/* The revision is only worth a line when it moved: the copied numbers
+          were settled against an older version of this profile. */}
+      {copied && copied.sourceProfileRevision !== resolution.profileRevision ? (
+        <p className="text-11 text-muted">
+          The batch profile has been changed since that roast.
         </p>
       ) : null}
-    </section>
+      {corrected.length > 0 ? (
+        <p className="text-11 text-muted">
+          Other lots you have roasted moved{" "}
+          {corrected.map((axis) => AXIS_LABEL[axis]).join(" and ")}.
+        </p>
+      ) : correction?.reason ? (
+        <p className="text-11 text-muted">{correction.reason}</p>
+      ) : resolution.relevantLots.length > 0 ? (
+        <p className="text-11 text-muted">
+          {resolution.relevantLots.length} other lot
+          {resolution.relevantLots.length === 1 ? "" : "s"} you have roasted{" "}
+          {resolution.relevantLots.length === 1 ? "was" : "were"} checked, and
+          none of them changed this guess.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function NeedsChoice({
+  resolution,
+  onResolveAction,
+}: {
+  resolution: ResolvePlanResponse;
+  onResolveAction: (action: ResolvePlanAction) => void;
+}) {
+  const startFresh = resolution.actions.find(
+    (action) => action.kind === "START_FRESH_FROM_PROFILE",
+  );
+  return (
+    <>
+      <p className="text-11">
+        {resolution.basis.kind === "SEVERAL_APPROVED_CHOOSE_ONE"
+          ? "Several past roasts of this lot are worth repeating. Pick the one to build on, or start fresh."
+          : "You have roasted this lot on this profile before, but none of those roasts can be turned into a plan."}
+      </p>
+      {resolution.sameLotHistory.length > 0 ? (
+        // The batch code stays mono — it is a code. The reason beside it is a
+        // sentence and is set like one.
+        <ul className="flex flex-col gap-1.5">
+          {resolution.sameLotHistory.map((roast) => (
+            <li
+              key={roast.roastId}
+              className="grid grid-cols-[2.5rem_1fr] gap-2.5 text-11 text-muted"
+            >
+              <span className="font-mono">{roast.batch}</span>
+              <span>
+                {roast.unusableBecause ?? "Can be used as the starting point."}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div className="mt-1 flex flex-wrap gap-2">
+        {resolution.choices?.map((choice) => (
+          <ChoiceButton
+            key={choice.roastId}
+            onClick={() =>
+              onResolveAction({
+                kind: "BUILD_ON_ROAST",
+                roastId: choice.roastId,
+              })
+            }
+          >
+            Build on {choice.batch}
+          </ChoiceButton>
+        ))}
+        {startFresh ? (
+          <ChoiceButton
+            onClick={() => onResolveAction({ kind: "START_FRESH_FROM_PROFILE" })}
+          >
+            {startFresh.label}
+          </ChoiceButton>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/**
+ * An action, not a chip. It carries the footer's button vocabulary rather than
+ * the chip vocabulary used by the charge, machine and cup-goal groups — those
+ * are choices you can change all day, these commit the plan to a basis.
+ */
+function ChoiceButton({
+  onClick,
+  children,
+}: {
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="cursor-pointer rule-ink bg-transparent px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase"
+    >
+      {children}
+    </button>
   );
 }
 
@@ -469,25 +606,22 @@ function PhaseRow({
   unit,
   value,
   onChange,
-  disabled = false,
 }: {
   label: string;
   unit: string;
   value: string;
   onChange?: (next: string) => void;
-  disabled?: boolean;
 }) {
   const body = onChange ? (
     <input
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      disabled={disabled}
       aria-label={label}
-      className="w-full rule-b-ink bg-transparent py-1.5 text-right font-mono text-17 outline-none disabled:opacity-50"
+      className="w-full rule-b-ink bg-transparent py-1.5 text-right font-mono text-17 outline-none"
     />
   ) : (
     <span className="py-1.5 text-right font-mono text-17 text-muted">
-      {value}
+      {value || EMPTY}
     </span>
   );
 
