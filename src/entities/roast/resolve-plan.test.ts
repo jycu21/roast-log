@@ -4,6 +4,7 @@ import { M10_CONFIG } from "./machine";
 import { authoredStartingProfiles, type MachineBatchProfile } from "./batch-profile";
 import { sourced } from "./number-source";
 import { GENERIC_V1 } from "./generic-v1";
+import { CUP_GOAL_OFFSETS } from "./cup-goal";
 import { resolvePlan, sourceOf, stepById } from "./resolve-plan";
 
 const profileAt = (g: number) => {
@@ -12,8 +13,8 @@ const profileAt = (g: number) => {
   return p;
 };
 
-const OMNI = { maillardOffsetSeconds: 0, developmentOffsetSeconds: 0, deltaBtOffsetC: 0 };
-const MILK = { maillardOffsetSeconds: 10, developmentOffsetSeconds: 15, deltaBtOffsetC: 1 };
+const OMNI = CUP_GOAL_OFFSETS.OMNI;
+const MILK = CUP_GOAL_OFFSETS.MILK;
 
 const resolve = (over: Partial<Parameters<typeof resolvePlan>[0]> = {}) =>
   resolvePlan({
@@ -338,9 +339,10 @@ describe("a cup goal changes aims, never machine controls", () => {
   });
 
   it("composes onto the profile's own base, not onto a constant", () => {
-    const wide = { ...profileAt(800), developmentSeconds: sourced({ min: 100, max: 120 }, "MEASURED") };
+    const wide = { ...profileAt(800), developmentSeconds: sourced({ min: 100, max: 120 }, "MEASURED" as const) };
     const out = resolve({ profile: wide, cupGoal: MILK });
-    expect(out.resolvedTargets.developmentSeconds).toEqual({ min: 115, max: 135 });
+    // MILK development offsets are +10 low and +5 high — each bound its own.
+    expect(out.resolvedTargets.developmentSeconds).toEqual({ min: 110, max: 125 });
   });
 });
 

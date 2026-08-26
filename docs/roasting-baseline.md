@@ -238,10 +238,27 @@ causal link the machine does not have, and the plan would then claim to control
 something it can only measure.
 
 **This requires a change to how cup goals are stored.** `CUP_GOAL_META` today
-holds absolute times — `OMNI` says Maillard `3:05–3:25`. Absolute times cannot
-be right across six batch sizes; a 1000 g roast is simply longer. Under this
-model the batch profile owns the absolute phase expectations and **the cup goal
-contributes offsets to them**. See §8.
+holds absolute times — `OMNI` says Maillard `3:05–3:25` — so one table was read
+by a 500 g roast and a 1000 g roast alike, merely because both were omni.
+
+> **Absolute phase timing belongs to the `MachineBatchProfile`. Profiles may
+> begin with identical starting values and diverge independently as their own
+> evidence accumulates.**
+
+The cup goal contributes **offsets** to whatever its profile holds. Note what
+this does *not* claim: an earlier draft argued that a 1000 g roast "is simply
+longer", and nothing here rests on that. All six profiles seed identically —
+what the migration separates is **ownership**, not values. See §8.
+
+**Each bound is offset separately.** Four of the five goals need it: clarity's
+development was `1:05–1:15` against an omni `1:15–1:30`, which is ten seconds
+off the low bound and fifteen off the high. One number per phase would reshape
+four goals while an omni-only test stayed green, omni's offsets being zero.
+
+**An offset is an authored hypothesis and stays one.** A calibrated profile base
+composed with a guessed offset yields a guessed target — precise arithmetic
+cannot upgrade weak evidence, the same rule that keeps a derived Maillard cue a
+starting guess.
 
 ---
 
@@ -624,10 +641,12 @@ the six sizes:
 | Drying ranges 5:00–5:50 | `heat-tolerance.ts` | Global |
 | The 17-row heat / air / drum sequence | `run-sheet.ts` `rows` | Global |
 
-**Cup goal values change shape rather than moving per line.** `maillardRange`,
+**Cup goal values change shape rather than moving per profile.** `maillardRange`,
 `developmentRange` and `deltaBtRange` are absolute times today; under §3 they
-become offsets applied to the line's own phase expectations. A 1000 g roast is
-longer than a 500 g roast, and no single `3:05–3:25` is right for both.
+become bound-by-bound offsets onto the profile's own phase expectations, with
+omni as the zero point. **No current number moves** — the migration changes what
+*can* move later, which is that a profile may shift on its own evidence without
+dragging five cup goals with it.
 
 **Stays global:** the six labels, the evidence thresholds (§10), and the
 shortlist questions themselves (§4B). The questions are global because the

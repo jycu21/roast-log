@@ -13,7 +13,8 @@ import {
   type MachineControlChannel,
   type MachineSensor,
 } from "./machine";
-import type { NumberSourceValue } from "./number-source";
+import type { CupGoalOffsets } from "./cup-goal";
+import { weakestSource, type NumberSourceValue, type Sourced } from "./number-source";
 import { resolvePhaseCue, type CueInput, type PhaseAnchors } from "./phase-progress";
 import { assertValidTrigger, type Range, type StepTrigger } from "./step-trigger";
 
@@ -49,13 +50,24 @@ export interface PhaseTargets {
   maillardSeconds: Range | null;
   developmentSeconds: Range | null;
   deltaBtC: Range | null;
+  /** Where each target came from. A composition is only as good as its inputs. */
+  sources: {
+    dryingSeconds: NumberSourceValue;
+    maillardSeconds: NumberSourceValue;
+    developmentSeconds: NumberSourceValue;
+    deltaBtC: NumberSourceValue;
+  };
 }
 
-export interface CupGoalOffsets {
-  maillardOffsetSeconds: number;
-  developmentOffsetSeconds: number;
-  deltaBtOffsetC: number;
+/** Just the phase windows a goal composes onto. */
+export interface PhaseBearingProfile {
+  dryingSeconds: Sourced<Range>;
+  maillardSeconds: Sourced<Range>;
+  developmentSeconds: Sourced<Range>;
+  deltaBtC: Sourced<Range>;
 }
+
+
 
 export interface MachineSnapshot {
   name: string;
@@ -170,19 +182,44 @@ const applyPatch = (
   return { steps, fromBias };
 };
 
-/** Step 3. TARGETS ONLY — no ControlStep trigger moves here, ever. */
-const applyGoalOffsets = (
-  profile: MachineBatchProfile,
+/**
+ * Step 3. TARGETS ONLY — no ControlStep trigger moves here, ever.
+ *
+ * EACH BOUND SHIFTS BY ITS OWN OFFSET. Four of the five cup goals have offsets
+ * whose low and high differ, so a single number per phase would silently
+ * reshape them — and an omni-only test would stay green, because omni's offsets
+ * are zero everywhere.
+ *
+ * THE RESULT INHERITS THE WEAKEST INPUT. A calibrated profile base composed
+ * with a guessed offset is still a guess: precise arithmetic cannot upgrade
+ * weak evidence, the same rule that keeps a 177.6 degree Maillard cue a
+ * starting guess.
+ */
+export const applyGoalOffsets = (
+  profile: PhaseBearingProfile,
   goal: CupGoalOffsets,
 ): PhaseTargets => {
-  const shift = (range: Range | null, by: number): Range | null =>
-    range == null ? null : { min: range.min + by, max: range.max + by };
+  const shift = (base: Sourced<Range>, offset: Sourced<Range>): Range | null =>
+    base.value == null || offset.value == null
+      ? null
+      : { min: base.value.min + offset.value.min, max: base.value.max + offset.value.max };
+
+  const from = (base: Sourced<Range>, offset: Sourced<Range>): NumberSourceValue =>
+    weakestSource([base.source, offset.source]);
+
   return {
-    // Drying has no offset, deliberately: no cup goal claims to move it.
+    // Drying has no offset, deliberately: no cup goal claims to move it. It
+    // keeps the profile's own label rather than becoming a composition.
     dryingSeconds: profile.dryingSeconds.value,
-    maillardSeconds: shift(profile.maillardSeconds.value, goal.maillardOffsetSeconds),
-    developmentSeconds: shift(profile.developmentSeconds.value, goal.developmentOffsetSeconds),
-    deltaBtC: shift(profile.deltaBtC.value, goal.deltaBtOffsetC),
+    maillardSeconds: shift(profile.maillardSeconds, goal.maillardSeconds),
+    developmentSeconds: shift(profile.developmentSeconds, goal.developmentSeconds),
+    deltaBtC: shift(profile.deltaBtC, goal.deltaBtC),
+    sources: {
+      dryingSeconds: profile.dryingSeconds.source,
+      maillardSeconds: from(profile.maillardSeconds, goal.maillardSeconds),
+      developmentSeconds: from(profile.developmentSeconds, goal.developmentSeconds),
+      deltaBtC: from(profile.deltaBtC, goal.deltaBtC),
+    },
   };
 };
 
