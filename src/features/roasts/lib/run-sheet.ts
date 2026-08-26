@@ -42,7 +42,7 @@ export interface RunSheetRow {
   stage: string;
   /** "~5:00–5:20", or "~5:06" against a reference. */
   eta: string;
-  /** The thing to wait for: "BT ~165° · RoR 6–7". */
+  /** The thing to wait for: "BT ~165°". */
   condition: string;
   heat: string;
   air: string;
@@ -81,10 +81,23 @@ export interface RunSheet {
 export const RUN_SHEET_CUE =
   "Change controls when the condition arrives, not when the clock does.";
 
+/**
+ * NO RATE-OF-RISE TARGET NUMBERS.
+ *
+ * The old gates (6-7 at dry end, 3.5-4.5 into first crack) contradicted this
+ * file's own bead temperatures — 165 to 193 across a 3:05-3:25 Maillard
+ * averages 8.6 degrees a minute, and a falling curve cannot start a stretch
+ * below its own average. They were also invented: no source anywhere in the
+ * design, the spec or this repo.
+ *
+ * Rate of rise itself is NOT discarded. It stays here as something to READ on
+ * one machine, where the roaster can see the curve. What it must not be is an
+ * authored target, or a number compared against another machine.
+ */
 export const RUN_SHEET_RULES: readonly string[] = [
   "Dry end more than 30 s late — hold heat, don't chase it with air.",
-  "RoR under 4 approaching first crack — hold heat 50 and air 75. Do not cut on schedule.",
-  "RoR over 5 approaching first crack — heat 45, air 80.",
+  "Momentum collapsing into first crack — bead temperature flattening, cracks slow to start. Hold energy and airflow. Do not cut on schedule.",
+  "Climbing hard into first crack — bead temperature still accelerating. Ease energy, raise airflow a step.",
   "Weak, scattered first crack — hold heat 50 for another 20–30 s.",
   "One correction per phase. Wait 20–30 s before you judge it.",
   "Tipping visible — note it. The next roast drops heat tolerance, not this one.",
@@ -192,9 +205,6 @@ export function buildRunSheet({
   const afterFc = (offset: number): string =>
     firstCrackBt == null ? "after first crack" : `BT ~${firstCrackBt + offset}°`;
 
-  const gate = (bt: string, ror?: string): string =>
-    ror ? `${bt} · RoR ${ror}` : bt;
-
   const rows = [
     {
       stage: "Preheat",
@@ -271,7 +281,7 @@ export function buildRunSheet({
     {
       stage: "Dry end",
       eta: eta(dryLow, dryHigh),
-      condition: gate(`BT ~${DRY_END_BT}°`, "6–7"),
+      condition: `BT ~${DRY_END_BT}°`,
       heat: "80",
       air: "40",
       drum: "80",
@@ -308,7 +318,7 @@ export function buildRunSheet({
     {
       stage: "Approaching FC",
       eta: eta(...maillardAt(0.9)),
-      condition: gate(`BT ${maillardBt(0.9)}`, "3.5–4.5"),
+      condition: `BT ${maillardBt(0.9)}`,
       heat: "50",
       air: "75",
       drum: "80",
@@ -345,7 +355,7 @@ export function buildRunSheet({
     {
       stage: "Drop",
       eta: eta(dropLow, dropHigh),
-      condition: gate(dropCell, "2–3"),
+      condition: dropCell,
       heat: "0",
       air: "100",
       drum: "80",

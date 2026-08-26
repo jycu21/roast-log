@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRunSheet } from "./run-sheet";
+import { buildRunSheet, RUN_SHEET_RULES } from "./run-sheet";
 import { planDefaults, resolvePlan } from "./roast-plan";
 
 /**
@@ -43,8 +43,10 @@ describe("run sheet stages", () => {
     expect(rowFor(sheet(), "Drop")?.eta).toBe("~9:20–10:15");
   });
 
-  it("gates dry end on a bead temperature and a rate, not a clock", () => {
-    expect(rowFor(sheet(), "Dry end")?.condition).toBe("BT ~165° · RoR 6–7");
+  it("gates dry end on a bead temperature, not a clock", () => {
+    // The rate half is gone: "RoR 6-7" was an invented target that contradicted
+    // this file's own temperatures. The bead reading is the cue.
+    expect(rowFor(sheet(), "Dry end")?.condition).toBe("BT ~165°");
   });
 
   it("gives a starting heat, air and drum for every stage", () => {
@@ -83,7 +85,7 @@ describe("bead temperatures", () => {
     );
     expect(rowFor(built, "FC + 0:20")?.condition).toBe("after first crack");
     // The drop falls back to the goal's ΔBT rather than a bare number.
-    expect(rowFor(built, "Drop")?.condition).toBe("FC + 6–7° · RoR 2–3");
+    expect(rowFor(built, "Drop")?.condition).toBe("FC + 6–7°");
   });
 
   it("uses the lot's last logged bead temps when it has them", () => {
@@ -92,7 +94,7 @@ describe("bead temperatures", () => {
     });
     expect(rowFor(built, "First crack")?.condition).toBe("BT 196°");
     expect(rowFor(built, "FC + 0:20")?.condition).toBe("BT ~198°");
-    expect(rowFor(built, "Drop")?.condition).toBe("BT 201° · RoR 2–3");
+    expect(rowFor(built, "Drop")?.condition).toBe("BT 201°");
   });
 });
 
@@ -160,5 +162,19 @@ describe("provenance", () => {
 
   it("falls back to Untitled lot", () => {
     expect(sheet({ lotName: "" }).lotName).toBe("Untitled lot");
+  });
+});
+
+describe("rate of rise is a cue, not a target", () => {
+  it("gates stages on bead temperature, never on a rate-of-rise number", () => {
+    // 165 to 193 across a 3:05-3:25 Maillard averages 8.6 degrees a minute, so
+    // the old "RoR 6-7 at dry end" contradicted this file's own temperatures.
+    for (const row of sheet().rows) expect(row.condition).not.toMatch(/RoR\s*[\d.]/);
+  });
+
+  it("keeps rate of rise in the rules as something to watch", () => {
+    const rules = RUN_SHEET_RULES.join(" ");
+    expect(rules).toMatch(/flattening|accelerating/i);
+    expect(rules).not.toMatch(/RoR (under|over) \d/);
   });
 });
