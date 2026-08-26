@@ -547,6 +547,27 @@ be the one that let it vote (Example B2). `machine-model.md` §6 `LotVote`
 carries the measurement, both values, the shared band and the heuristic version
 that judged them, so the record still reads correctly after the bands move.
 
+**The record is not a cache.** Once a plan is saved, its votes are never
+recomputed on read. Rerunning the correction later would make an old plan
+describe a decision nobody made — from today's green measurements, today's
+reference roast and today's rule. A lot re-measured at 830 g/L, a reference
+moved from batch 08 to batch 12, a heuristic bumped to `1.1.0`: all three change
+what a **new** plan cites, and none of them touches an old one.
+
+### Both permissions, or neither
+
+The two gates are independently load-bearing, and dropping either reopens
+something the other was closing:
+
+| Dropped | What comes back |
+|---|---|
+| Physical admission | Process decides **who is in the electorate** — the same backdoor, one door along |
+| Band eligibility | A lot nearest by moisture corrects **charge**, recombining the axes §3 separated |
+
+The counterexample that matters: a coffee listed only as *another washed coffee*
+whose density happens to sit in the target's band. `eligible()` alone returns
+**true** for it. It must still not vote, and only the admission gate says so.
+
 > **This is `generic-v1` product policy, not scientific proof.** The band edges
 > are authored (§3) and so is the decision to reuse them as the relevance
 > boundary. A future heuristic version may replace both from accumulated roast
