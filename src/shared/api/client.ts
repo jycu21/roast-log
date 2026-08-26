@@ -7,7 +7,10 @@ import {
   MachineBatchProfileSchema,
   MachineBatchProfileSummarySchema,
   MachineSchema,
+  ResolvePlanRequestSchema,
+  ResolvePlanResponseSchema,
   type ApproveCalibrationRequest,
+  type ResolvePlanRequest,
 } from "./contracts";
 
 /**
@@ -61,7 +64,7 @@ const request = async <T>(
       : new ApiRequestError("INVALID_REQUEST", `${response.status} from ${path}`, response.status);
   }
 
-  return parseOrThrow(schema, body, `GET ${path}`);
+  return parseOrThrow(schema, body, `${init?.method ?? "GET"} ${path}`);
 };
 
 export const api = {
@@ -75,6 +78,14 @@ export const api = {
 
   profile: (profileId: string) =>
     request(`/profiles/${encodeURIComponent(profileId)}`, MachineBatchProfileSchema),
+
+  resolvePlan: async (body: ResolvePlanRequest) => {
+    const validated = parseOrThrow(ResolvePlanRequestSchema, body, "resolvePlan body");
+    return request("/plans/resolve", ResolvePlanResponseSchema, {
+      method: "POST",
+      body: JSON.stringify(validated),
+    });
+  },
 
   /**
    * The only path to a machine default.

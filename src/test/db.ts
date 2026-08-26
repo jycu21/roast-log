@@ -44,6 +44,13 @@ import {
   CUP_ATTRIBUTES,
   type CupValues,
 } from "../features/cupping/lib/sca-score";
+import type {
+  AcceptedChange,
+} from "../features/roasts/lib/first-roast-selection";
+import type {
+  HistoricalPlanSnapshot,
+} from "../features/roasts/lib/resolve-plan-operation";
+import type { RoastCorrection } from "../entities/roast/control-sequence";
 
 /**
  * The mock API's brain.
@@ -71,10 +78,20 @@ let sequence = data.roasts.length;
  */
 let profiles: MachineBatchProfile[] = authoredStartingProfiles(M10_CONFIG);
 
+export interface RoastPlanningHistoryState {
+  roastId: string;
+  planSnapshot: HistoricalPlanSnapshot;
+  corrections: readonly RoastCorrection[] | null;
+  acceptedChange: AcceptedChange | null;
+}
+
+let planningHistory: RoastPlanningHistoryState[] = [];
+
 export function resetDb(): void {
   data = buildSeed();
   sequence = data.roasts.length;
   profiles = authoredStartingProfiles(M10_CONFIG);
+  planningHistory = [];
 }
 
 export const profileStore = {
@@ -84,6 +101,26 @@ export const profileStore = {
   replace: (next: MachineBatchProfile) => {
     profiles = profiles.map((p) => (p.id === next.id ? next : p));
     return next;
+  },
+};
+
+/**
+ * Immutable decision/resolution snapshots for the new planning path.
+ *
+ * Legacy seed plans predate this record and deliberately do not get upgraded
+ * by resolving them against today's profile. Tests and future save transport
+ * insert the by-value response that was actually shown when the plan was made.
+ */
+export const planningHistoryStore = {
+  byRoastId: (roastId: string) =>
+    planningHistory.find((entry) => entry.roastId === roastId) ?? null,
+  replace: (next: RoastPlanningHistoryState) => {
+    const saved = structuredClone(next);
+    planningHistory = [
+      ...planningHistory.filter((entry) => entry.roastId !== next.roastId),
+      saved,
+    ];
+    return saved;
   },
 };
 

@@ -78,6 +78,7 @@ export interface MachineSnapshot {
 export interface ResolvedPlan {
   resolvedSequence: readonly ResolvedStep[];
   resolvedCharge: ChargeTarget;
+  resolvedChargeSource: NumberSourceValue;
   resolvedTargets: PhaseTargets;
   resolvedSources: readonly ResolvedSourceEntry[];
   resolvedCues: readonly ResolvedCue[];
@@ -308,6 +309,7 @@ export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
   return Object.freeze({
     resolvedSequence: Object.freeze(resolvedSequence),
     resolvedCharge,
+    resolvedChargeSource: profile.charge[chargeBias].source,
     resolvedTargets,
     resolvedSources: Object.freeze(resolvedSources),
     resolvedCues: Object.freeze(resolvedCues),

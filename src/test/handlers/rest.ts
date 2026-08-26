@@ -15,10 +15,22 @@ import {
   type Machine,
 } from "../../entities/roast/machine";
 import {
+  InvalidPlanningActionError,
+  PlanningNotFoundError,
+  resolvePlanOperation,
+  type PlanningRepository,
+} from "../../features/roasts/lib/resolve-plan-operation";
+import {
   ApproveCalibrationRequestSchema,
+  ResolvePlanRequestSchema,
+  ResolvePlanResponseSchema,
   type ApiError,
 } from "../../shared/api/contracts";
-import { db, profileStore } from "../db";
+import {
+  db,
+  planningHistoryStore,
+  profileStore,
+} from "../db";
 
 /**
  * REST handlers. Deliberately boring.
@@ -93,6 +105,53 @@ const shapeProfile = (profile: MachineBatchProfile, machineId: string) => ({
   machineId,
 });
 
+const planningRepository: PlanningRepository = {
+  profileById: profileStore.byId,
+  machineForProfile: (profile) => {
+    const record = db.roasters.find((machine) => machine.name === profile.machineId);
+    const config = CONFIGS[profile.machineId];
+    return record && config
+      ? { ...config, id: record.id, active: record.active }
+      : null;
+  },
+  lotById: (id) => {
+    const lot = db.greenLots.find((candidate) => candidate.id === id);
+    return lot
+      ? {
+          id: lot.id,
+          name: lot.name,
+          process: lot.process,
+          densityGramsPerLitre: lot.densityGramsPerLitre,
+          moisturePct: lot.moisturePct,
+        }
+      : null;
+  },
+  lots: () => db.greenLots.map((lot) => ({
+    id: lot.id,
+    name: lot.name,
+    process: lot.process,
+    densityGramsPerLitre: lot.densityGramsPerLitre,
+    moisturePct: lot.moisturePct,
+  })),
+  roasts: () => db.roasts.map((roast) => {
+    const history = planningHistoryStore.byRoastId(roast.id);
+    return {
+      id: roast.id,
+      batch: roast.batch,
+      roastDate: roast.roastDate,
+      greenLotId: roast.greenLotId,
+      machineBatchProfileId: roast.machineBatchProfileId,
+      cuppingVerdict: roast.cuppingVerdict,
+      isReference: roast.isReference,
+      reachedDrop: roast.dropSeconds != null,
+      corrections: history?.corrections ?? null,
+      advisorState: roast.advisorState,
+      acceptedChange: history?.acceptedChange ?? null,
+      planSnapshot: history?.planSnapshot ?? null,
+    };
+  }),
+};
+
 export const restHandlers = [
   http.get("/api/machines", () =>
     HttpResponse.json(db.roasters.map(shapeMachine)),
@@ -118,6 +177,31 @@ export const restHandlers = [
     return machineId
       ? HttpResponse.json(shapeProfile(profile, machineId))
       : fail(404, "NOT_FOUND", `No machine owns batch profile ${String(params.profileId)}.`);
+  }),
+
+  http.post("/api/plans/resolve", async ({ request }) => {
+    const parsed = ResolvePlanRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+
+    try {
+      const result = resolvePlanOperation({
+        request: {
+          machineBatchProfileId: parsed.data.machineBatchProfileId,
+          greenLotId: parsed.data.greenLotId,
+          cupGoal: parsed.data.cupGoal,
+          ...(parsed.data.action ? { action: parsed.data.action } : {}),
+        },
+        repository: planningRepository,
+      });
+      return HttpResponse.json(ResolvePlanResponseSchema.parse(result));
+    } catch (error) {
+      if (error instanceof PlanningNotFoundError)
+        return fail(404, "NOT_FOUND", error.message);
+      if (error instanceof InvalidPlanningActionError)
+        return fail(422, "INVALID_ACTION", error.message);
+      throw error;
+    }
   }),
 
   /**

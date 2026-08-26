@@ -1,8 +1,17 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
 
+import { CUP_GOAL_OFFSETS } from "../entities/roast/cup-goal";
+import { GENERIC_V1 } from "../entities/roast/generic-v1";
+import { M10_CONFIG } from "../entities/roast/machine";
+import { resolvePlan } from "../entities/roast/resolve-plan";
 import { api } from "../shared/api/client";
-import { resetDb } from "./db";
+import {
+  db,
+  planningHistoryStore,
+  profileStore,
+  resetDb,
+} from "./db";
 import { server } from "./server";
 
 /**
@@ -191,5 +200,154 @@ describe("the protected calibration path", () => {
         evidenceReviewed,
       }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
+
+describe("POST /api/plans/resolve", () => {
+  it("composes the application operation into a complete immutable decision snapshot", async () => {
+    const result = await api.resolvePlan({
+      machineBatchProfileId: "Kaleido M10:800",
+      greenLotId: "lot-kenya-kiambu-aa",
+      cupGoal: "CLARITY",
+    });
+
+    expect(result.status).toBe("RESOLVED");
+    expect(result.basis.kind).toBe("GREEN_RULE_ONLY");
+    expect(result.decision).toMatchObject({
+      heuristicId: GENERIC_V1.id,
+      heuristicVersion: GENERIC_V1.version,
+      machineBatchProfileId: "Kaleido M10:800",
+      cupGoal: "CLARITY",
+      initialChargeBias: "STRONGER",
+      finalChargeBias: "STRONGER",
+    });
+    expect(result.resolvedPlan?.resolvedCharge).toEqual({
+      sensorId: "beadProbe",
+      value: 213,
+      unit: "CELSIUS",
+    });
+    expect(result.resolvedPlan?.resolvedChargeSource).toBe("STARTING_GUESS");
+    expect(result.resolvedPlan?.resolvedSequence.some(
+      (step) => step.trigger.kind === "PHASE_FRACTION",
+    )).toBe(true);
+    expect(result.resolvedPlan?.resolvedCues.length).toBeGreaterThan(0);
+    expect(result.resolvedPlan?.resolvedTargets.sources.developmentSeconds)
+      .toBe("STARTING_GUESS");
+    // The Kenya history is real but all of it is on 600 g. It stays narrative
+    // and does not stop a first plan on the explicitly selected 800 g profile.
+    expect(result.sameLotHistory.length).toBeGreaterThan(0);
+    expect(result.sameLotHistory.every((entry) => !entry.usable)).toBe(true);
+  });
+
+  it("applies a positive history correction from two shortlisted lots", async () => {
+    const selected = profileStore.byId("Kaleido M10:800")!;
+    const target = db.greenLots.find((lot) => lot.id === "lot-kenya-kiambu-aa")!;
+    const densityLot = db.greenLots.find((lot) => lot.id === "lot-ethiopia-guji-uraga")!;
+    const moistureLot = db.greenLots.find((lot) => lot.id === "lot-colombia-el-paraiso")!;
+    Object.assign(target, { densityGramsPerLitre: 845, moisturePct: 11.4 });
+    Object.assign(densityLot, { densityGramsPerLitre: 842, moisturePct: 11.25 });
+    Object.assign(moistureLot, { densityGramsPerLitre: 835, moisturePct: 11.35 });
+
+    const sourceRoasts = [
+      db.roasts.find((roast) => roast.batch === "01")!,
+      db.roasts.find((roast) => roast.batch === "08")!,
+    ];
+    const historicalResolved = resolvePlan({
+      machine: M10_CONFIG,
+      profile: selected,
+      chargeBias: "STANDARD",
+      earlyEnergyBias: "STANDARD",
+      cupGoal: CUP_GOAL_OFFSETS.OMNI,
+      heuristic: GENERIC_V1,
+    });
+    for (const roast of sourceRoasts) {
+      roast.machineBatchProfileId = selected.id;
+      planningHistoryStore.replace({
+        roastId: roast.id,
+        corrections: [],
+        acceptedChange: null,
+        planSnapshot: {
+          decision: {
+            heuristicId: GENERIC_V1.id,
+            heuristicVersion: GENERIC_V1.version,
+            machineBatchProfileId: selected.id,
+            profileRevision: selected.revision,
+            cupGoal: "OMNI",
+            finalChargeBias: "STANDARD",
+            finalEarlyEnergyBias: "STANDARD",
+          },
+          resolvedPlan: historicalResolved,
+        },
+      });
+    }
+
+    const result = await api.resolvePlan({
+      machineBatchProfileId: selected.id,
+      greenLotId: target.id,
+      cupGoal: "OMNI",
+    });
+
+    expect(result.basis.kind).toBe("GREEN_RULE_WITH_HISTORY");
+    expect(result.historyCorrection?.corrected).toEqual(["charge", "earlyEnergy"]);
+    expect(result.historyVotes.charge).toHaveLength(2);
+    expect(result.historyVotes.earlyEnergy).toHaveLength(2);
+    expect(result.decision).toMatchObject({
+      initialChargeBias: "STRONGER",
+      finalChargeBias: "STANDARD",
+      initialEarlyEnergyBias: "STRONGER",
+      finalEarlyEnergyBias: "STANDARD",
+    });
+    expect(result.resolvedPlan?.resolvedCharge.value).toBe(211);
+  });
+
+  it("preserves a legitimate needs-choice state instead of returning a fallback plan", async () => {
+    const result = await api.resolvePlan({
+      machineBatchProfileId: "Kaleido M10:600",
+      greenLotId: "lot-kenya-kiambu-aa",
+      cupGoal: "OMNI",
+    });
+
+    expect(result.status).toBe("NEEDS_USER_CHOICE");
+    expect(result.basis.kind).toBe("SAME_LOT_NOTHING_SUITABLE");
+    expect(result.resolvedPlan).toBeNull();
+  });
+
+  it("returns not-found for unknown authoritative identities", async () => {
+    await expect(api.resolvePlan({
+      machineBatchProfileId: "no-profile",
+      greenLotId: "lot-kenya-kiambu-aa",
+      cupGoal: "OMNI",
+    })).rejects.toMatchObject({ code: "NOT_FOUND", status: 404 });
+
+    await expect(api.resolvePlan({
+      machineBatchProfileId: "Kaleido M10:800",
+      greenLotId: "no-lot",
+      cupGoal: "OMNI",
+    })).rejects.toMatchObject({ code: "NOT_FOUND", status: 404 });
+  });
+
+  it("rejects a malformed request as a contract error", async () => {
+    const response = await fetch("/api/plans/resolve", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ machineBatchProfileId: "Kaleido M10:800" }),
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "INVALID_REQUEST" },
+    });
+  });
+
+  it("rejects a successful response that fails the plan response contract", async () => {
+    server.use(
+      http.post("/api/plans/resolve", () => HttpResponse.json({ status: "RESOLVED" })),
+    );
+
+    await expect(api.resolvePlan({
+      machineBatchProfileId: "Kaleido M10:800",
+      greenLotId: "lot-kenya-kiambu-aa",
+      cupGoal: "OMNI",
+    })).rejects.toThrow(/did not match its contract/i);
   });
 });

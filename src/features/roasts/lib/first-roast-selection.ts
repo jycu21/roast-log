@@ -41,7 +41,16 @@ export interface SameLotRoast {
   corrections: readonly RoastCorrection[] | null;
   advisorState: string | null;
   acceptedChange: AcceptedChange | null;
+  /**
+   * The immutable plan snapshot this roast actually started from.
+   *
+   * Old/imported roasts may not have one. They stay visible, but without a
+   * stored resolved plan there is no executable basis to copy.
+   */
+  resolvedPlan?: ResolvedPlan | null;
   executedSequence: readonly ResolvedStep[];
+  /** Why the stored plan and corrections could not be materialised. */
+  materializationError?: string | null;
 }
 
 export interface HistoryEntry extends SameLotRoast {
@@ -52,6 +61,7 @@ export interface HistoryEntry extends SameLotRoast {
 export type SelectionBasis =
   | { kind: "COPIED_FROM_REFERENCE"; sourceRoastId: string }
   | { kind: "COPIED_FROM_ONLY_APPROVED"; sourceRoastId: string }
+  | { kind: "COPIED_FROM_USER_CHOICE"; sourceRoastId: string }
   | { kind: "COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE"; sourceRoastId: string }
   | { kind: "SEVERAL_APPROVED_CHOOSE_ONE" }
   | { kind: "SAME_LOT_NOTHING_SUITABLE" }
@@ -80,6 +90,8 @@ const usability = (
           ? "Its batch profile was not recorded — shown as history, excluded from this plan."
           : "Roasted on a different batch profile — shown as history, excluded from this plan.",
     };
+  if (roast.materializationError)
+    return { usable: false, unusableBecause: roast.materializationError };
   if (!roast.reachedDrop)
     return { usable: false, unusableBecause: "This roast never reached drop." };
   if (roast.corrections == null)
@@ -143,7 +155,11 @@ const emptyRecord = (cupGoal: string) => ({
 export const selectFirstRoast = (input: {
   machine: Machine;
   profile: MachineBatchProfile | null;
-  heuristic: { id: string; version: string; choose: (g: GreenCoffeeFeatures) => FirstRoastDecision };
+  heuristic: {
+    id: string;
+    version: string;
+    choose: (g: GreenCoffeeFeatures) => FirstRoastDecision;
+  } | null;
   green: GreenCoffeeFeatures;
   cupGoal: string;
   cupGoalOffsets: CupGoalOffsets;
@@ -152,6 +168,16 @@ export const selectFirstRoast = (input: {
   /** Set once the roaster picks one of the two actions branch 5 offers. */
   explicitAction?: { kind: string; roastId?: string };
   correction?: { chargeBias: string; earlyEnergyBias: string; corrected: readonly string[] };
+  /**
+   * Application orchestration supplies history correction here. It is called
+   * only after the same-lot branch has declined to provide a basis, so a
+   * reference roast never causes the green heuristic to run as discarded work.
+   */
+  correctDecision?: (decision: FirstRoastDecision) => {
+    chargeBias: string;
+    earlyEnergyBias: string;
+    corrected: readonly string[];
+  };
 }): Selection => {
   const { machine, profile, heuristic, green, cupGoal, cupGoalOffsets, sameLot } = input;
 
@@ -171,7 +197,7 @@ export const selectFirstRoast = (input: {
     record: emptyRecord(cupGoal),
   };
 
-  if (!canGenerateFirstRoastPlan(machine, profile))
+  if (!canGenerateFirstRoastPlan(machine, profile) || heuristic == null)
     return { ...base, basis: { kind: "NO_HEURISTIC_CONFIGURED" } };
 
   const usable = history.filter((h) => h.usable);
@@ -200,7 +226,11 @@ export const selectFirstRoast = (input: {
    * it is why 3 and 5 do not swallow every uncupped lot.
    */
   const copy = (
-    kind: "COPIED_FROM_REFERENCE" | "COPIED_FROM_ONLY_APPROVED" | "COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE",
+    kind:
+      | "COPIED_FROM_REFERENCE"
+      | "COPIED_FROM_ONLY_APPROVED"
+      | "COPIED_FROM_USER_CHOICE"
+      | "COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE",
     from: HistoryEntry,
   ): Selection => ({
     ...base,
@@ -208,9 +238,16 @@ export const selectFirstRoast = (input: {
     // The plan is the EXECUTED sequence: the old plan plus what was corrected
     // while it ran. Copying only the old plan would discard the very adjustment
     // that made the roast worth repeating.
-    resolved: { resolvedSequence: from.executedSequence, resolvedCharge: null },
+    resolved: from.resolvedPlan
+      ? { ...from.resolvedPlan, resolvedSequence: from.executedSequence }
+      : { resolvedSequence: from.executedSequence, resolvedCharge: null },
     appliedChange: kind === "COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE" ? from.acceptedChange : null,
   });
+
+  if (!startingFresh && input.explicitAction?.kind === "BUILD_ON_ROAST") {
+    const chosen = usable.find((h) => h.id === input.explicitAction?.roastId);
+    if (chosen) return copy("COPIED_FROM_USER_CHOICE", chosen);
+  }
 
   if (!startingFresh && onThisProfile.length > 0) {
     const reference = usable.find((h) => h.isReference && h.cuppingVerdict === "APPROVED");
@@ -244,7 +281,7 @@ export const selectFirstRoast = (input: {
   // The green rule. Either no same-lot history is usable, or the roaster said
   // explicitly to start fresh — in which case it is LABELLED as their choice.
   const decision = heuristic.choose(green);
-  const corrected = input.correction;
+  const corrected = input.correctDecision?.(decision) ?? input.correction;
   const finalChargeBias = corrected?.chargeBias ?? decision.chargeBias;
   const finalEarlyEnergyBias = corrected?.earlyEnergyBias ?? decision.earlyEnergyBias;
 
