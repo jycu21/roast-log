@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   describeEvidence,
   exactProfileAndGoal,
+  sameProfile,
   getObservedEvidence,
   suggestedRange,
   type EvidenceRoast,
@@ -251,5 +252,51 @@ describe("a profile that was never recorded is not a group", () => {
       candidates: [roast("a", "Kaleido M10:600", 5), roast("b", "Probat P12:600", 99)],
     });
     expect(evidence.approved.values).toEqual([5]);
+  });
+});
+
+describe("the profile boundary, as one invariant", () => {
+  // Eight measurements are coming, each with its own selection policy. Every
+  // one goes through sameProfile rather than writing its own comparison —
+  // eight hand-written checks is eight chances to forget one of these cases.
+  const t = (id: string | null) => ({ machineBatchProfileId: id });
+  const c = (id: string | null) => ({ machineBatchProfileId: id });
+
+  it("matches only an identical, recorded profile", () => {
+    expect(sameProfile(t("m10-600"), c("m10-600"))).toBe(true);
+  });
+
+  it("never matches when the TARGET was not recorded", () => {
+    expect(sameProfile(t(null), c("m10-600"))).toBe(false);
+  });
+
+  it("never matches when the CANDIDATE was not recorded", () => {
+    expect(sameProfile(t("m10-600"), c(null))).toBe(false);
+  });
+
+  it("never matches null to null", () => {
+    expect(sameProfile(t(null), c(null))).toBe(false);
+  });
+
+  it("does not match the same nominal weight on another machine", () => {
+    expect(sameProfile(t("Kaleido M10:600"), c("Probat P12:600"))).toBe(false);
+  });
+
+  it("does not match another batch size on the same machine", () => {
+    expect(sameProfile(t("Kaleido M10:600"), c("Kaleido M10:1000"))).toBe(false);
+  });
+
+  it("matches two roasts that weighed differently but share a profile", () => {
+    // 598 g and 601 g are what the scale said. The profile is what the roaster
+    // chose, and it is the same one, so these are comparable.
+    expect(sameProfile(t("Kaleido M10:600"), c("Kaleido M10:600"))).toBe(true);
+  });
+
+  it("is the only thing the goal policy uses to decide the boundary", () => {
+    // Identical goal, identical everything else, profiles differ -> excluded.
+    const base = { id: "b", greenLotId: "l", cupGoal: "OMNI" as const, value: 5, primaryOutcome: null, approved: true };
+    const target = { id: "t", greenLotId: "", machineBatchProfileId: "m10-600", cupGoal: "OMNI" as const };
+    expect(exactProfileAndGoal(target, { ...base, machineBatchProfileId: "m10-600" })).toBe(true);
+    expect(exactProfileAndGoal(target, { ...base, machineBatchProfileId: "m10-700" })).toBe(false);
   });
 });

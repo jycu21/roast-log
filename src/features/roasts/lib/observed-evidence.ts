@@ -80,10 +80,37 @@ export type MatchingPolicy = (
  * A null profile matches nothing, including another null. "Not recorded" is not
  * a group.
  */
+/**
+ * THE profile boundary. Every measurement policy goes through this — none
+ * writes its own `===`.
+ *
+ * There will be eight measurements with eight selection policies, and eight
+ * hand-written comparisons is eight chances for one of them to forget that null
+ * does not match null. One primitive means the rule is stated once and every
+ * policy inherits it, including the ones not written yet.
+ *
+ * BOTH SIDES MUST BE RECORDED. A null profile matches nothing — not a real
+ * profile, and not another null. "Not recorded" is not a group: one unknown may
+ * be a Probat at 5 kg and another an M10 at 500 g, and pooling them would build
+ * an evidence set out of the single fact that says they are incomparable.
+ *
+ * The target null-check below is REDUNDANT with the equality — a non-null
+ * candidate equal to the target proves the target is non-null too, and removing
+ * it changes no result. It stays because it states the rule the equality only
+ * implies, and because it becomes load-bearing the moment the comparison is
+ * ever loosened (normalised ids, a prefix match, anything not strict equality).
+ */
+export const sameProfile = (
+  target: Pick<EvidenceTarget, "machineBatchProfileId">,
+  candidate: Pick<EvidenceRoast, "machineBatchProfileId">,
+): boolean =>
+  target.machineBatchProfileId != null &&
+  candidate.machineBatchProfileId != null &&
+  candidate.machineBatchProfileId === target.machineBatchProfileId;
+
 export const exactProfileAndGoal: MatchingPolicy = (target, candidate) =>
   candidate.id !== target.id &&
-  candidate.machineBatchProfileId != null &&
-  candidate.machineBatchProfileId === target.machineBatchProfileId &&
+  sameProfile(target, candidate) &&
   candidate.cupGoal != null &&
   candidate.cupGoal === target.cupGoal;
 
