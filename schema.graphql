@@ -290,6 +290,14 @@ type Roast {
   turningPointSeconds: Int
   turningPointTempC: Float
   dryEndSeconds: Int
+  """
+  Bead temperature at dry end.
+
+  The run sheet gates drying on this and, until now, asserted a value it could
+  not check — then quietly interpolated eight more rows from it. Null means not
+  recorded, and every row derived from it is then marked a starting guess.
+  """
+  dryEndTempC: Float
   firstCrackSeconds: Int
   firstCrackTempC: Float
   dropSeconds: Int
@@ -839,6 +847,7 @@ input UpdateRoastInput {
   turningPointSeconds: Int
   turningPointTempC: Float
   dryEndSeconds: Int
+  dryEndTempC: Float
   firstCrackSeconds: Int
   firstCrackTempC: Float
   dropSeconds: Int

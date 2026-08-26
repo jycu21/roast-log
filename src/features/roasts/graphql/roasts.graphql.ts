@@ -72,6 +72,7 @@ export const RoastRowFragment = graphql(`
     firstCrackSeconds
     dropSeconds
     dryEndSeconds
+    dryEndTempC
     turningPointSeconds
     chargeTempC
     weightLossPct

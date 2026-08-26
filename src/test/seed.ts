@@ -270,6 +270,8 @@ export interface RoastRecord {
   turningPointSeconds: number | null;
   turningPointTempC: number | null;
   dryEndSeconds: number | null;
+  /** Null on every seeded roast: nobody has ever measured this. */
+  dryEndTempC: number | null;
   firstCrackSeconds: number | null;
   firstCrackTempC: number | null;
   dropSeconds: number | null;
@@ -352,6 +354,7 @@ export function buildSeed(): SeedData {
       turningPointSeconds: parseClock(seed.tp) ?? null,
       turningPointTempC: null,
       dryEndSeconds: parseClock(seed.dry) ?? null,
+      dryEndTempC: null,
       firstCrackSeconds: parseClock(seed.fc) ?? null,
       firstCrackTempC: seed.fcTemp,
       dropSeconds: parseClock(seed.drop) ?? null,

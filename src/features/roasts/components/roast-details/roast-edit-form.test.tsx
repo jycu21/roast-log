@@ -57,7 +57,9 @@ describe("the comparison strip", () => {
     const user = userEvent.setup();
     const dialog = await openEdit("roast-10");
 
-    const dryEnd = within(dialog).getByLabelText(/Dry end/);
+    // Anchored: "Dry end temp" is now a sibling field, and /Dry end/ finds
+    // both. The accessible name carries the unit, hence the trailing "min".
+    const dryEnd = within(dialog).getByLabelText(/^Dry end\s*min$/);
     await user.clear(dryEnd);
     await user.type(dryEnd, "6:00");
 
@@ -209,5 +211,33 @@ describe("the run sheet", () => {
     expect(
       screen.queryByRole("dialog", { name: "Kenya Kiambu AA" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("dry end bead temperature", () => {
+  it("captures the reading the run sheet has always asked for", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-10");
+
+    const field = within(dialog).getByLabelText(/^Dry end temp/);
+    await user.type(field, "166");
+    expect(field).toHaveValue("166");
+  });
+
+  it("starts empty on every existing roast, because nobody has measured it", async () => {
+    const dialog = await openEdit("roast-10");
+    expect(within(dialog).getByLabelText(/^Dry end temp/)).toHaveValue("");
+  });
+
+  it("sits between dry end and first crack, in roast order", async () => {
+    // The form reads top to bottom as the roast runs, so a reading taken at
+    // dry end belongs beside the time it was taken at.
+    const dialog = await openEdit("roast-10");
+    const order = within(dialog)
+      .getAllByRole("textbox")
+      .map((input) => input.closest("label")?.textContent ?? "");
+    const at = (needle: string) => order.findIndex((t) => t.startsWith(needle));
+    expect(at("Dry end temp")).toBeGreaterThan(at("Dry end"));
+    expect(at("Dry end temp")).toBeLessThan(at("First crack"));
   });
 });

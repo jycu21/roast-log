@@ -210,6 +210,7 @@ export function QuickEntry({
               firstCrackSeconds: null,
               dropSeconds: null,
               dryEndSeconds: null,
+              dryEndTempC: null,
               turningPointSeconds: null,
               turningPointTempC: null,
               chargeTempC: null,

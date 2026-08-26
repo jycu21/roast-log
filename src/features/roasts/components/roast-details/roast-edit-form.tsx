@@ -45,6 +45,7 @@ type FieldKey =
   | "turningPointSeconds"
   | "turningPointTempC"
   | "dryEndSeconds"
+  | "dryEndTempC"
   | "firstCrackSeconds"
   | "firstCrackTempC"
   | "dropSeconds"
@@ -63,6 +64,7 @@ const FIELDS: {
   { key: "turningPointSeconds", label: "Turning point", placeholder: "1:04", unit: "min", kind: "clock" },
   { key: "turningPointTempC", label: "TP temp", placeholder: "88", unit: "°C", kind: "celsius" },
   { key: "dryEndSeconds", label: "Dry end", placeholder: "4:52", unit: "min", kind: "clock" },
+  { key: "dryEndTempC", label: "Dry end temp", placeholder: "165", unit: "°C", kind: "celsius" },
   { key: "firstCrackSeconds", label: "First crack", placeholder: "8:06", unit: "min", kind: "clock" },
   { key: "firstCrackTempC", label: "FC temp", placeholder: "196", unit: "°C", kind: "celsius" },
   { key: "dropSeconds", label: "Drop", placeholder: "9:44", unit: "min", kind: "clock" },
