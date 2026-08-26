@@ -8,6 +8,13 @@ import {
   type SeedData,
 } from "./seed";
 import { slugify } from "../shared/lib/slug";
+import {
+  M10_CONFIG,
+  M2_CONFIG,
+  PROBAT_P12_CONFIG,
+  type Machine,
+} from "../entities/roast/machine";
+import { authoredStartingProfiles } from "../entities/roast/batch-profile";
 import type { RoastStatusValue } from "../entities/roast/status";
 import type {
   ConfidenceValue,
@@ -174,15 +181,65 @@ export function shapeRoaster(record: RoasterRecord) {
     .sort()
     .at(-1);
 
+  const config = MACHINE_CONFIGS[record.name];
+
   return {
     __typename: "Roaster" as const,
     id: record.id,
     name: record.name,
+    manufacturer: config?.manufacturer ?? null,
+    model: config?.model ?? null,
+    nominalCapacityMinG: config?.nominalCapacityMinG ?? null,
+    nominalCapacityMaxG: config?.nominalCapacityMaxG ?? null,
+    controlChannels: (config?.controlChannels ?? []).map((c) => ({
+      __typename: "MachineControlChannel" as const,
+      ...c,
+      unitLabel: null,
+    })),
+    sensors: (config?.sensors ?? []).map((sensor) => ({
+      __typename: "MachineSensor" as const,
+      ...sensor,
+      unitLabel: null,
+    })),
+    heatingTraits: (config?.heatingTraits ?? []).map((t) => ({
+      __typename: "MachineTrait" as const,
+      type: t.type,
+      label: t.label ?? null,
+    })),
+    // Null for a machine nobody has configured a rule for. It still logs
+    // roasts; it just generates no first-roast plans.
+    firstRoastHeuristicId: config?.firstRoastHeuristicId ?? null,
     type: record.type,
     active: record.active,
     roastCount: roasts.length,
     lastUsedAt: lastUsedAt ? `${lastUsedAt}T09:00:00.000Z` : null,
   };
+}
+
+const MACHINE_CONFIGS: Record<string, Machine | undefined> = {
+  [M10_CONFIG.name]: M10_CONFIG,
+  [M2_CONFIG.name]: M2_CONFIG,
+  [PROBAT_P12_CONFIG.name]: PROBAT_P12_CONFIG,
+};
+
+/**
+ * One machine's batch profiles.
+ *
+ * Only the M10 has any. The M2 and the P12 return an empty list — nobody has
+ * authored a profile for them, which is a different situation from "this
+ * machine cannot plan", and the plan step says which.
+ */
+export function queryMachineBatchProfiles(machineId: string) {
+  const machine = data.roasters.find((r) => r.id === machineId);
+  if (!machine || machine.name !== M10_CONFIG.name) return [];
+  return authoredStartingProfiles(M10_CONFIG).map((p) => ({
+    __typename: "MachineBatchProfile" as const,
+    id: p.id,
+    machineId,
+    nominalBatchSizeG: p.nominalBatchSizeG,
+    revision: p.revision,
+    firstRoastHeuristicId: p.firstRoastHeuristicId,
+  }));
 }
 
 export function shapeGreenLot(record: GreenLotRecord) {
@@ -602,14 +659,17 @@ export function queryAttention() {
  * worse than no evidence at all.
  */
 export function queryObservedDeltaBt(args: {
-  batchSizeGrams: number;
+  machineBatchProfileId: string;
   cupGoal: CupGoalValue;
   excludeRoastId?: string | null;
 }) {
   const candidates: EvidenceRoast[] = data.roasts.map((roast) => ({
     id: roast.id,
     greenLotId: roast.greenLotId,
-    batchSizeGrams: roast.greenInGrams,
+    // The profile the roaster CHOSE, never one inferred from what the scale
+    // read. Comparing greenInGrams pooled a Probat P12 roast at 600 g with a
+    // Kaleido M10 roast at 600 g and averaged their probe readings.
+    machineBatchProfileId: roast.machineBatchProfileId,
     // A roast's goal is the one it was planned against; unplanned roasts
     // cannot be attributed to a goal and drop out of every comparison.
     cupGoal: roast.plan?.cupGoal ?? null,
@@ -622,7 +682,7 @@ export function queryObservedDeltaBt(args: {
     target: {
       id: args.excludeRoastId ?? "",
       greenLotId: "",
-      batchSizeGrams: args.batchSizeGrams,
+      machineBatchProfileId: args.machineBatchProfileId,
       cupGoal: args.cupGoal,
     },
     candidates,
@@ -833,6 +893,8 @@ export function logRoast(input: {
   greenLotId?: string | null;
   newLotName?: string | null;
   roasterId?: string | null;
+  /** The profile the roaster chose. Never derived from greenInGrams. */
+  machineBatchProfileId?: string | null;
   roastDate: string;
   greenInGrams?: number | null;
   curvePhotoUrl?: string | null;
@@ -878,6 +940,8 @@ export function logRoast(input: {
     status: "DRAFT",
     greenLotId: lot.id,
     roasterId: input.roasterId ?? null,
+    // Whatever the roaster chose, or null. NEVER inferred from greenInGrams.
+    machineBatchProfileId: input.machineBatchProfileId ?? null,
     greenInGrams: input.greenInGrams ?? null,
     roastedOutGrams: null,
     chargeTempC: null,

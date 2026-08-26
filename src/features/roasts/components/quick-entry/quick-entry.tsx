@@ -4,6 +4,8 @@ import {
   RoastEntryOptionsQuery,
   ReferenceRoastsQuery,
   ObservedDeltaBtQuery,
+  PlanMachinesQuery,
+  MachineBatchProfilesQuery,
   SaveRoastPlanMutation,
   type LogRoastData,
 } from "../../graphql/roasts.graphql";
@@ -100,14 +102,32 @@ export function QuickEntry({
   const [savePlan] = useMutation(SaveRoastPlanMutation);
   const referenceQuery = useQuery(ReferenceRoastsQuery, { skip: plan === null });
 
-  // Quick entry does not ask for a batch size, so the comparison is against
-  // the lot's usual size — the seeded roasts are 600 g. Once the roast exists
-  // and has a real green-in weight, roast details asks the same question with
-  // the actual number.
+  // Evidence is asked for by PROFILE IDENTITY, never by batch size. Two
+  // machines may both have a profile at 600 g, and 598 g on the scale is not a
+  // profile at all — so nothing downstream receives a weight and goes looking
+  // for the profile again.
+  //
+  // Skipped until the roaster has chosen one. An evidence result computed
+  // against a guessed profile is worse than none, because it looks the same.
+  // Machines and their profiles. A machine with no authored profile still
+  // appears — it can log roasts, it just cannot plan, and the plan step says
+  // which of those two situations the roaster is looking at.
+  const machinesQuery = useQuery(PlanMachinesQuery, { skip: plan === null });
+  const machines = (machinesQuery.data?.roasters ?? []).filter((m) => m.active).map((m) => ({
+    id: m.id,
+    name: m.name,
+    firstRoastHeuristicId: m.firstRoastHeuristicId ?? null,
+  }));
+  const profilesQuery = useQuery(MachineBatchProfilesQuery, {
+    skip: plan?.machineId == null,
+    variables: { machineId: plan?.machineId ?? "" },
+  });
+  const profiles = profilesQuery.data?.machineBatchProfiles ?? [];
+
   const evidenceQuery = useQuery(ObservedDeltaBtQuery, {
-    skip: plan === null,
+    skip: plan === null || plan.machineBatchProfileId === null,
     variables: {
-      batchSizeGrams: 600,
+      machineBatchProfileId: plan?.machineBatchProfileId ?? "",
       cupGoal: plan?.cupGoal ?? "OMNI",
       excludeRoastId: null,
     },
@@ -343,6 +363,8 @@ export function QuickEntry({
 
         {plan ? (
           <PlanStep
+            machines={machines}
+            profiles={profiles}
             draft={plan}
             onChange={setPlan}
             lotName={matched?.name ?? (typed || "Untitled lot")}

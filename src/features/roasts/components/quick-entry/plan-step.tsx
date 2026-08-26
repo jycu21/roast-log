@@ -16,6 +16,14 @@ import { CUP_GOALS, CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
 import { EMPTY } from "../../../../shared/lib/format";
 import { Tip } from "../../../../shared/ui/tip";
 import type { PlanDraft } from "../../lib/plan-draft";
+import {
+  planningAvailability,
+  profilesForMachine,
+  selectMachine,
+  selectProfile,
+  type MachineOption,
+  type ProfileOption,
+} from "../../lib/machine-selection";
 import { DeltaBtEvidence } from "./delta-bt-evidence";
 import type { ObservedEvidence } from "../../lib/observed-evidence";
 
@@ -55,6 +63,8 @@ export function PlanStep({
   lotName,
   lotTolerance,
   lotConfidence,
+  machines,
+  profiles,
   references,
   deltaBtEvidence,
   onBack,
@@ -68,6 +78,9 @@ export function PlanStep({
   lotName: string;
   lotTolerance: HeatToleranceValue;
   lotConfidence: ConfidenceValue;
+  machines: readonly MachineOption[];
+  /** Every machine's profiles. Filtered to the selected machine below. */
+  profiles: readonly ProfileOption[];
   references: readonly ReferenceOption[];
   /** This roaster's own history. Null while it loads; never auto-applied. */
   deltaBtEvidence: ObservedEvidence | null;
@@ -77,6 +90,14 @@ export function PlanStep({
   onRunSheet: () => void;
   saving: boolean;
 }) {
+  const machineProfiles = profilesForMachine(profiles, draft.machineId);
+  const selectedMachine = machines.find((m) => m.id === draft.machineId) ?? null;
+  const selectedProfile =
+    machineProfiles.find((p) => p.id === draft.machineBatchProfileId) ?? null;
+  const availability = selectedMachine
+    ? planningAvailability(selectedMachine, selectedProfile, machineProfiles)
+    : ({ available: false, reason: "NO_PROFILE_SELECTED", message: "Choose a machine to plan this roast." } as const);
+
   // Derived from whatever is currently typed, so the window tracks the boxes.
   const drying = parseRange(draft.drying);
   const maillard = parseRange(draft.maillard);
@@ -206,6 +227,58 @@ export function PlanStep({
             }
           />
         ) : null}
+      </div>
+
+      <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">
+        <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+          Machine and batch size
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {machines.map((machine) => {
+            const on = draft.machineId === machine.id;
+            return (
+              <button
+                key={machine.id}
+                type="button"
+                aria-pressed={on}
+                // Changing machine drops the profile and every number decided
+                // against it. Nothing on screen looks wrong when a stale
+                // resolved plan survives, which is exactly why it must not.
+                onClick={() => onChange(selectMachine(draft, machine.id))}
+                className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap ${
+                  on ? "bg-ink text-paper" : "bg-transparent"
+                }`}
+              >
+                {machine.name}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {machineProfiles.map((profile) => {
+            const on = draft.machineBatchProfileId === profile.id;
+            return (
+              <button
+                key={profile.id}
+                type="button"
+                aria-pressed={on}
+                aria-label={`${profile.nominalBatchSizeG} g`}
+                onClick={() => onChange(selectProfile(draft, profile.id, profiles))}
+                className={`cursor-pointer rule-ink px-3.5 py-2 text-10 font-semibold tracking-label-lg uppercase whitespace-nowrap ${
+                  on ? "bg-ink text-paper" : "bg-transparent"
+                }`}
+              >
+                {profile.nominalBatchSizeG} g
+              </button>
+            );
+          })}
+        </div>
+        {availability.available ? null : (
+          // Three situations, three different fixes — author a profile, choose
+          // one, or configure a rule. One flat "unavailable" would make a
+          // perfectly usable machine look broken.
+          <p className="text-10 text-muted">{availability.message}</p>
+        )}
       </div>
 
       <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">

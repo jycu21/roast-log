@@ -191,19 +191,22 @@ describe("mock API", () => {
  * finds nothing. That asymmetry is the point: evidence is scarce by default.
  */
 describe("observed ΔBT evidence", () => {
-  const evidenceFor = async (cupGoal: string, batchSizeGrams = 600) =>
+  const evidenceFor = async (
+    cupGoal: string,
+    machineBatchProfileId = "Kaleido M10:600",
+  ) =>
     (
       (
         await run(
-          `query ($g: CupGoal!, $b: Int!) {
-           observedDeltaBt(cupGoal: $g, batchSizeGrams: $b) {
+          `query ($g: CupGoal!, $p: ID!) {
+           observedDeltaBt(cupGoal: $g, machineBatchProfileId: $p) {
              excludedCount
              approved { n uniqueCoffeeCount values median }
              rejectedUnder { n values }
              rejectedOver { n values }
            }
            }`,
-          { g: cupGoal, b: batchSizeGrams },
+          { g: cupGoal, p: machineBatchProfileId },
         )
       ).data as {
         observedDeltaBt: {
@@ -233,8 +236,16 @@ describe("observed ΔBT evidence", () => {
     expect(evidence.rejectedOver.n).toBe(0);
   });
 
-  it("does not pool across batch sizes", async () => {
-    // The same goal at a size nothing was roasted at.
-    expect((await evidenceFor("FRUITY_BLACK", 1000)).approved.n).toBe(0);
+  it("does not pool across batch profiles", async () => {
+    // The same goal on a profile nothing was roasted on.
+    expect((await evidenceFor("FRUITY_BLACK", "Kaleido M10:1000")).approved.n).toBe(0);
+  });
+
+  it("does not pool two machines that happen to share a batch size", async () => {
+    // The bug this replaced: candidates were built from greenInGrams, so a
+    // Probat P12 roast at 600 g pooled with a Kaleido M10 roast at 600 g and
+    // their probe readings averaged together. Invisible only because the demo
+    // data never left the M10.
+    expect((await evidenceFor("FRUITY_BLACK", "Probat P12:600")).approved.n).toBe(0);
   });
 });

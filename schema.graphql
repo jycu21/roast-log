@@ -136,6 +136,26 @@ type MachineSensor {
   unitLabel: String
 }
 
+"""
+One machine's configuration at one nominal batch size.
+
+`id` is THE numeric-evidence key. Nothing pools across two of these, and profile
+identity is never re-derived from a roast's green weight.
+"""
+type MachineBatchProfile {
+  id: ID!
+  machineId: ID!
+  "Display and input context. NOT identity — `id` is."
+  nominalBatchSizeG: Int!
+  "Bumped by every write that could change a future resolved plan."
+  revision: Int!
+  """
+  Overrides the machine's rule. NULL means INHERIT — so a null here with a null
+  on the machine means this profile generates no first-roast plans.
+  """
+  firstRoastHeuristicId: String
+}
+
 "An open list: `OTHER` plus `label` stores an architecture nobody has named yet."
 type MachineTrait {
   type: MachineTraitType!
@@ -715,12 +735,22 @@ type Query {
   heuristic estimate; adopting a suggested range is an explicit user action.
   """
   observedDeltaBt(
-    "Hard constraint: a bead-probe reading at 600 g is not one at 1000 g."
-    batchSizeGrams: Int!
+    """
+    HARD BOUNDARY. A bead-probe reading on one machine at one batch size is not
+    a reading on another, and this is the identity that says which.
+
+    Pass the profile the roaster CHOSE. Never a batch size for the server to go
+    and find a profile from: 598 g is a scale reading, and two machines may both
+    have a profile at 600 g.
+    """
+    machineBatchProfileId: ID!
     cupGoal: CupGoal!
     "Excluded from its own evidence."
     excludeRoastId: ID
   ): ObservedEvidence!
+
+  "Batch profiles for one machine. Empty for a machine nobody has configured."
+  machineBatchProfiles(machineId: ID!): [MachineBatchProfile!]!
 
   "Distinct values for the filter popover's value pane."
   roastFilterFacets: RoastFilterFacets!

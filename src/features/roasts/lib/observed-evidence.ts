@@ -34,7 +34,11 @@ import type { CupGoalValue } from "../../../entities/roast/cup-goal";
 export interface EvidenceRoast {
   id: string;
   greenLotId: string;
-  batchSizeGrams: number | null;
+  /**
+   * THE numeric-evidence key. Null for a roast logged before profiles existed,
+   * which keeps it visible everywhere else and out of every numeric pool.
+   */
+  machineBatchProfileId: string | null;
   cupGoal: CupGoalValue | null;
   /** The measurement under study — ΔBT today, others later. */
   value: number | null;
@@ -46,7 +50,7 @@ export interface EvidenceRoast {
 export interface EvidenceTarget {
   id: string;
   greenLotId: string;
-  batchSizeGrams: number | null;
+  machineBatchProfileId: string | null;
   cupGoal: CupGoalValue | null;
 }
 
@@ -60,17 +64,26 @@ export type MatchingPolicy = (
 ) => boolean;
 
 /**
- * The only policy today: identical batch size and cup goal.
+ * The only policy today: identical batch PROFILE and cup goal.
  *
- * Batch size is a HARD constraint rather than a weighting. A bean-probe reading
- * at 600 g and at 1000 g on the same drum are not the same measurement — mass
- * and thermal lag differ — so pooling them would average two distributions and
- * report the gap between them as spread.
+ * The profile is a HARD boundary rather than a weighting. A bead-probe reading
+ * at 600 g and at 1000 g are not the same measurement — mass and thermal lag
+ * differ — and neither are readings from two different machines at the same
+ * weight.
+ *
+ * IT MUST BE THE PROFILE, NOT THE WEIGHT. Comparing greenInGrams pooled a
+ * Probat P12 roast at 600 g with a Kaleido M10 roast at 600 g and averaged
+ * their probe readings, which was invisible only because the demo data never
+ * left the M10. The profile the roaster CHOSE is recorded on the plan; the
+ * weight is what the scale said afterwards.
+ *
+ * A null profile matches nothing, including another null. "Not recorded" is not
+ * a group.
  */
-export const exactBatchAndGoal: MatchingPolicy = (target, candidate) =>
+export const exactProfileAndGoal: MatchingPolicy = (target, candidate) =>
   candidate.id !== target.id &&
-  candidate.batchSizeGrams != null &&
-  candidate.batchSizeGrams === target.batchSizeGrams &&
+  candidate.machineBatchProfileId != null &&
+  candidate.machineBatchProfileId === target.machineBatchProfileId &&
   candidate.cupGoal != null &&
   candidate.cupGoal === target.cupGoal;
 
@@ -156,7 +169,7 @@ function summarise(roasts: EvidenceRoast[]): EvidenceGroup {
 export function getObservedEvidence({
   target,
   candidates,
-  matchingPolicy = exactBatchAndGoal,
+  matchingPolicy = exactProfileAndGoal,
 }: {
   target: EvidenceTarget;
   candidates: readonly EvidenceRoast[];

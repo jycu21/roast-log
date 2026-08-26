@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   describeEvidence,
-  exactBatchAndGoal,
+  exactProfileAndGoal,
   getObservedEvidence,
   suggestedRange,
   type EvidenceRoast,
@@ -10,13 +10,13 @@ import {
 const target = {
   id: "target",
   greenLotId: "lot-a",
-  batchSizeGrams: 600,
+  machineBatchProfileId: "m10-600",
   cupGoal: "OMNI" as const,
 };
 
 const roast = (over: Partial<EvidenceRoast> & { id: string }): EvidenceRoast => ({
   greenLotId: "lot-a",
-  batchSizeGrams: 600,
+  machineBatchProfileId: "m10-600",
   cupGoal: "OMNI",
   value: 6,
   primaryOutcome: null,
@@ -31,7 +31,7 @@ describe("candidate selection", () => {
   it("pools only the same batch size", () => {
     const result = evidence([
       roast({ id: "a", approved: true, value: 6 }),
-      roast({ id: "b", approved: true, value: 9, batchSizeGrams: 1000 }),
+      roast({ id: "b", approved: true, value: 9, machineBatchProfileId: "m10-1000" }),
     ]);
     // 1000 g is a different measurement on the same drum, not a wider spread.
     expect(result.approved.values).toEqual([6]);
@@ -66,7 +66,7 @@ describe("candidate selection", () => {
     });
     expect(result.approved.values).toEqual([9]);
     // The default policy would have excluded it.
-    expect(exactBatchAndGoal(target, roast({ id: "a", cupGoal: "MILK" }))).toBe(
+    expect(exactProfileAndGoal(target, roast({ id: "a", cupGoal: "MILK" }))).toBe(
       false,
     );
   });
@@ -212,5 +212,44 @@ describe("describeEvidence", () => {
     expect(describeEvidence(evidence([]).approved)).toBe(
       "no comparable roasts yet",
     );
+  });
+});
+
+describe("a profile that was never recorded is not a group", () => {
+  const roast = (id: string, profile: string | null, value: number) => ({
+    id,
+    greenLotId: `lot-${id}`,
+    machineBatchProfileId: profile,
+    cupGoal: "OMNI" as const,
+    value,
+    primaryOutcome: null,
+    approved: true,
+  });
+
+  it("does not pool two roasts whose profile is unknown", () => {
+    // null means "nobody recorded it" — one may be a Probat at 5 kg and the
+    // other an M10 at 500 g. Matching them to each other would build an
+    // evidence pool out of the one fact that says they are incomparable.
+    const evidence = getObservedEvidence({
+      target: { id: "t", greenLotId: "", machineBatchProfileId: null, cupGoal: "OMNI" },
+      candidates: [roast("a", null, 5), roast("b", null, 7)],
+    });
+    expect(evidence.approved.n).toBe(0);
+  });
+
+  it("keeps an unrecorded roast out of a real profile's pool", () => {
+    const evidence = getObservedEvidence({
+      target: { id: "t", greenLotId: "", machineBatchProfileId: "m10-600", cupGoal: "OMNI" },
+      candidates: [roast("a", "m10-600", 5), roast("b", null, 99)],
+    });
+    expect(evidence.approved.values).toEqual([5]);
+  });
+
+  it("keeps two machines apart at the same nominal batch size", () => {
+    const evidence = getObservedEvidence({
+      target: { id: "t", greenLotId: "", machineBatchProfileId: "Kaleido M10:600", cupGoal: "OMNI" },
+      candidates: [roast("a", "Kaleido M10:600", 5), roast("b", "Probat P12:600", 99)],
+    });
+    expect(evidence.approved.values).toEqual([5]);
   });
 });

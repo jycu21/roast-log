@@ -17,6 +17,15 @@ import { planDefaults, type SavedPlanFields } from "./roast-plan";
  * save.
  */
 export interface PlanDraft {
+  /**
+   * Which machine, and which of ITS batch profiles.
+   *
+   * The profile id is the identity everything downstream uses. Nothing is
+   * handed a batch size and left to go and find the profile again: two machines
+   * may both have one at 600 g, and 598 g on the scale is not a profile at all.
+   */
+  machineId: string | null;
+  machineBatchProfileId: string | null;
   heatTolerance: HeatToleranceValue;
   cupGoal: CupGoalValue;
   chargeTempC: string;
@@ -27,9 +36,17 @@ export interface PlanDraft {
   referenceRoastId: string | null;
 }
 
-export const newPlanDraft = (lotTolerance: HeatToleranceValue): PlanDraft => {
+export const newPlanDraft = (
+  lotTolerance: HeatToleranceValue,
+  lastUsedMachineId: string | null = null,
+): PlanDraft => {
   const defaults = planDefaults(lotTolerance);
   return {
+    // The machine may default from last use; the batch profile may not.
+    // Choosing 800 g when the roaster meant 1000 g contaminates the evidence
+    // pool far more seriously than defaulting to the usual drum.
+    machineId: lastUsedMachineId,
+    machineBatchProfileId: null,
     heatTolerance: defaults.heatTolerance,
     cupGoal: defaults.cupGoal,
     chargeTempC: formatRange(defaults.chargeTempC),

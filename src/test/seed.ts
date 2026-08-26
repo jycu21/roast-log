@@ -255,6 +255,15 @@ export interface RoastRecord {
   status: RoastStatusValue;
   greenLotId: string;
   roasterId: string | null;
+  /**
+   * THE numeric-evidence key. Null means "not recorded", which keeps the roast
+   * visible everywhere and out of every numeric pool.
+   *
+   * A FIXTURE may declare this, as below — that is the fixture stating its own
+   * intent, not the app inferring one. Deriving it from greenInGrams at runtime
+   * is forbidden: 598 g is what the scale said, not what the roaster chose.
+   */
+  machineBatchProfileId: string | null;
   greenInGrams: number | null;
   roastedOutGrams: number | null;
   chargeTempC: number | null;
@@ -334,6 +343,9 @@ export function buildSeed(): SeedData {
       status: seed.status,
       greenLotId: lot.id,
       roasterId: roasterByName.get(seed.roaster)?.id ?? null,
+      // Declared by the fixture: every seeded roast is the M10 at 600 g.
+      machineBatchProfileId:
+        seed.roaster === "Kaleido M10" && seed.green === 600 ? "Kaleido M10:600" : null,
       greenInGrams: seed.green,
       roastedOutGrams: seed.out,
       chargeTempC: seed.charge,

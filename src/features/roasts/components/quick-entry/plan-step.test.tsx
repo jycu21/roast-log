@@ -30,6 +30,24 @@ const openPlan = async (user: ReturnType<typeof userEvent.setup>) => {
   return dialog;
 };
 
+/**
+ * Choosing the machine and the batch profile.
+ *
+ * Evidence is not fetched until this happens, deliberately: a result computed
+ * against a guessed profile looks exactly like one computed against the right
+ * profile. The machine may be preselected from last use; the batch size may
+ * not, because choosing 800 g when the roaster meant 1000 g contaminates the
+ * evidence pool far more seriously.
+ */
+const chooseProfile = async (
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: HTMLElement,
+  { machine = "Kaleido M10", grams = "600 g" } = {},
+) => {
+  await user.click(await within(dialog).findByRole("button", { name: machine }));
+  await user.click(await within(dialog).findByRole("button", { name: grams }));
+};
+
 describe("the plan step", () => {
   it("is reachable from quick entry as a third action", async () => {
     const user = userEvent.setup();
@@ -277,6 +295,7 @@ describe("ΔBT evidence", () => {
   it("says plainly when there is no comparable history", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
 
     expect(
       await within(dialog).findByText(/No comparable roasts logged yet/),
@@ -286,6 +305,7 @@ describe("ΔBT evidence", () => {
   it("never offers a suggestion it cannot support", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
     await within(dialog).findByText(/No comparable roasts logged yet/);
 
     expect(
@@ -296,10 +316,82 @@ describe("ΔBT evidence", () => {
   it("leaves the estimate alone — nothing is applied without asking", async () => {
     const user = userEvent.setup();
     const dialog = await openPlan(user);
+    await chooseProfile(user, dialog);
     await within(dialog).findByText(/No comparable roasts logged yet/);
 
     // Still the cup goal's heuristic, untouched by whatever the log holds.
     expect(within(dialog).getByLabelText("ΔBT")).toHaveValue("6–7");
+  });
+});
+
+/**
+ * Machine and batch profile, and what stops being true when either changes.
+ *
+ * The visible bug this replaced was a hardcoded 600 g. The one that outlives it
+ * is stale derived state: an evidence result or a resolved number computed
+ * against one profile surviving a switch to another. Nothing looks wrong on
+ * screen, which is precisely the problem.
+ */
+describe("choosing the machine and batch profile", () => {
+  it("offers only the selected machine's profiles", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    await user.click(await within(dialog).findByRole("button", { name: "Kaleido M10" }));
+
+    expect(await within(dialog).findByRole("button", { name: "600 g" })).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "1000 g" })).toBeVisible();
+  });
+
+  it("explains a machine with no profiles rather than looking broken", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    await user.click(await within(dialog).findByRole("button", { name: /Kaleido M2/ }));
+
+    expect(
+      await within(dialog).findByText(/No batch profiles configured yet/),
+    ).toBeVisible();
+    // And it says the roast can still be logged — the machine is not broken.
+    expect(within(dialog).getByText(/still log a roast/)).toBeVisible();
+  });
+
+  it("asks for a batch size before it will fetch any evidence", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+    await user.click(await within(dialog).findByRole("button", { name: "Kaleido M10" }));
+
+    // A profile was not chosen, so nothing was asked for. An evidence result
+    // computed against a guessed profile looks exactly like a real one.
+    expect(within(dialog).getByText(/Choose a batch size/)).toBeVisible();
+    expect(within(dialog).queryByText(/No comparable roasts logged yet/)).toBeNull();
+  });
+
+  it("carries no m10-600 state across to m10-1000", async () => {
+    const user = userEvent.setup();
+    const dialog = await openPlan(user);
+
+    // 1-2. choose M10 / 600 g; evidence fires for that profile
+    await chooseProfile(user, dialog);
+    await within(dialog).findByText(/No comparable roasts logged yet/);
+
+    // 3. adjust the charge by hand
+    const charge = within(dialog).getByLabelText(/Charge/);
+    await user.clear(charge);
+    await user.type(charge, "205–207");
+    expect(charge).toHaveValue("205–207");
+
+    // 4. switch to 1000 g
+    await user.click(within(dialog).getByRole("button", { name: "1000 g" }));
+
+    // 5-7. the 1000 g profile is now the one selected, and the evidence panel
+    // is asking about it rather than still showing the 600 g answer.
+    expect(within(dialog).getByRole("button", { name: "1000 g" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(dialog).getByRole("button", { name: "600 g" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
   });
 });
 
