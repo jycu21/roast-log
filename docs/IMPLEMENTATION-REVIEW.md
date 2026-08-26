@@ -1,0 +1,231 @@
+# Roasting evidence: what was built, and what was not
+
+**Branch:** `roasting-evidence` · 29 commits off `main`
+**State:** `pnpm verify` green — 625 tests across 48 files, plus lint, dependency
+rules, typecheck, codegen check and build.
+
+Written for review. It is organised around the questions a reviewer would
+actually ask: what did the implementation *change* about the design, what is
+covered, and what is still missing.
+
+---
+
+## 1. What the implementation changed about the approved design
+
+These are not restatements of the plan. Each was discovered by building the
+thing, and each altered the model.
+
+### 1.1 Sixteen of seventeen M10 stages have no clock position
+
+`atSeconds: number | null` could not carry the sequence. Transcribing the real
+run sheet showed its stages fire on **cues** — `BT 220°`, `BT ~95°`, *first
+crack*, *45% through Maillard* — so `null` was carrying the entire meaning of
+every one of them, and carrying it nowhere. The trigger lived in display code,
+which made a saved plan **not self-contained**: rewriting that code would change
+what an old plan meant.
+
+`StepTrigger` replaced it. Reading the conditions verbatim rather than
+reconstructing them turned up three shapes a scalar would have destroyed:
+
+| The instruction says | Stored as | A scalar would have said |
+|---|---|---|
+| `~0:15–0:20` | `TIME_WINDOW` | `17` — a claim it never made |
+| `BT ~135–140°` | `SENSOR_WINDOW` | `137` — likewise |
+| `FC + 0:20` | `ROAST_EVENT` + `afterSeconds` | an absolute time that does not exist |
+| Maillard rows | `PHASE_FRACTION` | a frozen temperature, detached from its anchors |
+
+**Consequence:** `STRONGER` early energy could no longer work by delaying a step,
+because there is no clock to delay. It became a setpoint override that holds
+full heat one stage longer instead.
+
+### 1.2 A phase owns how its own fraction resolves
+
+`PHASE_FRACTION` turned out to be one shape doing two different jobs: Maillard
+progress runs **between two sensor anchors** and resolves to a temperature;
+development progress runs as a **duration after first crack** and resolves to a
+window of seconds. Defining it as one arithmetic operation would have forced one
+to be expressed as the other. `PHASE_PROGRESS_BASIS` puts the mechanics on the
+phase, so a trigger carries no arithmetic and four Maillard rows do not each
+restate the same rule.
+
+### 1.3 The profile stores the relationship; the plan snapshots the result
+
+Both, for different reasons. Keeping only the relationship means an old plan
+silently re-reads today's anchors and stops describing the roast that ran.
+Keeping only the result detaches the profile from its anchors, so calibrating
+dry end changes nothing.
+
+```
+MachineBatchProfile   PHASE_FRACTION(MAILLARD, 0.45)     the relationship
+ResolvedPlan          177.6 °C at beadProbe              the result, frozen
+                      from dryEndTempC 165 · firstCrackTempC 193
+                      source: starting guess
+```
+
+`177.6` inherits `STARTING_GUESS`. It looks far more exact than either anchor
+and is not better evidence.
+
+### 1.4 Source ownership had to go down to the numeric leaf
+
+`Sourced<ControlSequence>` was too coarse. Change one setpoint from evidence and
+both available labels lie: `ADJUSTED` claims the untouched values were adjusted,
+`STARTING_GUESS` hides that anything changed. Calibration was worse — approving
+one heater transition would have promoted **all seventeen steps** to machine
+default.
+
+`CalibrationTarget` then needed the owning container too, because early energy
+being a patch created two different numbers at one address:
+
+```
+baseSequence           s6  heater   95
+earlyEnergy.STRONGER   s6  heater  100
+```
+
+### 1.5 Cup-goal offsets are ranges, not scalars
+
+Found by writing the migration-equivalence test first. **Four of the five goals
+have offsets whose bounds differ** — clarity's development was `1:05–1:15`
+against an omni `1:15–1:30`, ten seconds off one bound and fifteen off the
+other. The scalar shape shipped in the resolver could not represent them, and an
+OMNI-only test cannot see it because OMNI is `[0,0]` throughout.
+
+### 1.6 History voting needed two permissions, not one
+
+Only measurement-comparing shortlist questions admit a lot to the electorate,
+**and** its value on the measurement that axis reads must share the target's
+band. Each gate is load-bearing alone:
+
+| Dropped | What comes back |
+|---|---|
+| Physical admission | Process decides **who votes** — the same backdoor, one door along |
+| Band eligibility | A lot nearest by *moisture* corrects **charge** |
+
+The counterexample: a coffee listed only as *another washed coffee* whose density
+happens to sit in the target's band. `eligible()` alone returns **true** for it.
+
+### 1.7 Branch 5 turns on history *on this profile*
+
+A roast at 600 g is real history and belongs on an 800 g plan's screen, but the
+lot is genuinely new to 800 g — the green rule is right there. A roast on **this**
+profile that merely cannot be copied means the lot is *not* new here.
+
+### 1.8 Two defects only the end-to-end gate could find
+
+- The decision record stamped `GENERIC_V1`'s module constant rather than the
+  policy actually invoked, because `choose` closes over its own version. A plan
+  made under a pinned or rolled-back policy would have claimed today's version.
+- `ControlStep` still carried `atSeconds` while `ResolvedStep` carried a
+  trigger, so corrections operated on a shape the resolver no longer produces.
+
+---
+
+## 2. Live bugs found and fixed
+
+| Bug | Where | Fix |
+|---|---|---|
+| Probat P12 at 600 g pooled with Kaleido M10 at 600 g, averaging their probe readings | `db.ts` built evidence candidates from `greenInGrams` | Candidates match on `machineBatchProfileId` |
+| Two roasts with **no** recorded profile matched each other | `sameProfile` | `null` matches nothing, including another `null` |
+| Quick entry hardcoded `batchSizeGrams: 600` | `quick-entry.tsx` | Machine → profile selection; identity passed downstream |
+| Rate-of-rise gates contradicted the file's own temperatures | `run-sheet.ts` | Deleted; RoR kept as a cue |
+
+The `null`/`null` hole is the one worth noting: it survived my first mutation
+run with 32 tests passing. One unknown profile may be a Probat at 5 kg and
+another an M10 at 500 g; matching them builds an evidence pool out of the single
+fact that says they are incomparable.
+
+---
+
+## 3. Claims I withdrew
+
+- **"Seven airflow values are unreachable."** Reported twice as a finding, based
+  on a researched 10-step increment. The machine steps by 5. No value changed.
+- **"`3.2 / 0.1 === 31.999999999999996`."** It is exactly `32`. The epsilon is
+  needed (`2.9 / 0.1` is `28.999999999999996`) but my example demonstrated
+  nothing, and the test passed with the epsilon removed until I fixed it.
+- **"815 g/L is still HIGH."** It is MID. The test would have moved two
+  variables and proved neither.
+- **Five invented weight-loss bands**, inside a plan about not inventing numbers.
+- **"A natural's sugars scorch easily"** as a machine rule.
+- **"A 1000 g roast is simply longer than a 500 g roast."** Nothing rests on it;
+  all six profiles seed identically and diverge on their own evidence.
+
+Two guards are documented as **redundant and untestable** rather than reported as
+covered: the target-null check inside `sameProfile`, and the trait-set size guard
+in the shortlist. Both are implied by the comparison beneath them.
+
+---
+
+## 4. Method
+
+Every module was mutation-tested: the implementation was deliberately broken in
+the way a plausible future edit would break it, and the suite had to go red.
+Roughly 60 mutations were run. Several **survived**, each revealing a test gap
+that was then closed:
+
+| Survived | Gap it revealed |
+|---|---|
+| Exact equality instead of the epsilon | The example value did not exercise it |
+| `null` matching `null` in the evidence pool | Nothing tested two unrecorded profiles |
+| Inline `===` instead of the shared boundary primitive | Every test used a non-null target |
+| A median offered instead of a named roast | The median happened to equal the first reading |
+| Two unknown processes matching | No candidate shared the unknown value |
+| Early-energy calibration leaking into the base | The first mutation was a no-op |
+
+Where the code was right and the *test* was wrong — three agreement assertions
+in the history correction, and the `815` band error — the test was fixed rather
+than the code bent to match.
+
+---
+
+## 5. What is NOT done
+
+### 5.1 `GreenLot.heatTolerance` is still in the code
+
+The vocabulary is retired from `SYSTEM.md`, the design canvas and `HANDOFF.md`.
+The **field** is not removed. It touches 23 files, and removing it means
+replacing `planDefaults(lotTolerance)` with `resolvePlan(profile, biases)` —
+which requires the UI to be switched onto the new resolver first.
+
+### 5.2 The UI still renders the old plan path
+
+`projectRunSheet` is built, tested and unused. `RunSheetView` still renders a
+hardcoded three-column grid, and `buildRunSheet` still produces
+`{ heat, air, drum }` strings. The plan draft's numeric fields still come from
+the heat-tolerance table.
+
+**These two are one change, and it is the largest piece remaining.** Doing it
+piecemeal would rewrite the same components twice.
+
+### 5.3 Persistence is the mock API
+
+`batch-profile-store` round-trips through JSON with its own tests, and
+`machineBatchProfiles` / `observedDeltaBt` resolve against the in-memory
+`db.ts`. There is no real backend. `approveCalibration` exists as a tested
+module and is **not exposed over GraphQL**.
+
+### 5.4 Not wired end to end
+
+`shortlist`, `history-correction`, `adoption`, `weight-loss-evidence`,
+`measurements`, `migrate-profile` and `process-classification` are tested
+modules that nothing in the UI calls yet.
+
+### 5.5 Two numbers still missing
+
+Drum **min/max RPM** are `null` pending measurement on the machine. And the
+`M10_CONFIG` sensor list has **length one** — only `beadProbe` has been verified.
+
+---
+
+## 6. The question the system cannot answer yet
+
+Whether `generic-v1` chooses good first roasts on the M10.
+
+Its band edges are authored cold-start policy. What the implementation
+guarantees is that the question stays *answerable*: every decision records the
+features it used, the features it ignored **with their values**, the rows and
+their steps, the heuristic version, the profile revision, and the machine
+configuration as it stood. A future review can ask *"did the density rule
+predict good roasts?"* against records the rule cannot retroactively rewrite.
+
+That answer should come from accumulated roast outcomes, not another design
+revision.
