@@ -5,7 +5,6 @@
  *   features/  may import from entities/, shared/ — never from another feature
  *   entities/  may import from shared/ (and each other — see note)
  *   shared/    imports nothing from the above
- *   gql/       reachable only from features/<x>/graphql/
  *
  * NOTE — one deliberate relaxation of §2. The scaffold says "entities/ may
  * import from shared/ only", which would forbid entities/roast importing
@@ -54,15 +53,6 @@ module.exports = {
       to: { path: "^src/(entities|features|routes)/" },
     },
     {
-      name: "gql-only-from-feature-graphql",
-      severity: "error",
-      comment:
-        "Generated documents are feature-owned. Components import their " +
-        "feature's graphql/ module, never src/gql/ internals.",
-      from: { pathNot: "^src/(features/[^/]+/graphql|gql|test)/" },
-      to: { path: "^src/gql/" },
-    },
-    {
       name: "no-circular",
       severity: "error",
       comment: "Circular imports.",
@@ -104,10 +94,7 @@ module.exports = {
     },
   ],
   options: {
-    // Generated code is not traversed INTO, but it is still recorded as a
-    // dependency — `exclude` would drop those edges entirely and quietly
-    // disable the gql-only-from-feature-graphql rule below.
-    doNotFollow: { path: "node_modules|^src/gql/" },
+    doNotFollow: { path: "node_modules" },
     tsConfig: { fileName: "tsconfig.app.json" },
     tsPreCompilationDeps: true,
     enhancedResolveOptions: {

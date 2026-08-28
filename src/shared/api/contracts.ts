@@ -104,6 +104,8 @@ export const MachineSchema = z.object({
   sensors: z.array(MachineSensorSchema),
   /** Optional selection hint only. It never chooses a batch profile. */
   lastUsedAt: z.string().nullable(),
+  /** Derived from logged roasts. Never maintained by the client. */
+  roastCount: z.number().int().nonnegative(),
 });
 
 export const MachineBatchProfileSummarySchema = z.object({
@@ -742,6 +744,60 @@ export const GreenLotListResponseSchema = z.object({
 export const GreenLotDetailResponseSchema = z.object({
   lot: GreenLotSchema,
   processVocabulary: z.array(z.string()),
+});
+
+/* -- Current work and attention ------------------------------------------ */
+
+export const CurrentWorkKindSchema = z.enum([
+  "ADD_DETAILS",
+  "WAIT",
+  "CUP_NOW",
+]);
+
+const WorklistLotSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+
+export const CurrentWorkItemSchema = z.object({
+  id: z.string(),
+  kind: CurrentWorkKindSchema,
+  note: z.string(),
+  roast: z.object({
+    id: z.string(),
+    batch: z.string(),
+    greenLot: WorklistLotSchema,
+  }),
+});
+
+export const CupReferenceWorkItemSchema = z.object({
+  id: z.string(),
+  batch: z.string(),
+  roastDate: z.string(),
+  /** Null means the required observed events were not captured. */
+  dtrPct: z.number().nullable(),
+  /** Set by hand. Null stays unassessed. */
+  execution: RoastExecutionSchema.nullable(),
+  cuppingVerdict: CuppingVerdictSchema,
+  greenLot: WorklistLotSchema,
+});
+
+export const ToleranceRecheckSchema = z.object({
+  greenLot: WorklistLotSchema,
+  missedCount: z.number().int().positive(),
+  worstDryDeltaSeconds: z.number().int(),
+});
+
+/**
+ * The server-owned answer to "what needs attention now?" One coherent read,
+ * derived from the durable core roast, event, work-item and accepted-plan rows.
+ */
+export const WorklistProjectionSchema = z.object({
+  workItems: z.array(CurrentWorkItemSchema),
+  attention: z.object({
+    cupReferenceRoasts: z.array(CupReferenceWorkItemSchema),
+    recheckTolerance: z.array(ToleranceRecheckSchema),
+  }),
 });
 
 const optionalNullableText = z.string().nullable().optional();
@@ -1632,6 +1688,10 @@ export type GreenLotSort = z.infer<typeof GreenLotSortSchema>;
 export type GreenLotSortField = z.infer<typeof GreenLotSortFieldSchema>;
 export type GreenLotListResponse = z.infer<typeof GreenLotListResponseSchema>;
 export type GreenLotDetailResponse = z.infer<typeof GreenLotDetailResponseSchema>;
+export type CurrentWorkItem = z.infer<typeof CurrentWorkItemSchema>;
+export type CupReferenceWorkItem = z.infer<typeof CupReferenceWorkItemSchema>;
+export type ToleranceRecheck = z.infer<typeof ToleranceRecheckSchema>;
+export type WorklistProjection = z.infer<typeof WorklistProjectionSchema>;
 export type CreateGreenLotRequest = z.infer<typeof CreateGreenLotRequestSchema>;
 export type PatchGreenLotRequest = z.infer<typeof PatchGreenLotRequestSchema>;
 export type SourceClassification = z.infer<typeof SourceClassificationSchema>;

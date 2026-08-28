@@ -15,11 +15,7 @@
         // to ignore lint output.
         "react/only-export-components": "off"
       }
-    },
-    {
-      "files": ["src/gql/**"],
-      "rules": {}
     }
   ],
-  "ignorePatterns": ["src/gql/**", "src/routeTree.gen.ts", "dist/**"]
+  "ignorePatterns": ["src/routeTree.gen.ts", "dist/**"]
 }

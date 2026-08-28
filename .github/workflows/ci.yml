@@ -33,11 +33,4 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
-      # `git diff --exit-code` rather than a --check flag: generated-code drift
-      # is the most common way a GraphQL frontend silently rots, and this form
-      # catches it reliably.
-      - run: pnpm codegen:check
-
       - run: pnpm build
-        env:
-          VITE_GRAPHQL_URL: https://example.invalid/graphql

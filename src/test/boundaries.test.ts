@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -15,7 +15,6 @@ import { resolve } from "node:path";
  */
 
 const root = resolve(import.meta.dirname, "../..");
-const scratch = resolve(root, "src/__boundary_probe__");
 
 function cruise(): { ok: boolean; output: string } {
   try {
@@ -30,16 +29,6 @@ function cruise(): { ok: boolean; output: string } {
     return { ok: false, output: `${failure.stdout ?? ""}${failure.stderr ?? ""}` };
   }
 }
-
-function withProbe(file: string, source: string) {
-  mkdirSync(scratch, { recursive: true });
-  writeFileSync(resolve(scratch, file), source, "utf8");
-  return cruise();
-}
-
-afterEach(() => {
-  rmSync(scratch, { recursive: true, force: true });
-});
 
 describe("architecture boundaries", () => {
   it("passes on the real source tree", () => {
@@ -91,16 +80,6 @@ describe("architecture boundaries", () => {
         force: true,
       });
     }
-  });
-
-  it("rejects a component reaching into generated gql internals", () => {
-    const result = withProbe(
-      "gql-leak.ts",
-      `import type { RoastStatus } from "../gql/graphql";\nexport type Probe = RoastStatus;\n`,
-    );
-
-    expect(result.ok).toBe(false);
-    expect(result.output).toContain("gql-only-from-feature-graphql");
   });
 
   it("rejects entities/ importing a feature", () => {

@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
 import { deriveRoastMetrics } from "../../src/entities/roast/derived-metrics";
+import { DRY_TOLERANCE_SECONDS } from "../../src/features/roasts/lib/comparison-strip";
 import type { PlanningRoastRecord } from "../../src/features/roasts/lib/resolve-plan-operation";
 import {
   AcceptedRoastPlanSnapshotSchema,
@@ -12,6 +13,7 @@ import {
   RoastEventSchema,
   RoastListRequestSchema,
   RoastListResponseSchema,
+  WorklistProjectionSchema,
   type CreateRoastRequest,
   type CreateRoastResponse,
   type PatchRoastRequest,
@@ -21,6 +23,7 @@ import {
   type RoastListRequest,
   type RoastListResponse,
   type RoastListRow,
+  type WorklistProjection,
 } from "../../src/shared/api/contracts";
 
 const MIGRATION = `
@@ -548,18 +551,137 @@ export class SqliteCoreRoastRepository {
     name: string;
     active: boolean;
     lastUsedAt: string | null;
+    roastCount: number;
   }[] {
     const rows = this.#database.prepare(`
-      SELECT id, name, active, last_used_at FROM machines ORDER BY name, id
+      SELECT m.id, m.name, m.active, m.last_used_at,
+             COUNT(c.roast_id) AS roast_count
+        FROM machines m
+        LEFT JOIN roast_core c ON c.roaster_id = m.id
+       GROUP BY m.id, m.name, m.active, m.last_used_at
+       ORDER BY m.name, m.id
     `).all() as unknown as Array<{
       id: string; name: string; active: number; last_used_at: string | null;
+      roast_count: number;
     }>;
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
       active: row.active === 1,
       lastUsedAt: row.last_used_at,
+      roastCount: row.roast_count,
     }));
+  }
+
+  /**
+   * Current work and attention in one bounded read model.
+   *
+   * Current items come from the durable trigger-maintained table. Attention
+   * uses the same full roast row set and one batched event read, so neither the
+   * server nor the browser performs a request/query per roast or per lot.
+   */
+  worklistProjection(): WorklistProjection {
+    const current = this.#database.prepare(`
+      SELECT w.id, w.kind, c.roast_id, c.batch,
+             l.id AS lot_id, l.name AS lot_name
+        FROM roast_work_items w
+        JOIN roast_core c ON c.roast_id = w.roast_id
+        JOIN green_lots l ON l.id = c.green_lot_id
+       WHERE w.status = 'PENDING'
+       ORDER BY c.roast_date DESC, c.batch DESC
+    `).all() as unknown as Array<{
+      id: string;
+      kind: "ADD_DETAILS" | "WAIT" | "CUP_NOW";
+      roast_id: string;
+      batch: string;
+      lot_id: string;
+      lot_name: string;
+    }>;
+
+    const notes = {
+      ADD_DETAILS: "Logged from the machine · curve numbers still missing",
+      WAIT: "Degassing · nothing to do yet",
+      CUP_NOW: "Rested · put it on the table",
+    } as const;
+
+    const rows = this.#allCoreRows();
+    const events = this.#events(rows.map((row) => row.roast_id));
+    const cupReferenceRoasts = rows
+      .filter(
+        (row) =>
+          row.is_reference === 1 && row.cupping_verdict === "NOT_YET_CUPPED",
+      )
+      .map((row) => {
+        const derived = deriveRoastMetrics({
+          events: events.get(row.roast_id) ?? [],
+          greenInGrams: row.green_in_grams,
+          roastedOutGrams: row.roasted_out_grams,
+          firstCrackTempC: row.first_crack_temp_c,
+          dropTempC: row.drop_temp_c,
+        });
+        return {
+          id: row.roast_id,
+          batch: row.batch,
+          roastDate: row.roast_date,
+          dtrPct: derived.metrics.dtrPct,
+          execution: row.execution,
+          cuppingVerdict: row.cupping_verdict,
+          greenLot: { id: row.green_lot_id, name: row.lot_name },
+        };
+      });
+
+    const missesByLot = new Map<
+      string,
+      { greenLot: { id: string; name: string }; deltas: number[] }
+    >();
+    for (const row of rows) {
+      if (row.dry_end_seconds == null || row.dry_end_seconds <= 0) continue;
+      const accepted = row.plan_snapshot_json === null
+        ? null
+        : AcceptedRoastPlanSnapshotSchema.parse(JSON.parse(row.plan_snapshot_json));
+      const drying = accepted?.resolution.resolvedPlan?.resolvedTargets.dryingSeconds;
+      if (drying == null) continue;
+      const delta = Math.round(
+        row.dry_end_seconds - (drying.min + drying.max) / 2,
+      );
+      // This is the existing comparison-strip tolerance, applied to the saved
+      // accepted target. Missing actuals and missing targets never become zero.
+      if (Math.abs(delta) <= DRY_TOLERANCE_SECONDS) continue;
+      const entry = missesByLot.get(row.green_lot_id) ?? {
+        greenLot: { id: row.green_lot_id, name: row.lot_name },
+        deltas: [],
+      };
+      entry.deltas.push(delta);
+      missesByLot.set(row.green_lot_id, entry);
+    }
+
+    const recheckTolerance = [...missesByLot.values()]
+      .map(({ greenLot, deltas }) => ({
+        greenLot,
+        missedCount: deltas.length,
+        worstDryDeltaSeconds: deltas.reduce((worst, delta) =>
+          Math.abs(delta) > Math.abs(worst) ? delta : worst,
+        ),
+      }))
+      .sort((a, b) =>
+        a.greenLot.name.localeCompare(b.greenLot.name, undefined, {
+          sensitivity: "base",
+        }),
+      );
+
+    return WorklistProjectionSchema.parse({
+      workItems: current.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        note: notes[item.kind],
+        roast: {
+          id: item.roast_id,
+          batch: item.batch,
+          greenLot: { id: item.lot_id, name: item.lot_name },
+        },
+      })),
+      attention: { cupReferenceRoasts, recheckTolerance },
+    });
   }
 
   /** Green lots as PLANNING sees them: the measured properties, nothing else. */

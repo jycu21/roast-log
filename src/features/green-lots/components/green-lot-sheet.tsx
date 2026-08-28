@@ -17,9 +17,9 @@ import { AppErrorBoundary } from "../../../shared/errors/app-error-boundary";
  *
  * DENSITY AND MOISTURE ARE PLANNING INPUTS. What this form saves is what
  * `POST /api/plans/resolve` reads for the same lot, out of the same table —
- * which is the whole reason it no longer talks to GraphQL. A form writing one
- * store while the planner reads another shows the roaster a number that has no
- * effect, and nothing on screen says so.
+ * which is why the form and planner share one REST/SQLite authority. A form
+ * writing one store while the planner reads another would show the roaster a
+ * number that has no effect, with nothing on screen to say so.
  */
 export function GreenLotSheet({
   lotId,

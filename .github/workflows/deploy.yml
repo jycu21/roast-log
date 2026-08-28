@@ -26,10 +26,6 @@ jobs:
 
       - run: pnpm build
         env:
-          # The public deploy points at a demo API with demo data. It must not
-          # point at real roast records until the backend enforces
-          # authentication — hiding frontend routes is not authorization (§11).
-          VITE_GRAPHQL_URL: ${{ vars.VITE_GRAPHQL_URL }}
           # MSW is a development and test convenience, never a deployed API.
           VITE_USE_MOCK_API: "false"
 

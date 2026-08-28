@@ -57,6 +57,7 @@ import {
   ResolvePlanResponseSchema,
   RoastEventSchema,
   RoastContextSchema,
+  WorklistProjectionSchema,
   RoastDetailRestSchema,
   RoastListRequestSchema,
   RoastListResponseSchema,
@@ -84,6 +85,8 @@ import {
   restRoastContext,
   restRoastDetail,
   restRoastList,
+  queryAttention,
+  queryWorkItems,
 } from "../db";
 import { RoastEventRefusal } from "../../entities/roast/roast-event";
 
@@ -132,6 +135,7 @@ const shapeMachine = (record: { id: string; name: string; active: boolean }) => 
     controlChannels: config?.controlChannels ?? [],
     sensors: config?.sensors ?? [],
     lastUsedAt: lastUsedAt ? `${lastUsedAt}T09:00:00.000Z` : null,
+    roastCount: db.roasts.filter((roast) => roast.roasterId === record.id).length,
   };
 };
 
@@ -256,6 +260,15 @@ const planningRepository: PlanningRepository = {
 };
 
 export const restHandlers = [
+  http.get("/api/worklist", () =>
+    HttpResponse.json(
+      WorklistProjectionSchema.parse({
+        workItems: queryWorkItems(),
+        attention: queryAttention(),
+      }),
+    ),
+  ),
+
   http.get("/api/roasts/context", () =>
     HttpResponse.json(RoastContextSchema.parse(restRoastContext())),
   ),

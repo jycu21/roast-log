@@ -19,14 +19,13 @@ import {
  */
 describe("the heat-tolerance path is dead", () => {
   const sourceFiles = execSync(
-    "git ls-files 'src/**/*.ts' 'src/**/*.tsx' 'schema.graphql'",
+    "git ls-files 'src/**/*.ts' 'src/**/*.tsx'",
     { cwd: process.cwd(), encoding: "utf8" },
   )
     .split("\n")
     // This file names the very patterns it forbids, so it would match itself
-    // once committed. src/gql is generated from schema.graphql and cannot
-    // reintroduce a concept the schema no longer has.
-    .filter((f) => f && existsSync(f) && !f.startsWith("src/gql/") && f !== "src/test/cutover.test.ts");
+    // once committed.
+    .filter((f) => f && existsSync(f) && f !== "src/test/cutover.test.ts");
 
   const hits = (pattern: RegExp) =>
     sourceFiles.filter((f) => pattern.test(readFileSync(f, "utf8")));
@@ -46,15 +45,16 @@ describe("the heat-tolerance path is dead", () => {
     expect(hits(/planDefaults\(\s*"(HIGH|MEDIUM|LOW)"/)).toEqual([]);
   });
 
-  it("asks the schema for a charge bias, not a tolerance", () => {
-    const schema = readFileSync("schema.graphql", "utf8");
-    expect(schema).toMatch(/chargeBias: Bias!/);
-    expect(schema).not.toMatch(/HeatTolerance/);
+  it("asks the REST contract for a charge bias, not a tolerance", () => {
+    const contracts = readFileSync("src/shared/api/contracts.ts", "utf8");
+    expect(contracts).toMatch(/chargeBias: BiasSchema/);
+    expect(contracts).not.toMatch(/HeatTolerance/);
   });
 
   it("keys every roast's evidence and every plan request to a batch profile", () => {
-    const schema = readFileSync("schema.graphql", "utf8");
-    expect(schema).toMatch(/machineBatchProfileId: ID/);
+    expect(readFileSync("src/shared/api/contracts.ts", "utf8")).toContain(
+      "machineBatchProfileId",
+    );
     expect(ResolvePlanRequestSchema.safeParse({
       greenLotId: "lot-1",
       cupGoal: "OMNI",
@@ -94,7 +94,7 @@ describe("the run sheet invents no schedule", () => {
     { cwd: process.cwd(), encoding: "utf8" },
   )
     .split("\n")
-    .filter((f) => f && existsSync(f) && !f.startsWith("src/gql/") && f !== "src/test/cutover.test.ts");
+    .filter((f) => f && existsSync(f) && f !== "src/test/cutover.test.ts");
 
   const hits = (pattern: RegExp) =>
     sourceFiles.filter((f) => pattern.test(readFileSync(f, "utf8")));
@@ -139,69 +139,19 @@ describe("the run sheet invents no schedule", () => {
  * would split the same concept across two transports, and the two would drift.
  */
 describe("the review layer adds no GraphQL capability", () => {
-  const schema = readFileSync("schema.graphql", "utf8");
-
-  it("keeps the empirical vocabulary out of the schema", () => {
-    for (const term of [
-      "sourceClassification",
-      "SourceClassification",
-      "DeferredWorkItem",
-      "actionableAt",
-      "RoastColourMeasurement",
-      "RoastExperiment",
-      "RoastAttachment",
-      "conclusionNote",
-      // Not "descriptive"/"preference" on their own — both are ordinary words
-      // that appear in the schema's prose. The structural names above are what
-      // would actually indicate the capability had leaked across.
-      "DescriptiveSensory",
-      "SensoryPreference",
-    ])
-      expect(schema).not.toContain(term);
-  });
-
-  it("adds no experiment, colour or attachment mutation", () => {
-    for (const term of [
-      "concludeExperiment",
-      "recordColour",
-      "saveTaste",
-      "attachArtifact",
-    ])
-      expect(schema).not.toContain(term);
-  });
-
-  it("keeps the empirical loop's new capabilities out of the schema", () => {
-    // Experiments, source attestation, deferred work and comparisons are all
-    // REST. A field added here would split one concept across two transports.
-    for (const term of [
-      "RoastComparison",
-      "evaluationMethod",
-      "blindVsKnown",
-      "createComparison",
-      "attestSource",
-      "sourceAttestation",
-      "createExperiment",
-      "createWorkItem",
-      "storageKey",
-      "contentUrl",
-    ])
-      expect(schema).not.toContain(term);
+  it("has no parallel schema to receive empirical capability", () => {
+    expect(existsSync("schema.graphql")).toBe(false);
   });
 
   it("reads recently cupped roasts from the roast list, not from GraphQL", () => {
     // GET /api/roasts already projects batch, lot, DTR and cup total. A second
     // transport answering the same question is how two surfaces drift.
-    const document = readFileSync(
-      "src/features/worklist/graphql/worklist.graphql.ts",
-      "utf8",
-    );
-    expect(document).not.toMatch(/^\s*roasts\(/m);
     expect(
       readFileSync("src/features/worklist/hooks/use-recently-cupped.ts", "utf8"),
     ).toMatch(/\.roasts\(\{ filter: \{ status: \["CUPPED"\]/);
-    // The board itself stays where it was — this was not a Worklist rewrite.
-    expect(document).toContain("workItems");
-    expect(document).toContain("attention");
+    expect(
+      readFileSync("src/features/worklist/hooks/use-current-work.ts", "utf8"),
+    ).toContain("api.worklist()");
   });
 
   it("keeps the artifact's storage locator off the wire", () => {
@@ -219,19 +169,13 @@ describe("the review layer adds no GraphQL capability", () => {
       CorrectRoastEventRequestSchema.safeParse({ occurredAt: "2026-08-28T09:05:24.000Z" })
         .success,
     ).toBe(true);
-    expect(schema).not.toContain("correctRoastEvent");
   });
 });
 
 describe("core roast screens have completed the REST cutover", () => {
   it("has no roast-screen GraphQL document or mutation field", () => {
     expect(existsSync("src/features/roasts/graphql/roasts.graphql.ts")).toBe(false);
-    const schema = readFileSync("schema.graphql", "utf8");
-    for (const field of [
-      "logRoast", "updateRoast", "saveRoastPlan", "clearRoastPlan",
-      "setRoastExecution", "setAdvisorState", "roastFilterFacets", "nextBatch",
-    ])
-      expect(schema).not.toMatch(new RegExp(`\\b${field}\\b`));
+    expect(existsSync("schema.graphql")).toBe(false);
   });
 
   it("keeps roast feature production code off Apollo", () => {
@@ -256,8 +200,6 @@ describe("core roast screens have completed the REST cutover", () => {
  * word, without anybody choosing.
  */
 describe("tasting has one authority and infers nothing", () => {
-  const schema = readFileSync("schema.graphql", "utf8");
-
   const productionFiles = readdirSync("src/features/cupping", {
     recursive: true,
     encoding: "utf8",
@@ -278,15 +220,7 @@ describe("tasting has one authority and infers nothing", () => {
     );
     expect(offenders).toEqual([]);
     expect(existsSync("src/features/cupping/graphql/cupping.graphql.ts")).toBe(false);
-    for (const gone of [
-      "recordCupping",
-      "RecordCuppingInput",
-      "RecordCuppingPayload",
-      "tastingNoteVocabulary",
-    ])
-      expect(schema).not.toContain(gone);
-    // The sheet's own read is REST too, so nothing loads a roast twice.
-    expect(schema).not.toMatch(/^ {2}roast\(id: ID!\): Roast$/m);
+    expect(existsSync("schema.graphql")).toBe(false);
   });
 
   it("writes a tasting through one route and one derivation", () => {
@@ -316,7 +250,6 @@ describe("tasting has one authority and infers nothing", () => {
       (file) =>
         /\.tsx?$/.test(file) &&
         existsSync(file) &&
-        !file.startsWith("src/gql/") &&
         file !== "src/test/cutover.test.ts" &&
         // Names it in order to record WHY it must not come back — the same
         // self-reference the sections above exempt themselves for.
@@ -372,8 +305,6 @@ describe("tasting has one authority and infers nothing", () => {
  * that will eventually show one.
  */
 describe("green lots have one authority", () => {
-  const schema = readFileSync("schema.graphql", "utf8");
-
   // Walked, not listed by git: a rule that stops covering unstaged files stops
   // working exactly when somebody is adding one.
   const productionFiles = [
@@ -400,35 +331,16 @@ describe("green lots have one authority", () => {
     );
   });
 
-  it("puts no planning-relevant lot field on the GraphQL type at all", () => {
-    // The strongest form of the guarantee: GraphQL cannot serve a measurement
-    // because it no longer has one to serve. Asserted on the TYPE, because
-    // `processSlugs` survives as a roast filter argument and that is not a lot.
-    const type = /type GreenLot \{[^}]*\}/.exec(schema)?.[0] ?? "";
-    expect(type).toContain("stats");
+  it("puts planning-relevant lot fields only on the typed REST contract", () => {
+    const contracts = readFileSync("src/shared/api/contracts.ts", "utf8");
     for (const field of [
       "densityGramsPerLitre",
       "moisturePct",
-      "processSlug",
       "remainingGrams",
-      "origin",
-      "producer",
-      "variety",
-      "arrivalDate",
-    ])
-      expect(type).not.toContain(field);
-
-    for (const gone of [
-      "GreenLotInput",
-      "createGreenLot",
-      "updateGreenLot",
       "processVocabulary",
-      "densityGramsPerLitre",
-      "moisturePct",
     ])
-      expect(schema).not.toContain(gone);
-    // And the detail query the sheet used is gone with it.
-    expect(schema).not.toMatch(/greenLot\(id: ID!\)/);
+      expect(contracts).toContain(field);
+    expect(existsSync("schema.graphql")).toBe(false);
   });
 
   it("reads lots and resolves plans from the same repository", () => {

@@ -17,6 +17,7 @@ import type {
   RoastContext,
   RoastDetailRest,
   RoastListResponse,
+  WorklistProjection,
 } from "../src/shared/api/contracts";
 import { createRoastLogServer, type RoastLogServer } from "./server";
 
@@ -158,6 +159,10 @@ describe("the local service", () => {
     });
     expect(created.response.status).toBe(201);
     const roastId = (created.body as never as { roast: RoastDetailRest }).roast.id;
+    expect(
+      (await app.call("PATCH", `/roasts/${roastId}`, { dryEndSeconds: 400 }))
+        .response.status,
+    ).toBe(200);
 
     /* -- the empirical record exists already ------------------------------- */
     // No second initialisation call, and no test-only setup: a roast the
@@ -195,6 +200,25 @@ describe("the local service", () => {
     });
     expect(task.response.status).toBe(200);
 
+    const machinesBefore = (await app.call("GET", "/machines"))
+      .body as never as Machine[];
+    expect(machinesBefore.find((machine) => machine.id === m10.id)?.roastCount).toBe(2);
+
+    const currentBefore = (await app.call("GET", "/worklist"))
+      .body as never as WorklistProjection;
+    expect(currentBefore.workItems.map((item) => item.kind).sort()).toEqual([
+      "ADD_DETAILS",
+      "WAIT",
+    ]);
+    expect(currentBefore.attention.cupReferenceRoasts).toEqual([]);
+    expect(currentBefore.attention.recheckTolerance).toEqual([
+      expect.objectContaining({
+        greenLot: { id: lotId, name: "Kenya Kiambu AA" },
+        missedCount: 1,
+      }),
+    ]);
+    const deferredBefore = (await app.call("GET", "/work-items")).body;
+
     /* -- the artifact, as real bytes over the wire ------------------------- */
     const image = bytesOf("PNG-real-runtime-curve");
     const uploaded = await fetch(
@@ -217,6 +241,14 @@ describe("the local service", () => {
     /* -- stop, and start a completely new service ------------------------- */
     await stop(app.service);
     app = await start(dataDir);
+
+    expect((await app.call("GET", "/worklist")).body).toEqual(currentBefore);
+    expect((await app.call("GET", "/work-items")).body).toEqual(deferredBefore);
+    expect(
+      ((await app.call("GET", "/machines")).body as never as Machine[]).find(
+        (machine) => machine.id === m10.id,
+      )?.roastCount,
+    ).toBe(2);
 
     const detail = (await app.call("GET", `/roasts/${roastId}`))
       .body as never as RoastDetailRest;

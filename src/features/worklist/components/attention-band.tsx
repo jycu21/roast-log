@@ -5,7 +5,7 @@ import {
   type CuppingVerdictValue,
   type RoastExecutionValue,
 } from "../../../entities/roast/execution";
-import { formatDayMonth, formatPercent } from "../../../shared/lib/format";
+import { EMPTY, formatDayMonth, formatPercent } from "../../../shared/lib/format";
 
 /**
  * The attention band — two panels under the Today board.
@@ -27,7 +27,7 @@ export interface CupReferenceItem {
   lotName: string;
   roastDate: string;
   dtrPct?: number | null;
-  execution: RoastExecutionValue;
+  execution: RoastExecutionValue | null;
   cuppingVerdict: CuppingVerdictValue;
 }
 
@@ -69,7 +69,7 @@ export function AttentionBand({
               note={[
                 formatReferenceStatus(roast.execution, roast.cuppingVerdict),
                 formatDayMonth(roast.roastDate),
-                `DTR ${formatPercent(roast.dtrPct ?? 0)}`,
+                `DTR ${roast.dtrPct == null ? EMPTY : formatPercent(roast.dtrPct)}`,
               ].join(" · ")}
               actionLabel="Cup it"
             />

@@ -10,9 +10,9 @@ import type { RoastEvent, RoastReview } from "../../../shared/api/contracts";
  * somebody tastes it. Folding them into one endpoint would make marking a crack
  * refetch a tasting note.
  *
- * A failure here must never take the roast down with it. The roast itself comes
- * from GraphQL and is already on screen; this layer adds to it, so its error is
- * reported in place and everything else keeps working.
+ * A failure here must never take the roast down with it. The core roast is
+ * already on screen; this layer adds to it, so its error is reported in place
+ * and everything else keeps working.
  */
 export function useRoastReview(roastId: string) {
   const [events, setEvents] = useState<RoastEvent[]>([]);

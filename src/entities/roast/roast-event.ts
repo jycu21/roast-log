@@ -64,7 +64,7 @@ export const canonicalEventFor = (
       );
     })[0] ?? null;
 
-/** Legacy GraphQL timing is a read-only projection of canonical events. */
+/** Legacy scalar timing is a read-only projection of canonical events. */
 export const legacyTimingFromEvents = (
   events: readonly RoastEvent[],
 ): { firstCrackSeconds: number | null; dropSeconds: number | null } => ({

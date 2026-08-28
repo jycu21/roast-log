@@ -5,7 +5,7 @@ import type { RoastListRequest } from "../../../shared/api/contracts";
 import type { RoastSearch, RoastSortField } from "../schemas/roast-search";
 
 /**
- * URL search params → GraphQL variables.
+ * URL search params → REST list request.
  *
  * The URL is the only owner of filter and sort state (§4); this is the one
  * place it gets translated. Nothing here reads or writes the URL — it takes the

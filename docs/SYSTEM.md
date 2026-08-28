@@ -4,8 +4,9 @@ A single-file briefing on what this system is, how it is built, and what state
 it is in. Written to stand alone: paste it into a fresh conversation that has no
 access to the repository.
 
-**As of:** 2026-08-28 · branch `roasting-evidence` · 1016 tests passing, lint /
-`depcruise` / `tsc -b` / `codegen:check` / `build` all clean.
+**As of:** 2026-08-29 · branch `roasting-evidence` · 999 tests passing;
+`pnpm verify` covers lint, dependency boundaries, typecheck, tests, and both
+client and API builds.
 
 ---
 
@@ -84,9 +85,6 @@ browser → typed REST client (/api) → local Node HTTP service
   sides — the client parses every response against the schema the handler
   parsed the request with
 - **node:sqlite** (`DatabaseSync`) — no ORM, hand-written SQL, one file
-- **Apollo Client 4** + **GraphQL** v16 — only for the surfaces not yet
-  migrated: roasters and the Todo board
-- **graphql-codegen** client preset → `src/gql/` (generated, committed, never edited)
 - **Tailwind v4**, closed token set in `src/index.css`
 - **react-hook-form**; **Vitest** + Testing Library + **MSW**;
   **dependency-cruiser**; **oxlint**
@@ -96,11 +94,11 @@ lives in `~/.roast-log/` — `roast-log.sqlite` and `artifacts/` — overridable
 with `ROAST_LOG_DATA_DIR`. `GET /api/health` names the database it is serving.
 See the README for backup and the two mock modes.
 
-**MSW is test and mock infrastructure only.** In development it registers the
-GraphQL handler alone, so it can never answer `/api`, and there is no
-REST→GraphQL fallback anywhere: a failing API looks like a failing API.
+**MSW is test and explicit mock infrastructure only.** The default development
+runtime registers no handlers. `VITE_USE_MOCK_API=true` registers the complete
+REST mock for UI-only work; there is no runtime fallback.
 
-`pnpm verify` = lint → deps:check → typecheck → test → codegen:check → build.
+`pnpm verify` = lint → deps:check → typecheck → test → build.
 The script is `verify`, not `ci` — `ci` collides with pnpm's own builtin.
 
 ---
@@ -115,9 +113,8 @@ src/
   features/    roasts · cupping · green-lots · roasters · worklist
   entities/    roast (status, score, cup-goal, outcome, execution, events,
                empirical outcome, comparison) · green-lot · measurement
-  shared/      api/ (contracts + typed client) apollo/ config/ errors/ filters/
+  shared/      api/ (contracts + typed client) config/ errors/ filters/
                nav/ ui/ lib/
-  gql/         GENERATED — committed, never hand-edited
   test/        MSW handlers, in-memory db, seed, render helpers
 api/
   app.ts       THE COMPOSITION ROOT — one database, one artifact store, one graph
@@ -127,19 +124,19 @@ api/
   empirical/   outcomes, experiments, comparisons, artifacts, deferred work
   lots/        green lots — the authority the planner reads
   catalogue/   machines, batch profiles, plan resolution, calibration
+  worklist/    current work and attention read model
 ```
 
 **Import rules** (CI fails on violation): `routes/` → features, entities,
 shared · `features/` → entities, shared, **never another feature** ·
 `entities/` → shared only (plus a documented entity→entity exception for
-`measurement/`) · `shared/` → nothing above · only `features/*/graphql/` may
-touch `src/gql/`.
+`measurement/`) · `shared/` → nothing above.
 
 ### Load-bearing decisions
 
 **1. The API owns derivation.** Raw measurements are stored; `weightLossPct`,
 `developmentSeconds`, `dtrPct`, `deltaBtC` and a plan's `firstCrackProjected`
-are resolver fields. The client never recomputes a *saved* roast. The one
+are server read-model fields. The client never recomputes a *saved* roast. The one
 exception is live preview of unsaved form input, which is why the comparison
 strip runs against the edit form's draft rather than the saved record.
 
@@ -159,29 +156,26 @@ the run sheet is local state over whatever opened it.
 **5. Mobile is responsive, not a second tree.** The design draws two frames
 because it is a canvas; the app changes layout at `lg`.
 
-**6. One authority per fact, and the transport says which.** Everything the
-roast loop needs — roasts, events, plans, outcomes, experiments, comparisons,
-artifacts, deferred work, machines, batch profiles, **green lots** and
-**tastings** — is REST over SQLite. GraphQL is what has not been migrated yet, not a second opinion:
-no fact is served by both.
+**6. One authority per fact.** Everything the roast loop needs — roasts,
+events, plans, outcomes, experiments, comparisons, artifacts, deferred and
+current work, attention, machines, batch profiles, **green lots** and
+**tastings** — is REST over SQLite. No fact is served by a second transport.
 
 Green lots were the last mixed-authority case and are now REST-only. It mattered
 because `densityGramsPerLitre` and `moisturePct` are planning inputs: while the
 lots screen wrote one store and `resolvePlan` read another, an operator could be
 shown 842 g/L and get a plan that had never heard of it. `GET /api/lots`,
 `GET /api/lots/:id`, `POST /api/lots` and `PATCH /api/lots/:id` read and write
-the same `green_lots` table the planner reads, and the GraphQL `GreenLot` type
-no longer carries a measurement at all.
+the same `green_lots` table the planner reads.
 
 ---
 
 ## 5. Data model
 
-`src/shared/api/contracts.ts` is the REST contract for the durable loop.
-`schema.graphql` is the remaining GraphQL mock contract; it is hand-authored and
-codegen reads it for the roasters and current-work/attention views.
+`src/shared/api/contracts.ts` is the wire contract for the durable loop and for
+the explicit REST mock.
 
-**GreenLot** — REST, not GraphQL. `src/shared/api/contracts.ts` holds the
+**GreenLot** — `src/shared/api/contracts.ts` holds the
 contract and `green_lots` holds the row: identity and provenance (name, slug,
 origin, producer, variety, altitude, arrival date, process), the measured
 properties `densityGramsPerLitre` and `moisturePct`, and `remainingGrams`.
@@ -237,7 +231,8 @@ can leave its window for reasons that are not mechanical. They read as one line:
 **Writes:** everything goes over REST — `POST /api/roasts`,
 `PATCH /api/roasts/:id`, the event routes, the empirical routes,
 `POST /api/roasts/:id/cupping`, `POST /api/lots`, `PATCH /api/lots/:id`,
-`POST /api/profiles/:id/calibrations`. Roaster CRUD is what is left on GraphQL.
+`POST /api/profiles/:id/calibrations`. Machines are a read-only configured
+catalogue; the product does not invent create, rename, retire or delete writes.
 
 **A tasting is one write.** `POST /api/roasts/:id/cupping` records the score and
 its outcomes on the roast, what the cup tasted of in the durable sensory record,
@@ -322,12 +317,10 @@ empirical outcomes, experiments, controlled comparisons, artifact bytes,
 deferred work, machines, batch profiles, calibrations, green lots, and tastings
 — including the approval and reference state same-lot planning reads.
 
-**Still mocked, and therefore not durable:** roasters, and the Todo board's
-current-work and attention views. Durable deferred work and recently cupped
-roasts on that page already come from REST. The browser console says so on every
-load, and the README's table spells out which is which.
-
-**Next, in order:** roasters, then the Todo board.
+The Roasters screen reads the durable machine catalogue. The Todo board reads a
+single server-owned current-work/attention projection; its lot averages come
+from the existing aggregated lot read model, and deferred work remains its own
+durable resource.
 
 Deployment is unchanged and out of scope: this runs on the machine beside the
 roaster. The 2026-08-05 Cloudflare/D1 API spec in
@@ -354,20 +347,11 @@ roaster. The 2026-08-05 Cloudflare/D1 API spec in
   Maillard box turns it into "3–3" before the second character lands.
 - **Both responsive layouts render in jsdom**, since the breakpoint is CSS.
   Unscoped queries match twice; the alternates carry `data-layout`.
-- **Apollo's store field name is `roasts:{}`**, not `roasts({})`.
-- **The codegen preset strips `__typename`** from result types, but Apollo needs
-  it at runtime to normalise an optimistic write. Hence one documented cast.
-- **Mutation promises must go through `onSaved()`** — Apollo rejects `mutate()`
-  on a GraphQL error and an unhandled rejection crashes the test run.
-- **`env.ts` rejects a relative GraphQL URL**, but same-origin deployment wants
-  `/graphql`. The app will fail to boot; small fix, expensive to diagnose at the
-  deploy step.
-- **`src/gql/` and `src/routeTree.gen.ts` are generated but committed** — CI
-  typechecks before it builds and `tsc` cannot produce either.
+- **`src/routeTree.gen.ts` is generated but committed** — CI typechecks before
+  it builds and `tsc` cannot produce it.
 - **Re-run `npx msw init public/` after upgrading msw.**
-- **`main.tsx` awaits the MSW worker before rendering.** Headless Chrome under
-  `--virtual-time-budget` never activates it, so the page screenshots blank.
-  This is a harness limitation, not a bug in the app.
+- **Explicit mock mode awaits the MSW worker before rendering.** Default mode
+  does not import or start it.
 
 ---
 
@@ -377,9 +361,8 @@ roaster. The 2026-08-05 Cloudflare/D1 API spec in
 2. `scaffold.md` — the authoritative frontend spec. `§N` references across the
    codebase point here.
 3. `docs/design/roast-log.dc.html` — the design. Read-only.
-4. `src/shared/api/contracts.ts` — the REST contract, and the one that matters.
-   `schema.graphql` is what GraphQL still serves: roasters and the board's
-   current-work/attention views.
+4. `src/shared/api/contracts.ts` — the REST contract shared by client, server,
+   and explicit mocks.
 5. `api/app.ts` — the composition root, and the shortest description of what
    the running system is.
 6. `docs/HANDOFF.md` — session-to-session state and the decision log.

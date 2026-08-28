@@ -78,24 +78,17 @@ answering when a roast is not where you expected it.
 
 | | `pnpm dev` (default) | `VITE_USE_MOCK_API=true pnpm dev:client` |
 |---|---|---|
-| Roasts, events, plans, outcomes, artifacts, tastings, green lots | **real** — SQLite and the artifact directory | mocked in memory |
-| Roasters, Todo current-work/attention views | mocked in memory | mocked in memory |
+| All product data, including machines, Todo projections and deferred work | **real** — SQLite and the artifact directory | mocked in memory |
 | Survives a reload or a restart | yes | no |
 | Needs the API running | yes | no |
 
 Mock mode exists for working on the UI with no backend. It saves nothing, and
 the browser console says so on every load.
 
-**The mock never answers `/api`.** In the default mode the browser registers the
-GraphQL mock only, so a failing API looks like a failing API rather than being
-quietly answered by memory. There is no fallback, deliberately.
-
-The screens still on GraphQL — roasters and the Todo board's current-work and
-attention views — have no durable backend yet. **What you enter there is not
-saved.** Durable deferred work and recently cupped roasts on the Todo page
-already come from REST. Everything the roast log is actually for (the log,
-quick entry, the run sheet, roast detail, green lots, cupping, comparisons,
-artifacts and deferred work) is REST and is real.
+**The default registers no mocks.** Every `/api` request reaches the local HTTP
+service, so a failing API looks like a failing API rather than being quietly
+answered by memory. Explicit mock mode registers the same REST contracts the
+real application serves; there is no mixed or fallback authority.
 
 ## Running the API on its own
 
@@ -109,7 +102,7 @@ pointing something else at the log.
 ## Tests
 
 ```sh
-pnpm verify     # lint, boundaries, types, tests, codegen, build
+pnpm verify     # lint, boundaries, types, tests, client build, API build
 pnpm test       # tests only
 ```
 
@@ -130,6 +123,7 @@ api/            the local service
   cupping/      tastings, and the approval the planner reads
   lots/         green lots — the authority the planner reads
   catalogue/    machines, batch profiles, plan resolution, calibration
+  worklist/     current work and attention read model
 scripts/dev.mjs both processes, one command
 docs/           the decisions behind all of it
 ```

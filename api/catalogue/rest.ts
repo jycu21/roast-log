@@ -80,6 +80,7 @@ export const createCatalogueRestHandler = (
     name: string;
     active: boolean;
     lastUsedAt: string | null;
+    roastCount: number;
   }) => {
     const config = CONFIGS[record.name];
     return MachineSchema.parse({
@@ -97,6 +98,7 @@ export const createCatalogueRestHandler = (
       controlChannels: config?.controlChannels ?? [],
       sensors: config?.sensors ?? [],
       lastUsedAt: record.lastUsedAt,
+      roastCount: record.roastCount,
     });
   };
 

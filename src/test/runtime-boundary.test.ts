@@ -31,7 +31,6 @@ const runtimeFiles = [
   ...tracked("'src/**/*.ts' 'src/**/*.tsx'").filter(
     (file) =>
       !file.startsWith("src/test/") &&
-      !file.startsWith("src/gql/") &&
       !/\.test\.(ts|tsx)$/.test(file),
   ),
   ...readdirSync("api", { recursive: true, encoding: "utf8" })
@@ -73,20 +72,17 @@ describe("production and runtime code owns no test authority", () => {
   });
 
   it("starts the mock from one dev-only place, and never for /api by default", () => {
-    // main.tsx may reach the mock — it is what boots it in development — but
-    // only behind an import.meta.env.DEV guard, and only in the mode that
-    // leaves REST alone.
+    // main.tsx may reach the mock only behind both a development guard and an
+    // explicit full-mock opt-in. The default imports and registers nothing.
     const entry = source("src/main.tsx");
     expect(entry).toMatch(/import\.meta\.env\.DEV/);
     expect(entry).toMatch(/await import\("\.\/test\/browser"\)/);
     expect(entry).not.toMatch(/from\s+["']\.\/test\//);
 
-    // And the mode itself: GraphQL only, unless somebody explicitly opts in.
+    // And the mode itself: off, unless somebody explicitly opts in.
     const env = source("src/shared/config/env.ts");
-    expect(env).toMatch(/VITE_USE_MOCK_API === "true" \? "ALL" : "GRAPHQL_ONLY"/);
-    expect(source("src/test/browser.ts")).toMatch(
-      /mode === "ALL" \? handlers : \[graphqlHandler\]/,
-    );
+    expect(env).toMatch(/VITE_USE_MOCK_API === "true" \? "ALL" : "OFF"/);
+    expect(source("src/test/browser.ts")).toMatch(/setupWorker\(\.\.\.handlers\)/);
   });
 
   it("has no REST-to-mock fallback anywhere", () => {

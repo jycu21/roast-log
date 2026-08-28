@@ -6,13 +6,11 @@ import type { RoastListRow } from "../../../shared/api/contracts";
  * The "recently cupped" panel, over REST.
  *
  * It is a ROAST LIST, and roast lists have one owner: GET /api/roasts, which
- * already returns batch, lot, DTR and cup total in one projection. Asking
- * GraphQL for the same six rows meant two transports describing the same roasts
- * from two code paths, which is precisely how they drift.
+ * already returns batch, lot, DTR and cup total in one projection. A second
+ * transport describing the same rows is precisely how they drift.
  *
- * The board above it is untouched. `attention` and `workItems` are the server's
- * judgement about what needs doing, not a list of roasts, and no REST endpoint
- * answers that question today.
+ * The board above it is a different server projection: `attention` and current
+ * work are the server's judgement about what needs doing, not a roast list.
  *
  * Its failure is quiet on purpose: a panel under the board must not take the
  * page down with it.

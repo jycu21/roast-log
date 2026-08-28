@@ -3,7 +3,7 @@ import { BIAS_LABEL } from "../../../../entities/roast/batch-profile";
 import { CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
 import { SectionHeading } from "./section-heading";
 
-/** The roast's own saved plan. Loose, so the codegen shape can gain fields. */
+/** The roast's own saved plan, kept loose for this presentational adapter. */
 export interface StoredPlan {
   chargeBias: string;
   cupGoal: string;

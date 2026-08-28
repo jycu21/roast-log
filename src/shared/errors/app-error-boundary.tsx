@@ -1,5 +1,3 @@
-import { CombinedGraphQLErrors } from "@apollo/client";
-
 /**
  * The last line of defence. Route-level failures should be handled by the route
  * that knows what failed; this is what renders when nothing did.
@@ -14,9 +12,7 @@ export function AppErrorBoundary({
   error: Error;
   reset?: () => void;
 }) {
-  const detail = CombinedGraphQLErrors.is(error)
-    ? error.errors.map((e) => e.message).join(" · ")
-    : error.message;
+  const detail = error.message;
 
   return (
     <div className="flex min-h-[60vh] flex-col items-start justify-center gap-5 px-6 py-16 sm:px-10">

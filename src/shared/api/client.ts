@@ -39,6 +39,7 @@ import {
   RoastDetailRestSchema,
   RoastListRequestSchema,
   RoastListResponseSchema,
+  WorklistProjectionSchema,
   CreateRoastRequestSchema,
   CreateRoastResponseSchema,
   PatchRoastRequestSchema,
@@ -143,6 +144,9 @@ export const api = {
     request(`/roasts/${encodeURIComponent(roastId)}`, RoastDetailRestSchema),
 
   roastContext: () => request("/roasts/context", RoastContextSchema),
+
+  /** Server-owned current-work and attention projection. */
+  worklist: () => request("/worklist", WorklistProjectionSchema),
 
   createRoast: async (body: CreateRoastRequest) => {
     const validated = parseOrThrow(CreateRoastRequestSchema, body, "createRoast body");

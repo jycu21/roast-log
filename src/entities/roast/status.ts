@@ -1,10 +1,8 @@
 /**
  * Roast status vocabulary.
  *
- * Deliberately hand-written rather than imported from src/gql: entities/ sits
- * below the generated layer (§2 boundary rules), and this table carries display
- * decisions the schema has no opinion about. `RoastStatusValue` is asserted
- * against the generated enum in features/roasts, so drift fails typecheck.
+ * Hand-written domain values with their display decisions. The REST contracts
+ * validate the same values at the HTTP boundary.
  */
 export const ROAST_STATUSES = [
   "DRAFT",

@@ -57,7 +57,6 @@ describe("no roast GraphQL remains in production code", () => {
     .filter(
       (file) =>
         file &&
-        !file.startsWith("src/gql/") &&
         !file.startsWith("src/test/") &&
         !file.endsWith(".test.ts") &&
         !file.endsWith(".test.tsx") &&

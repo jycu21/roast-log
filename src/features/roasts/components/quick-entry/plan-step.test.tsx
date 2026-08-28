@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { delay, graphql, http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { renderApp } from "../../../../test/render";
 import { db } from "../../../../test/db";
 import { server } from "../../../../test/server";
@@ -331,52 +331,7 @@ describe("choosing the machine and batch profile", () => {
     expect(within(dialog).getByText(/Choose a batch size/)).toBeVisible();
   });
 
-  it("uses REST data even when stale GraphQL machine/profile data is available", async () => {
-    let legacyReadCount = 0;
-    server.use(
-      graphql.query("PlanMachines", () => {
-        legacyReadCount += 1;
-        return HttpResponse.json({
-          data: {
-            roasters: [
-              {
-                id: "stale-machine",
-                name: "Stale GraphQL machine",
-                active: true,
-                firstRoastHeuristicId: "generic-v1",
-              },
-            ],
-          },
-        });
-      }),
-      graphql.query("MachineBatchProfiles", () => {
-        legacyReadCount += 1;
-        return HttpResponse.json({
-          data: {
-            machineBatchProfiles: [
-              {
-                id: "stale-profile",
-                machineId: "stale-machine",
-                nominalBatchSizeG: 123,
-                revision: 99,
-                firstRoastHeuristicId: null,
-              },
-            ],
-          },
-        });
-      }),
-    );
-
-    const user = userEvent.setup();
-    const dialog = await openPlan(user);
-    expect(await within(dialog).findByRole("button", { name: "Kaleido M10" })).toBeVisible();
-    expect(within(dialog).queryByRole("button", { name: "Stale GraphQL machine" })).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "123 g" })).toBeNull();
-    expect(legacyReadCount).toBe(0);
-  });
-
-  it("does not fall back to GraphQL when the REST machine read fails", async () => {
-    let legacyReadCount = 0;
+  it("surfaces a failed REST machine read", async () => {
     server.use(
       http.get("/api/machines", () =>
         HttpResponse.json(
@@ -384,32 +339,14 @@ describe("choosing the machine and batch profile", () => {
           { status: 503 },
         ),
       ),
-      graphql.query("PlanMachines", () => {
-        legacyReadCount += 1;
-        return HttpResponse.json({
-          data: {
-            roasters: [
-              {
-                id: "fallback-machine",
-                name: "GraphQL fallback machine",
-                active: true,
-                firstRoastHeuristicId: "generic-v1",
-              },
-            ],
-          },
-        });
-      }),
     );
 
     const user = userEvent.setup();
     const dialog = await openPlan(user);
     expect(await within(dialog).findByText(/could not load machines/i)).toBeVisible();
-    expect(within(dialog).queryByRole("button", { name: "GraphQL fallback machine" })).toBeNull();
-    expect(legacyReadCount).toBe(0);
   });
 
-  it("does not fall back to old GraphQL planning reads when REST resolution fails", async () => {
-    let legacyReadCount = 0;
+  it("keeps plan numbers empty when REST resolution fails", async () => {
     server.use(
       http.post("/api/plans/resolve", () =>
         HttpResponse.json(
@@ -417,14 +354,6 @@ describe("choosing the machine and batch profile", () => {
           { status: 503 },
         ),
       ),
-      graphql.query("ReferenceRoasts", () => {
-        legacyReadCount += 1;
-        return HttpResponse.json({ data: { roasts: { edges: [] } } });
-      }),
-      graphql.query("ObservedDeltaBt", () => {
-        legacyReadCount += 1;
-        return HttpResponse.json({ data: { observedDeltaBt: null } });
-      }),
     );
 
     const user = userEvent.setup();
@@ -435,7 +364,6 @@ describe("choosing the machine and batch profile", () => {
     expect(await within(dialog).findByText(/could not resolve this plan from REST/i)).toBeVisible();
     expectNoPlanNumbers(dialog);
     expect(within(dialog).getByRole("button", { name: /Save plan/ })).toBeDisabled();
-    expect(legacyReadCount).toBe(0);
   });
 
   it("reads calibrated profile state instead of regenerating authored defaults", async () => {

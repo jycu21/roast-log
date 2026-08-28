@@ -21,6 +21,7 @@ import { SqliteEmpiricalRepository } from "./empirical/sqlite-repository";
 import { ensureDataPaths, resolveDataPaths, type DataPaths } from "./paths";
 import { createRoastEventRestHandler } from "./roast-events/rest";
 import { SqliteRoastEventRepository } from "./roast-events/sqlite-repository";
+import { createWorklistRestHandler } from "./worklist/rest";
 
 /**
  * THE COMPOSITION ROOT. One database file, one artifact directory, one graph.
@@ -98,6 +99,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
 
   const catalogue = createCatalogueRestHandler(core, profiles);
   const greenLots = createGreenLotRestHandler(lots);
+  const worklist = createWorklistRestHandler(core);
   // Spans the roast record and the empirical record on purpose: one tasting is
   // one write, and splitting it would put the operator's approval in one store
   // and what they tasted in another.
@@ -134,6 +136,8 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
 
     if (path === "/api/tasting-notes" || /^\/api\/roasts\/[^/]+\/cupping$/.test(path))
       return cupping(request);
+
+    if (path === "/api/worklist") return worklist(request);
 
     if (/^\/api\/roasts\/[^/]+\/events(\/[^/]+)?$/.test(path)) return events(request);
 

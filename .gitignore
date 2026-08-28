@@ -28,8 +28,8 @@ dist-ssr
 .env.*
 !.env.example
 
-# NOTE: src/routeTree.gen.ts is generated but COMMITTED, like src/gql. CI runs
-# typecheck before build, and tsc has no idea how to produce it.
+# NOTE: src/routeTree.gen.ts is generated but COMMITTED. CI runs typecheck
+# before build, and tsc has no idea how to produce it.
 
 # Router plugin scratch dir.
 .tanstack/

@@ -1,6 +1,4 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@apollo/client/react";
-import { WorkListQuery } from "../graphql/worklist.graphql";
 import { PageHeader } from "../../../shared/ui/page-header";
 import { useQuickEntryIntent } from "../../../shared/nav/quick-entry-intent";
 import { RoutePending } from "../../../shared/ui/route-states";
@@ -17,6 +15,7 @@ import { MobileBoard } from "./mobile-board";
 import { DeferredWork } from "./deferred-work";
 import { useDeferredWork } from "../hooks/use-deferred-work";
 import { useRecentlyCupped } from "../hooks/use-recently-cupped";
+import { useCurrentWork } from "../hooks/use-current-work";
 
 /**
  * The Todo tab, ported from the design's three-column board plus the two
@@ -43,9 +42,9 @@ const COLUMNS = [
 ] as const;
 
 export function Worklist() {
-  const { data, loading, error } = useQuery(WorkListQuery);
-  // Deferred work comes over REST, beside the GraphQL board rather than inside
-  // it: these are things that happen LATER, and the board is about now.
+  const { projection, lots, loading, error } = useCurrentWork();
+  // Deferred work is a separate durable resource: these are things that happen
+  // LATER, while the board is about now.
   const deferred = useDeferredWork();
   // A roast list, from the endpoint that owns roast lists.
   const recentlyCupped = useRecentlyCupped();
@@ -58,11 +57,11 @@ export function Worklist() {
 
   if (error) return <AppErrorBoundary error={error} />;
 
-  const items = data?.workItems ?? [];
+  const items = projection.workItems;
 
   // Shared by the desktop band and the mobile board, which differ in layout
   // rather than in what they show.
-  const cupReferences = (data?.attention.cupReferenceRoasts ?? []).map(
+  const cupReferences = projection.attention.cupReferenceRoasts.map(
     (roast) => ({
       id: roast.id,
       batch: roast.batch,
@@ -73,14 +72,13 @@ export function Worklist() {
       cuppingVerdict: roast.cuppingVerdict,
     }),
   );
-  const rechecks = (data?.attention.recheckTolerance ?? []).map((row) => ({
+  const rechecks = projection.attention.recheckTolerance.map((row) => ({
     lotId: row.greenLot.id,
     lotName: row.greenLot.name,
     missedCount: row.missedCount,
     worstDryDeltaSeconds: row.worstDryDeltaSeconds,
   }));
   const recent = recentlyCupped.rows;
-  const lots = data?.greenLots ?? [];
   const today = new Date().toISOString().slice(0, 10);
 
   return (
@@ -104,7 +102,7 @@ export function Worklist() {
         </button>
       </PageHeader>
 
-      {loading && !data ? <RoutePending /> : null}
+      {loading ? <RoutePending /> : null}
 
       <div
         data-layout="board-desktop"

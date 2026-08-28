@@ -16,8 +16,8 @@ import type { AcceptedRoastPlanSnapshot } from "../../../shared/api/contracts";
  * assembling the same six arguments by hand is how one of them quietly stops
  * passing the reference roast.
  *
- * Takes the query result loosely rather than a generated type, so the codegen
- * shape can gain fields without this needing to know.
+ * Takes the read model loosely so its transport shape can gain fields without
+ * this presentational adapter needing to know.
  */
 export interface RunSheetRoast {
   batch: string;

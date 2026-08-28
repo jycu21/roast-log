@@ -40,9 +40,10 @@ export const VERDICT_LABEL: Record<CuppingVerdictValue, string> = {
  * The two axes read as one line in a table row: "Roast OK · not tasted yet".
  */
 export const formatReferenceStatus = (
-  execution: RoastExecutionValue,
+  execution: RoastExecutionValue | null,
   verdict: CuppingVerdictValue,
-): string => `${EXECUTION_LABEL[execution]} · ${VERDICT_LABEL[verdict]}`;
+): string =>
+  `${execution === null ? "Not assessed" : EXECUTION_LABEL[execution]} · ${VERDICT_LABEL[verdict]}`;
 
 export const EXECUTION_TIP =
   "Stalled = the roast had a major energy failure (e.g. it stalled before " +

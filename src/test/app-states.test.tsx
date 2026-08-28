@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import { delay, graphql, http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { renderApp } from "./render";
 import { server } from "./server";
 
@@ -51,7 +51,7 @@ describe("application states", () => {
   });
 
   it("survives a transport-level failure", async () => {
-    server.use(graphql.query("RoasterList", () => HttpResponse.error()));
+    server.use(http.get("/api/machines", () => HttpResponse.error()));
 
     renderApp("/roasters");
     expect(

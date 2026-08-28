@@ -5,9 +5,9 @@ import type { DeferredWorkItem } from "../../../shared/api/contracts";
 /**
  * The deferred work list, over REST.
  *
- * Its failure is deliberately quiet: the Todo board is the page's job and comes
- * from GraphQL, so a REST hiccup must not take the whole tab down. An empty
- * list and a reported error are better than a blank page.
+ * Its failure is deliberately quiet: current work is the page's primary job,
+ * so a deferred-work hiccup must not take the whole tab down. An empty list and
+ * a reported error are better than a blank page.
  */
 export function useDeferredWork() {
   const [items, setItems] = useState<DeferredWorkItem[]>([]);
