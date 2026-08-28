@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ApolloProvider } from "@apollo/client/react";
 import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { apolloClient } from "./shared/apollo/client";
-import { useMockApi } from "./shared/config/env";
+import { mockApiMode } from "./shared/config/env";
 import { AppErrorBoundary } from "./shared/errors/app-error-boundary";
 import { RoutePending, RouteNotFound } from "./shared/ui/route-states";
 import { routeTree } from "./routeTree.gen";
@@ -26,12 +26,24 @@ declare module "@tanstack/react-router" {
 }
 
 async function start() {
-  // Isolated local development only. MSW is not an API and it is not security
-  // for anything deployed (§3, §11) — a production build must talk to a real
-  // backend with real authorization.
-  if (import.meta.env.DEV && useMockApi) {
+  /**
+   * Development only, and never for `/api`.
+   *
+   * The roast log's own data — roasts, events, plans, outcomes, artifacts — is
+   * served over REST by the real local service backed by SQLite and a real
+   * artifact directory. MSW covers the screens still on GraphQL, which have no
+   * durable implementation yet and are mocked rather than broken.
+   *
+   * A production build starts no mock at all.
+   */
+  if (import.meta.env.DEV) {
     const { startMockApi } = await import("./test/browser");
-    await startMockApi();
+    await startMockApi(mockApiMode);
+    console.info(
+      mockApiMode === "ALL"
+        ? "[roast-log] MOCK MODE — nothing you enter is saved anywhere."
+        : "[roast-log] REST is the real local API (SQLite). Roasters and the Todo board's current-work/attention views are still mocked and are not durable.",
+    );
   }
 
   const container = document.getElementById("root");

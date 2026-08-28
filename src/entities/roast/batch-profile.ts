@@ -1,6 +1,7 @@
 import type { ChargeTarget, Machine } from "./machine";
 import { sourced, type NumberSourceValue, type Sourced } from "./number-source";
 import type { Range, RoastEventValue, StepTrigger } from "./step-trigger";
+import type { BatchPriorProfileState } from "./batch-prior-metadata";
 
 export type { Range } from "./step-trigger";
 
@@ -92,6 +93,8 @@ export interface MachineBatchProfile {
   nominalBatchSizeG: number;
   /** Bumped on every calibration write, so a stale write is rejected. */
   revision: number;
+  /** Null for legacy profiles materialised before versioned batch priors. */
+  batchPrior: BatchPriorProfileState | null;
 
   charge: Record<BiasValue, Sourced<ChargeTarget>>;
   baseSequence: ProfileControlSequence;
@@ -534,6 +537,7 @@ export const authoredStartingProfiles = (
     machineId: machine.name,
     nominalBatchSizeG,
     revision: 0,
+    batchPrior: null,
 
     charge: {
       GENTLER: chargeAt(209),

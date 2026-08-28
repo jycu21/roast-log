@@ -49,7 +49,10 @@ const chooseProfile = async (
 ) => {
   await user.click(await within(dialog).findByRole("button", { name: machine }));
   await user.click(await within(dialog).findByRole("button", { name: grams }));
-  await within(dialog).findByText(/starting guess from this batch profile/i);
+  // The basis headline is what now marks a settled plan. It replaced the old
+  // prose sentence: the operator needs the CATEGORY at a glance, and "New
+  // coffee · Starting plan" says it without the resolver's vocabulary.
+  await within(dialog).findByText("New coffee");
 };
 
 const PLAN_FIELDS = ["Charge", "Drying", "Maillard", "Development", "ΔBT"];
@@ -260,9 +263,7 @@ describe("same-lot planning choices", () => {
       }),
     );
 
-    expect(
-      await within(dialog).findByText(/starting guess from this batch profile/i),
-    ).toBeVisible();
+    expect(await within(dialog).findByText("New coffee")).toBeVisible();
     expect(within(dialog).getByLabelText("Charge")).toHaveValue("213");
     expect(within(dialog).getByRole("button", { name: /Save plan/ })).toBeEnabled();
   });

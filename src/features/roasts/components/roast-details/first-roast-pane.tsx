@@ -1,6 +1,5 @@
 import { useSearch } from "@tanstack/react-router";
-import { useQuery } from "@apollo/client/react";
-import { RoastListQuery } from "../../graphql/roasts.graphql";
+import { useRoastList } from "../../hooks/use-roast-api";
 import { toRoastFilter, toRoastSort } from "../../lib/roast-filter";
 import { RoastDetails } from "./roast-details";
 
@@ -16,15 +15,13 @@ import { RoastDetails } from "./roast-details";
  */
 export function FirstRoastPane() {
   const search = useSearch({ from: "/roasts" });
-  const { data } = useQuery(RoastListQuery, {
-    variables: {
-      filter: toRoastFilter(search),
-      sort: toRoastSort(search),
-      first: 25,
-    },
+  const { data } = useRoastList({
+    filter: toRoastFilter(search),
+    sort: toRoastSort(search),
+    first: 25,
   });
 
-  const first = data?.roasts.edges[0]?.node;
+  const first = data?.rows[0];
 
   if (!first) {
     return (

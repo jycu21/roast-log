@@ -6,15 +6,14 @@
  * until cupping. So the photo is not a nice-to-have on this form — it is the
  * form's reason to exist.
  *
- * There is no upload endpoint yet. The API design puts one behind a presigned
- * PUT to R2: the Worker signs a URL, the browser PUTs the file straight to the
- * bucket, and the resulting object URL comes back as the roast's
- * `curvePhotoUrl`. Until that Worker exists this hands back a `blob:` URL,
- * which the detail pane renders exactly like a real one and which dies with
- * the tab — the same deal as everything else the MSW mock stands in for.
+ * WHAT IS LEFT HERE IS THE REJECTION RULE, and only that. The upload itself is
+ * now a real one: POST to the roast's artifacts, bytes stored on the server,
+ * metadata in the database. The old `uploadCurvePhoto` handed back a `blob:`
+ * URL that rendered exactly like a stored artifact and died with the tab, which
+ * is the one failure this screen cannot afford — a roaster believing they have
+ * a picture of a roast they cannot photograph twice.
  *
- * This is the ONLY place a File becomes a URL, so swapping it for the real
- * upload is a one-function change.
+ * The picture stays a REFERENCE either way. Nothing reads a curve off it.
  */
 
 /** Anything larger is a screenshot of something other than a roast curve. */
@@ -24,8 +23,4 @@ export function photoRejection(file: File): string | null {
   if (!file.type.startsWith("image/")) return "That is not an image.";
   if (file.size > MAX_PHOTO_BYTES) return "That photo is over 12 MB.";
   return null;
-}
-
-export function uploadCurvePhoto(file: File): Promise<string> {
-  return Promise.resolve(URL.createObjectURL(file));
 }

@@ -1,18 +1,12 @@
 import { useEffect, useId, useState } from "react";
-import { useMutation, useQuery } from "@apollo/client/react";
-import {
-  RoastEntryOptionsQuery,
-  SaveRoastPlanMutation,
-  type LogRoastData,
-} from "../../graphql/roasts.graphql";
-import { useLogRoast } from "../../hooks/use-log-roast";
-import { photoRejection, uploadCurvePhoto } from "../../lib/curve-photo";
+import { useRoastContext } from "../../hooks/use-roast-api";
+import { photoRejection } from "../../lib/curve-photo";
 import { useModalShell } from "../../../../shared/ui/use-modal-shell";
-import { onSaved } from "../../../../shared/lib/on-saved";
 import { api } from "../../../../shared/api/client";
 import type {
   ResolvePlanAction,
   ResolvePlanResponse,
+  RoastListRow,
 } from "../../../../shared/api/contracts";
 import type { MachineBatchProfile } from "../../../../entities/roast/batch-profile";
 import { PlanStep } from "./plan-step";
@@ -27,6 +21,11 @@ import {
   type PlanDraft,
 } from "../../lib/plan-draft";
 import { selectMachine, type ProfileOption } from "../../lib/machine-selection";
+import {
+  experimentReady,
+  planDifferenceSentence,
+  type ExperimentDraft,
+} from "../../lib/experiment-prefill";
 import {
   machineFromApi,
   profileFromApi,
@@ -67,15 +66,16 @@ export function QuickEntry({
   useModalShell(onDismiss);
   const titleId = useId();
 
-  const { data } = useQuery(RoastEntryOptionsQuery);
-  const [logRoast, { loading: saving, error }] = useLogRoast();
+  const { data } = useRoastContext();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
 
   const [bean, setBean] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  const lots = data?.greenLots ?? [];
+  const lots = data?.lots ?? [];
   const typed = bean.trim();
   const matched = lots.find(
     (lot) => lot.name.toLowerCase() === typed.toLowerCase(),
@@ -114,6 +114,15 @@ export function QuickEntry({
     useState<MachineBatchProfile | null>(null);
   const [machineReadError, setMachineReadError] = useState<string | null>(null);
   const [profileReadError, setProfileReadError] = useState<string | null>(null);
+  // OFF by default, and null rather than an empty draft: quick entry's normal
+  // path must stay exactly as it was for a roast nobody is testing anything on.
+  const [experiment, setExperiment] = useState<ExperimentDraft | null>(null);
+  const [baselineOptions, setBaselineOptions] = useState<RoastListRow[]>([]);
+  const [baselineMaillard, setBaselineMaillard] = useState<string | null>(null);
+  // Set once the roast itself is saved, so a failed artifact or experiment can
+  // be retried without logging the roast twice.
+  const [savedRoastId, setSavedRoastId] = useState<string | null>(null);
+  const [photoAttached, setPhotoAttached] = useState(false);
   const [planResolution, setPlanResolution] =
     useState<ResolvePlanResponse | null>(null);
   const [planResolutionError, setPlanResolutionError] = useState<string | null>(null);
@@ -124,7 +133,6 @@ export function QuickEntry({
     cupGoal: PlanDraft["cupGoal"];
     action: ResolvePlanAction;
   }>();
-  const [savePlan] = useMutation(SaveRoastPlanMutation);
 
   // Planning is requested by PROFILE IDENTITY, never by batch size. Two
   // machines may both have a profile at 600 g, and 598 g on the scale is not a
@@ -239,21 +247,35 @@ export function QuickEntry({
   }, [matched?.id, plan?.cupGoal, profileId]);
 
   useEffect(() => {
+    // The VALUES clear immediately — a plan resolved against 600 g must never
+    // sit on screen under a 1000 g heading. The LOADING FLAG does not, and that
+    // distinction is what stops the screen flickering.
+    //
+    // Selecting a profile runs this effect twice: once when the id changes, and
+    // again when `api.profile` returns the full profile it waits on. Setting
+    // loading false on the first pass left a window where nothing was loading,
+    // erroring or resolved — so the whole "where this plan comes from" section
+    // unmounted and the dialog collapsed, then grew back a frame later.
     setPlanResolution(null);
     setPlanResolutionError(null);
-    setPlanResolutionLoading(false);
     setPlan((draft) => draft ? withoutResolvedPlan(draft) : draft);
 
-    if (!planOpen || profileId === null || chosenProfile?.id !== profileId) return;
+    const willResolve =
+      planOpen && profileId !== null && matchedLotId !== null;
+    setPlanResolutionLoading(willResolve);
+
+    if (!planOpen || profileId === null) return;
     if (matchedLotId === null) {
       setPlanResolutionError(
         "Automatic planning needs a saved green lot. Save this new lot first, or skip the plan.",
       );
       return;
     }
+    // Still waiting on the full profile. Loading stays true across the gap so
+    // the section holds its place rather than vanishing and returning.
+    if (chosenProfile?.id !== profileId) return;
 
     let current = true;
-    setPlanResolutionLoading(true);
     const applicableAction =
       planAction?.profileId === profileId &&
       planAction.greenLotId === matchedLotId &&
@@ -288,6 +310,64 @@ export function QuickEntry({
     };
   }, [chosenProfile?.id, matchedLotId, plan?.cupGoal, planAction, planOpen, profileId]);
 
+  /**
+   * The roasts a baseline can be chosen FROM — real records, never typed ids.
+   *
+   * This lot's own batches first, because "the same coffee, roasted
+   * differently" is what an experiment is almost always against. If the lot is
+   * new, the most recent roasts are still real records worth testing against.
+   */
+  // Extracted so the dependency list is two plain values a linter can check.
+  // An expression in the array is one nobody can statically compare.
+  const experimentOpen = experiment !== null;
+  const matchedLotSlug = matched?.slug ?? null;
+  useEffect(() => {
+    if (!experimentOpen) return;
+    let current = true;
+    void api
+      .roasts(
+        matchedLotSlug
+          ? { filter: { lotSlugs: [matchedLotSlug] }, first: 8 }
+          : { first: 8 },
+      )
+      .then((read) => {
+        if (!current) return;
+        setBaselineOptions(read.rows);
+      })
+      .catch(() => {
+        if (current) setBaselineOptions([]);
+      });
+    return () => {
+      current = false;
+    };
+  }, [experimentOpen, matchedLotSlug]);
+
+  /**
+   * The baseline's own Maillard window, read from its saved plan.
+   *
+   * Only so the difference between two ALREADY-DECIDED windows can be offered
+   * as a sentence. A baseline with no saved plan simply offers nothing.
+   */
+  const baselineRoastId = experiment?.baselineRoastId ?? null;
+  useEffect(() => {
+    setBaselineMaillard(null);
+    if (baselineRoastId === null) return;
+    let current = true;
+    void api
+      .roast(baselineRoastId)
+      .then((read) => {
+        if (current) setBaselineMaillard(read.plan?.maillard.display ?? null);
+      })
+      .catch(() => {
+        if (current) setBaselineMaillard(null);
+      });
+    return () => {
+      current = false;
+    };
+  }, [baselineRoastId]);
+
+  const suggestedChange = planDifferenceSentence(plan?.maillard, baselineMaillard);
+
   const attach = (file: File | undefined) => {
     if (!file) return;
     const rejection = photoRejection(file);
@@ -295,138 +375,84 @@ export function QuickEntry({
     setPhoto(rejection ? null : file);
   };
 
+  /**
+   * The experiment, saved AFTER the roast and after the plan it was built
+   * around.
+   *
+   * That order is the only correct one: the accepted plan is authoritative, the
+   * roast is what the experiment points at, and describing a test never
+   * re-resolves the plan or edits a resolved value to match the prose.
+   *
+   * Deferring the conclusion is part of saying "I am testing this" — an
+   * experiment is the one thing that always owes an answer later.
+   */
+  const saveExperiment = async (roastId: string): Promise<void> => {
+    if (!experiment || !experimentReady(experiment)) return;
+    await api.createExperiment({
+      hypothesis: experiment.hypothesis.trim(),
+      baselineRoastId: experiment.baselineRoastId!,
+      intendedChange: experiment.intendedChange.trim(),
+      roastId,
+      conclusionTask: {},
+    });
+  };
+
   const submit = async (attach: PlanDraft | null = null) => {
     // A plan's numbers all belong to a batch profile. Saving one without it
     // would store figures with nothing to say where they came from.
     const planToSave =
       attach && chosenProfile && planResolution?.resolvedPlan ? attach : null;
-    // Uploading before the mutation, not after: `curvePhotoUrl` is part of the
-    // roast, and a save that succeeds without its photo is the one failure
-    // this screen cannot afford.
-    const curvePhotoUrl = photo ? await uploadCurvePhoto(photo) : null;
+    setSaving(true);
+    setError(null);
+    try {
+      const display =
+        planToSave && chosenProfile ? draftToPlan(planToSave, chosenProfile) : null;
 
-    onSaved(
-      logRoast({
-        variables: {
-          input: {
+      // Already logged, and only the experiment failed. Retrying must not log
+      // the same roast a second time.
+      const roastId =
+        savedRoastId ??
+        (
+          await api.createRoast({
             greenLotId: matched?.id ?? null,
-            // The design lets you save with the box empty and files it under
-            // "Untitled lot" — the point being that a roast you have not named
-            // is still a roast that happened. Renaming it is one field in the
-            // edit form.
             newLotName: matched ? null : typed || "Untitled lot",
             roasterId: planToSave?.machineId ?? null,
-            machineBatchProfileId:
-              planToSave?.machineBatchProfileId ?? null,
+            machineBatchProfileId: planToSave?.machineBatchProfileId ?? null,
             roastDate: new Date().toISOString().slice(0, 10),
             greenInGrams: null,
-            curvePhotoUrl,
-          },
-        },
-        // The cast is load-bearing and narrow. The codegen client preset strips
-        // __typename from result types, but Apollo needs it at runtime to
-        // normalise an optimistic write — without it `cache.identify` returns
-        // undefined and the update callback silently does nothing. So the
-        // object carries __typename and is asserted back to the generated
-        // shape.
-        optimisticResponse: {
-          logRoast: {
-            __typename: "LogRoastPayload",
-            roast: {
-              __typename: "Roast",
-              id: `optimistic-${Date.now()}`,
-              batch: "··",
-              roastDate: new Date().toISOString().slice(0, 10),
-              status: "DRAFT",
-              greenLot: {
-                __typename: "GreenLot",
-                id: matched?.id ?? `optimistic-lot-${typed}`,
-                name: matched?.name ?? typed,
-                slug: matched?.slug ?? typed.toLowerCase(),
-                origin: matched?.origin ?? null,
-                process: matched?.process ?? null,
-                processSlug: null,
-              },
-              roaster: null,
-              greenInGrams: null,
-              roastedOutGrams: null,
-              firstCrackSeconds: null,
-              dropSeconds: null,
-              machineBatchProfileId:
-                planToSave?.machineBatchProfileId ?? null,
-              dryEndSeconds: null,
-              dryEndTempC: null,
-              turningPointSeconds: null,
-              turningPointTempC: null,
-              chargeTempC: null,
-              firstCrackTempC: null,
-              dropTempC: null,
-              weightLossPct: null,
-              developmentSeconds: null,
-              totalSeconds: null,
-              dtrPct: null,
-              deltaBtC: null,
-              // A roast logged mid-roast has no plan, has not stalled, has not
-              // been cupped and is nobody's reference yet. All four are the
-              // server's to change later; none is a guess.
-              plan: null,
-              execution: "CLEAN",
-              cuppingVerdict: "NOT_YET_CUPPED",
-              isReference: false,
-              advisor: null,
-              curvePhotoUrl,
-              notes: null,
-              tastingNotes: [],
-              cupping: null,
-            },
-            // The lot's remaining weight is NOT predicted here. The server owns
-            // it, and guessing would flash a wrong number before correcting
-            // itself — see §7.
-            greenLot: {
-              __typename: "GreenLot",
-              id: matched?.id ?? `optimistic-lot-${typed}`,
-              remainingGrams: matched?.remainingGrams ?? 0,
-              stats: {
-                __typename: "GreenLotStats",
-                roastCount: 0,
-                scoredCount: 0,
-                averageScore: null,
-                bestScore: null,
-                bestBatch: null,
-                spread: null,
-                lastRoastedAt: null,
-              },
-            },
-            roaster: null,
-            removedWorkItemId: null,
-            createdWorkItem: null,
-          },
-        } as LogRoastData,
-      }),
-      (result) => {
-        const saved = result?.data?.logRoast.roast;
-        // The plan can only be written once the roast has an id, so this is a
-        // second round trip rather than part of logRoast. Failing here must not
-        // lose the roast — it is already saved — so the plan write is awaited
-        // separately and the overlay closes either way.
-        if (planToSave && chosenProfile && saved) {
-          onSaved(
-            savePlan({
-              variables: {
-                input: {
-                  roastId: saved.id,
-                  ...draftToPlan(planToSave, chosenProfile),
-                  referenceRoastId: planToSave.referenceRoastId,
-                },
-              },
-            }),
-            () => undefined,
-          );
-        }
-        onLogged?.(saved?.id ?? null);
-        onDismiss();
-      },
-    );
+            // The curve is an ARTIFACT, uploaded below once the roast exists.
+            // The legacy URL field stays null for anything logged from here.
+            curvePhotoUrl: null,
+            plan:
+              display && planToSave && planResolution
+                ? {
+                    resolution: planResolution,
+                    display: {
+                      ...display,
+                      referenceRoastId: planToSave.referenceRoastId,
+                    },
+                    acceptedAt: new Date().toISOString(),
+                  }
+                : null,
+          })
+        ).roast.id;
+      setSavedRoastId(roastId);
+
+      // Real bytes, after the roast they belong to. A failure here leaves the
+      // roast saved and says so, rather than pretending the photo was stored.
+      if (photo && !photoAttached) {
+        await api.attach(roastId, photo, { kind: "CURVE_SCREENSHOT" });
+        setPhotoAttached(true);
+      }
+
+      await saveExperiment(roastId);
+      onLogged?.(roastId);
+      onDismiss();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason : new Error("Roast creation failed."));
+    } finally {
+      setSaving(false);
+    }
   };
 
   // Built from the DRAFT, so the sheet reflects what is on screen rather than
@@ -437,6 +463,7 @@ export function QuickEntry({
       ? buildRunSheet({
           machine: chosenMachine,
           sequence: planResolution.resolvedPlan.resolvedSequence,
+          cues: planResolution.resolvedPlan.resolvedCues,
           plan: resolvePlan(draftToPlan(plan, chosenProfile), chosenProfile)!,
           lotName: matched?.name ?? (typed || "Untitled lot"),
           reference: null,
@@ -515,11 +542,22 @@ export function QuickEntry({
                 });
             }}
             machineProfileError={machineReadError ?? profileReadError}
+            experiment={experiment}
+            onExperimentChange={setExperiment}
+            baselineOptions={baselineOptions}
+            suggestedChange={suggestedChange}
             onBack={() => setPlan(null)}
             onSkip={() => void submit(null)}
             onSave={() => void submit(plan)}
             onRunSheet={() => setRunSheetOpen(true)}
             saving={saving}
+            error={
+              error
+                ? savedRoastId
+                  ? `The roast was saved. The rest was not: ${error.message} Try again.`
+                  : error.message
+                : null
+            }
           />
         ) : (
           <>

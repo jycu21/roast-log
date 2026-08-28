@@ -1,10 +1,10 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useQuery } from "@apollo/client/react";
-import {
-  GreenLotListQuery,
-  type GreenLotSort,
-  type GreenLotSortField,
-} from "../graphql/green-lots.graphql";
+import { useGreenLots } from "../hooks/use-green-lots";
+import type {
+  GreenLot,
+  GreenLotSort,
+  GreenLotSortField,
+} from "../../../shared/api/contracts";
 import {
   GREEN_LOT_SORT_FIELDS,
   type GreenLotSearch,
@@ -64,24 +64,13 @@ function toSort(search: GreenLotSearch): GreenLotSort | undefined {
   };
 }
 
-type ListedLot = {
-  stats: {
-    roastCount: number;
-    scoredCount: number;
-    bestScore: number | null;
-    bestBatch: string | null;
-    lastRoastedAt: string | null;
-  };
-  arrivalDate: string | null;
-};
-
 /**
  * The line under the bean name. Three states, and which one you get says what
  * the lot is for: a scored lot advertises its best batch, an unscored one says
  * how much you have roasted without judging it, and a fresh one says when it
  * arrived. Stock is deliberately not in here — weights come later.
  */
-function subLine(lot: ListedLot): string {
+function subLine(lot: GreenLot): string {
   const { stats } = lot;
   const last = stats.lastRoastedAt ? formatDayMonth(stats.lastRoastedAt) : EMPTY;
 
@@ -100,13 +89,11 @@ export function GreenLotTable() {
   const search = useSearch({ from: "/green-lots" });
   const navigate = useNavigate({ from: "/green-lots" });
 
-  const { data, loading, error } = useQuery(GreenLotListQuery, {
-    variables: { sort: toSort(search) },
-  });
+  // ONE authority. These are the same rows, from the same table, that
+  // POST /api/plans/resolve reads a lot's density and moisture out of.
+  const { lots, loading, error } = useGreenLots(toSort(search));
 
   if (error) return <AppErrorBoundary error={error} />;
-
-  const lots = data?.greenLots ?? [];
 
   const cycle = (column: GreenLotSortParam) => {
     const next = nextSortState({ sort: search.sort, dir: search.dir }, column);
@@ -155,7 +142,7 @@ export function GreenLotTable() {
         ))}
       </div>
 
-      {loading && !data ? <RoutePending /> : null}
+      {loading && lots.length === 0 ? <RoutePending /> : null}
       {!loading && lots.length === 0 ? (
         <EmptyState>No green coffee on the books yet.</EmptyState>
       ) : null}

@@ -14,6 +14,9 @@ import {
 import { scoreColorClass, KEEP_THRESHOLD } from "../../../entities/roast/score";
 import { AttentionBand } from "./attention-band";
 import { MobileBoard } from "./mobile-board";
+import { DeferredWork } from "./deferred-work";
+import { useDeferredWork } from "../hooks/use-deferred-work";
+import { useRecentlyCupped } from "../hooks/use-recently-cupped";
 
 /**
  * The Todo tab, ported from the design's three-column board plus the two
@@ -41,6 +44,11 @@ const COLUMNS = [
 
 export function Worklist() {
   const { data, loading, error } = useQuery(WorkListQuery);
+  // Deferred work comes over REST, beside the GraphQL board rather than inside
+  // it: these are things that happen LATER, and the board is about now.
+  const deferred = useDeferredWork();
+  // A roast list, from the endpoint that owns roast lists.
+  const recentlyCupped = useRecentlyCupped();
   const navigate = useNavigate();
   // The design puts the same Log roast button on this page and on the log, both
   // opening the same overlay. The overlay belongs to the roasts feature and
@@ -71,7 +79,7 @@ export function Worklist() {
     missedCount: row.missedCount,
     worstDryDeltaSeconds: row.worstDryDeltaSeconds,
   }));
-  const recent = data?.roasts.edges ?? [];
+  const recent = recentlyCupped.rows;
   const lots = data?.greenLots ?? [];
   const today = new Date().toISOString().slice(0, 10);
 
@@ -198,6 +206,8 @@ export function Worklist() {
         recheckTolerance={rechecks}
       />
 
+      <DeferredWork items={deferred.items} />
+
       <div data-layout="attention-desktop" className="hidden lg:block">
       <AttentionBand
         cupReferenceRoasts={cupReferences}
@@ -216,7 +226,7 @@ export function Worklist() {
           >
             Recently cupped
           </h2>
-          {recent.map(({ node }) => (
+          {recent.map((node) => (
             <Link
               key={node.id}
               to="/roasts/$roastId"
@@ -228,7 +238,9 @@ export function Worklist() {
                 {node.greenLot.name}
               </span>
               <span className="text-right font-mono text-12 text-muted">
-                {node.dtrPct == null ? EMPTY : formatPercent(node.dtrPct)}
+                {node.metrics.dtrPct == null
+                  ? EMPTY
+                  : formatPercent(node.metrics.dtrPct)}
               </span>
               <span
                 className={`text-right font-mono text-16 font-semibold ${scoreColorClass(

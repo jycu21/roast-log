@@ -12,39 +12,42 @@ const PROFILE = authoredStartingProfiles(M10_CONFIG).find(
 )!;
 
 /**
- * The run sheet's derivation.
+ * The run sheet as a PROJECTION of a resolved plan.
  *
  * The 600 g profile + omni gives drying 5:15–5:35 and Maillard 3:05–3:25, so
- * first crack projects to 8:20–9:00 and the drop to 9:35–10:30. Every number
- * below follows from those, and is checkable by hand.
+ * first crack projects to 8:20–9:00. Those are the plan's own windows and they
+ * appear in `expectedPhases` — NOT as a per-step timetable, which is the thing
+ * this file used to fabricate.
  */
 const highOmni = resolvePlan(null, PROFILE)!;
 const planned = resolvePlan(planDefaults(PROFILE, "STRONGER", "OMNI"), PROFILE)!;
 
 type SheetInput = Parameters<typeof buildRunSheet>[0];
 
-const SEQUENCE = resolveMachinePlan({
+const MACHINE_PLAN = resolveMachinePlan({
   machine: M10_CONFIG,
   profile: PROFILE,
   chargeBias: "STANDARD",
   earlyEnergyBias: "STANDARD",
   cupGoal: CUP_GOAL_OFFSETS.OMNI,
   heuristic: GENERIC_V1,
-}).resolvedSequence;
+});
 
 const sheet = (over: Partial<SheetInput> = {}) =>
   buildRunSheet({
     plan: highOmni,
     machine: M10_CONFIG,
-    sequence: SEQUENCE,
+    sequence: MACHINE_PLAN.resolvedSequence,
+    cues: MACHINE_PLAN.resolvedCues,
     lotName: "Kenya Kiambu AA",
     ...over,
   });
 
-const rowFor = (
-  built: ReturnType<typeof buildRunSheet>,
-  stage: string,
-) => built.rows.find((row) => row.stage === stage);
+const rowFor = (built: ReturnType<typeof buildRunSheet>, stage: string) =>
+  built.rows.find((row) => row.stage === stage);
+
+const phaseFor = (built: ReturnType<typeof buildRunSheet>, label: string) =>
+  built.expectedPhases.find((phase) => phase.label === label);
 
 describe("run sheet stages", () => {
   it("walks preheat to drop in seventeen stages", () => {
@@ -52,25 +55,6 @@ describe("run sheet stages", () => {
     expect(built.rows).toHaveLength(17);
     expect(built.rows[0]?.stage).toBe("Preheat");
     expect(built.rows.at(-1)?.stage).toBe("Drop");
-  });
-
-  it("takes the drying window straight off the plan", () => {
-    expect(rowFor(sheet(), "Dry end")?.eta).toBe("~5:15–5:35");
-  });
-
-  it("projects first crack as drying + Maillard", () => {
-    expect(rowFor(sheet(), "First crack")?.eta).toBe("~8:20–9:00");
-  });
-
-  it("projects the drop as first crack + development", () => {
-    // 8:20 + 1:15 = 9:35, 9:00 + 1:30 = 10:30.
-    expect(rowFor(sheet(), "Drop")?.eta).toBe("~9:35–10:30");
-  });
-
-  it("gates dry end on a bead temperature, not a clock", () => {
-    // The rate half is gone: "RoR 6-7" was an invented target that contradicted
-    // this file's own temperatures. The bead reading is the cue.
-    expect(rowFor(sheet(), "Dry end")?.condition).toBe("BT ~165°");
   });
 
   it("gives a setting for each of the MACHINE's channels at every stage", () => {
@@ -90,7 +74,10 @@ describe("run sheet stages", () => {
 
     // Preheat sets no heater value. The column stays, and "leave it alone" is
     // a dash rather than a zero — the Drop step's real 0 must not look alike.
-    expect(rowFor(built, "Preheat")?.cells[0]).toEqual({ channelId: "heater", text: "—" });
+    expect(rowFor(built, "Preheat")?.cells[0]).toEqual({
+      channelId: "heater",
+      text: "—",
+    });
 
     // The drum never moves, and it prints in RPM rather than as a percentage.
     expect(built.rows.every((row) => row.cells[2]?.text === "80 RPM")).toBe(true);
@@ -108,28 +95,97 @@ describe("run sheet stages", () => {
   });
 });
 
-describe("bead temperatures", () => {
-  it("asks for a first crack reading when the lot has never logged one", () => {
-    const built = sheet();
-    expect(rowFor(built, "First crack")?.condition).toBe(
-      "log it — becomes this lot's number",
-    );
-    expect(rowFor(built, "FC + 0:20")?.condition).toBe("after first crack");
-    // The drop falls back to the goal's ΔBT rather than a bare number.
-    expect(rowFor(built, "Drop")?.condition).toBe("FC + 6–7°");
+/**
+ * The regression this whole rewrite exists to prevent.
+ *
+ * Every one of these assertions failed before, and each records a different
+ * way the sheet used to invent a schedule out of a semantic trigger.
+ */
+describe("no fabricated clock schedule", () => {
+  it("gives no row an ETA of any kind", () => {
+    for (const row of sheet().rows)
+      expect(row).not.toHaveProperty("eta");
   });
 
-  it("uses the lot's last logged bead temps when it has them", () => {
-    const built = sheet({
-      lastLoggedBeadTemps: { firstCrackTempC: 196, dropTempC: 201 },
-    });
-    expect(rowFor(built, "First crack")?.condition).toBe("BT 196°");
-    expect(rowFor(built, "FC + 0:20")?.condition).toBe("BT ~198°");
-    expect(rowFor(built, "Drop")?.condition).toBe("BT 201°");
+  it("never prints a clock time as a step's condition", () => {
+    // A cue is a temperature or an offset from an event. An absolute m:ss in
+    // this column is the interpolation coming back.
+    for (const row of sheet().rows)
+      expect(row.condition).not.toMatch(/^~?\d+:\d{2}/);
+  });
+
+  it("keeps the plan's real windows as phases, not as steps", () => {
+    const built = sheet();
+    expect(phaseFor(built, "Drying")?.window).toBe("5:15–5:35");
+    expect(phaseFor(built, "Maillard")?.window).toBe("3:05–3:25");
+    expect(phaseFor(built, "First crack")?.window).toBe("8:20–9:00");
+    // Six windows, and not one of them is attached to a step.
+    expect(built.expectedPhases).toHaveLength(6);
   });
 });
 
-describe("a reference roast", () => {
+describe("semantic cues", () => {
+  it("gates dry end on a bead temperature, not a clock", () => {
+    expect(rowFor(sheet(), "Dry end")?.condition).toBe("at dry end");
+  });
+
+  it("says what a phase fraction actually means", () => {
+    // MAILLARD 0.45 is 45% through the configured dry-end→FC SENSOR span, not
+    // 45% of Maillard's elapsed time. The wording has to survive that.
+    const mid = rowFor(sheet(), "Mid Maillard")?.condition;
+    expect(mid).toMatch(/45% through Maillard range/);
+    expect(mid).toMatch(/~\d+°/);
+  });
+
+  it("rounds a derived temperature to whole degrees", () => {
+    // 165 + 0.45 × (193 − 165) = 177.6. Printing the decimal would make two
+    // guessed anchors look like a reading.
+    const mid = rowFor(sheet(), "Mid Maillard")?.condition ?? "";
+    expect(mid).toContain("178");
+    expect(mid).not.toContain("177.6");
+  });
+
+  it("names the anchors nobody has measured, once", () => {
+    const built = sheet();
+    expect(built.unmeasuredAnchors).toContain("dry end");
+    expect(built.unmeasuredAnchors).toContain("first crack");
+    // Deduplicated — eight Maillard rows lean on the same two anchors.
+    expect(new Set(built.unmeasuredAnchors).size).toBe(
+      built.unmeasuredAnchors.length,
+    );
+  });
+
+  it("carries each condition's source so a guess can say so", () => {
+    expect(rowFor(sheet(), "Mid Maillard")?.conditionSource).toBe(
+      "STARTING_GUESS",
+    );
+    // An event fires when it fires. There is no number, so there is no source.
+    expect(rowFor(sheet(), "First crack")?.conditionSource).toBeNull();
+  });
+});
+
+describe("action prose", () => {
+  it("never reports telemetry the application does not have", () => {
+    const prose = [...sheet().rows.map((r) => r.action), ...RUN_SHEET_RULES].join(
+      " ",
+    );
+    // No rate-of-rise reading, and no claim about what BT is doing right now.
+    expect(prose).not.toMatch(/\bRoR\b/);
+    expect(prose).not.toMatch(/BT still climbing|bead temperature flattening/i);
+  });
+
+  it("writes guidance as intent rather than as observation", () => {
+    expect(rowFor(sheet(), "Mid Maillard")?.action).toMatch(
+      /Aim for easing momentum/,
+    );
+  });
+
+  it("keeps rate of rise out of the rules as a target", () => {
+    expect(RUN_SHEET_RULES.join(" ")).not.toMatch(/RoR (under|over) \d/);
+  });
+});
+
+describe("provenance", () => {
   const reference = {
     batch: "10",
     lotName: "Kenya Kiambu AA",
@@ -142,39 +198,16 @@ describe("a reference roast", () => {
     dropTempC: 201,
   };
 
-  it("collapses every window to that roast's actuals", () => {
+  it("says which roast the sheet was built on, in brass", () => {
     const built = sheet({ reference });
-    // Batch 10 dried at 5:06, cracked at 8:31, dropped at 9:43.
-    expect(rowFor(built, "Dry end")?.eta).toBe("~5:06");
-    expect(rowFor(built, "First crack")?.eta).toBe("~8:31");
-    expect(rowFor(built, "Drop")?.eta).toBe("~9:43");
-  });
-
-  it("takes charge and bead temps from it too", () => {
-    const built = sheet({ reference });
-    expect(rowFor(built, "Charge")?.condition).toBe("BT 214°");
-    expect(rowFor(built, "First crack")?.condition).toBe("BT 196°");
-  });
-
-  it("uses its turning point rather than the generic guess", () => {
-    expect(rowFor(sheet({ reference }), "Turning point")?.eta).toBe("~1:06");
-    expect(rowFor(sheet(), "Turning point")?.eta).toBe("~0:50–1:00");
-  });
-
-  it("says which roast the guides came from, in brass", () => {
-    const built = sheet({ reference });
-    expect(built.derivation).toBe(
-      "Time and BT guides from batch 10 · Kenya Kiambu AA",
-    );
+    expect(built.derivation).toBe("Built on batch 10 · Kenya Kiambu AA");
     expect(built.derivationToneClass).toBe("text-brass");
   });
-});
 
-describe("provenance", () => {
   it("flags a sheet built with no saved plan", () => {
     const built = sheet();
     expect(built.derivation).toContain("no plan saved");
-    // Amber, not muted — the times are defaults, not decisions.
+    // Amber, not muted — these are defaults, not decisions.
     expect(built.derivationToneClass).toBe("text-status-resting");
   });
 
@@ -193,19 +226,5 @@ describe("provenance", () => {
 
   it("falls back to Untitled lot", () => {
     expect(sheet({ lotName: "" }).lotName).toBe("Untitled lot");
-  });
-});
-
-describe("rate of rise is a cue, not a target", () => {
-  it("gates stages on bead temperature, never on a rate-of-rise number", () => {
-    // 165 to 193 across a 3:05-3:25 Maillard averages 8.6 degrees a minute, so
-    // the old "RoR 6-7 at dry end" contradicted this file's own temperatures.
-    for (const row of sheet().rows) expect(row.condition).not.toMatch(/RoR\s*[\d.]/);
-  });
-
-  it("keeps rate of rise in the rules as something to watch", () => {
-    const rules = RUN_SHEET_RULES.join(" ");
-    expect(rules).toMatch(/flattening|accelerating/i);
-    expect(rules).not.toMatch(/RoR (under|over) \d/);
   });
 });

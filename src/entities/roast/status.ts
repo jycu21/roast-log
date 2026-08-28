@@ -6,7 +6,13 @@
  * decisions the schema has no opinion about. `RoastStatusValue` is asserted
  * against the generated enum in features/roasts, so drift fails typecheck.
  */
-export const ROAST_STATUSES = ["DRAFT", "RESTING", "READY", "CUPPED"] as const;
+export const ROAST_STATUSES = [
+  "DRAFT",
+  "RESTING",
+  "READY",
+  "CUPPED",
+  "ABORTED",
+] as const;
 
 export type RoastStatusValue = (typeof ROAST_STATUSES)[number];
 
@@ -35,6 +41,11 @@ export const ROAST_STATUS_META: Record<RoastStatusValue, RoastStatusMeta> = {
     colorClass: "text-status-ready",
   },
   CUPPED: { label: "Cupped", hint: "Scored", colorClass: "text-status-cupped" },
+  ABORTED: {
+    label: "Aborted",
+    hint: "Terminated early",
+    colorClass: "text-status-draft",
+  },
 };
 
 /** Slug form used in URL filters: `?status=draft,ready`. */

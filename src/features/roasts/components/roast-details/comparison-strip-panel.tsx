@@ -28,7 +28,7 @@ export function ComparisonStripPanel({
   onRunSheet,
 }: {
   strip: ComparisonStrip;
-  execution: RoastExecutionValue;
+  execution: RoastExecutionValue | null;
   onExecution: (value: RoastExecutionValue) => void;
   onRunSheet: () => void;
 }) {

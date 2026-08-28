@@ -4,6 +4,7 @@ import { M10_CONFIG, M2_CONFIG } from "../../../entities/roast/machine";
 import { authoredStartingProfiles } from "../../../entities/roast/batch-profile";
 import { CUP_GOAL_OFFSETS } from "../../../entities/roast/cup-goal";
 import { GENERIC_V1 } from "../../../entities/roast/generic-v1";
+import { emptyTechnicalAssessment } from "../../../entities/roast/technical-assessment";
 import { selectFirstRoast, type SameLotRoast } from "./first-roast-selection";
 
 const profile = authoredStartingProfiles(M10_CONFIG).find((p) => p.nominalBatchSizeG === 800)!;
@@ -180,6 +181,24 @@ describe("what may be built on", () => {
   it("treats [] as a positive fact and builds on it happily", () => {
     const out = select({ sameLot: [past({ id: "21", cuppingVerdict: "APPROVED", isReference: true, corrections: [] })] });
     expect(out.basis.kind).toBe("COPIED_FROM_REFERENCE");
+  });
+
+  it("surfaces technical concern without inventing a new same-lot disqualification", () => {
+    const technicalAssessment = {
+      ...emptyTechnicalAssessment(),
+      assessmentState: "PARTIAL" as const,
+      observedDefects: [{ type: "TIPPING" as const, observed: true, note: null }],
+    };
+    const out = select({
+      sameLot: [past({
+        id: "21",
+        cuppingVerdict: "APPROVED",
+        isReference: true,
+        technicalAssessment,
+      })],
+    });
+    expect(out.basis.kind).toBe("COPIED_FROM_REFERENCE");
+    expect(out.history[0]?.technicalEligibility.status).toBe("NEEDS_REVIEW");
   });
 
   it("shows a reference from ANOTHER profile without copying it", () => {

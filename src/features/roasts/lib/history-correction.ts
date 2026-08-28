@@ -1,5 +1,7 @@
 import type { BiasValue } from "../../../entities/roast/batch-profile";
 import type { BandValue, GreenCoffeeFeatures } from "../../../entities/roast/generic-v1";
+import { technicalEligibilityFor } from "../../../entities/roast/evidence-eligibility";
+import type { TechnicalRoastAssessment } from "../../../entities/roast/technical-assessment";
 
 type Axis = "charge" | "earlyEnergy";
 
@@ -36,6 +38,7 @@ export interface CandidateRoast {
   finalEarlyEnergyBias: BiasValue | null;
   /** Present only so tests can prove nothing reads it. */
   chargeTempC?: number | null;
+  technicalAssessment?: TechnicalRoastAssessment | null;
 }
 
 export interface AxisEligibility {
@@ -151,6 +154,17 @@ export const correctFromHistory = (input: {
     for (const axis of ["charge", "earlyEnergy"] as const) {
       const measurement = MEASUREMENT_OF[axis];
       const policy = heuristic.votingPolicy[axis];
+
+      if (representative?.technicalAssessment !== undefined) {
+        const technical = technicalEligibilityFor(
+          "HISTORY_CORRECTION",
+          representative.technicalAssessment,
+        );
+        if (technical.status !== "ELIGIBLE") {
+          entry[axis] = `Technical eligibility ${technical.status.toLowerCase().replace("_", " ")}: ${technical.reasons.join(" ")}`;
+          continue;
+        }
+      }
 
       if (!admitted(heuristic, first)) {
         entry[axis] = "Listed on process alone — no measured basis, so no vote.";

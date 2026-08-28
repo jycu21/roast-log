@@ -15,6 +15,8 @@ import {
   type Machine,
 } from "../../../entities/roast/machine";
 import type { ResolvedPlan } from "../../../entities/roast/resolve-plan";
+import type { TechnicalRoastAssessment } from "../../../entities/roast/technical-assessment";
+import type { EvidenceEligibility } from "../../../entities/roast/evidence-eligibility";
 import {
   correctFromHistory,
   type HistoryCorrection,
@@ -53,6 +55,7 @@ export interface PlanningLotRecord {
 }
 
 export interface HistoricalDecisionSnapshot {
+  batchPrior?: MachineBatchProfile["batchPrior"];
   heuristicId: string | null;
   heuristicVersion: string | null;
   machineBatchProfileId: string | null;
@@ -82,6 +85,7 @@ export interface PlanningRoastRecord {
   acceptedChange: AcceptedChange | null;
   /** Immutable by-value snapshot. Never rebuilt from today's profile. */
   planSnapshot: HistoricalPlanSnapshot | null;
+  technicalAssessment?: TechnicalRoastAssessment | null;
 }
 
 /** Authoritative state loaders. The HTTP handler supplies an adapter only. */
@@ -135,6 +139,7 @@ export interface ResolvePlanOperationResult {
     isReference: boolean;
     usable: boolean;
     unusableBecause: string | null;
+    technicalEligibility: EvidenceEligibility;
   }[];
   choices: readonly { roastId: string; batch: string }[] | null;
   actions: Selection["actions"];
@@ -191,6 +196,7 @@ const materialiseSameLot = (roast: PlanningRoastRecord): SameLotRoast => {
     resolvedPlan: stored,
     executedSequence,
     materializationError,
+    technicalAssessment: roast.technicalAssessment ?? null,
   };
 };
 
@@ -328,6 +334,7 @@ export const resolvePlanOperation = (input: {
                   withinStoredBoundary
                     ? storedDecision.finalEarlyEnergyBias
                     : null,
+                technicalAssessment: roast.technicalAssessment,
               }];
             }),
             heuristic,
@@ -393,6 +400,7 @@ export const resolvePlanOperation = (input: {
       isReference: entry.isReference,
       usable: entry.usable,
       unusableBecause: entry.unusableBecause,
+      technicalEligibility: entry.technicalEligibility,
     })),
     choices: selection.choices?.map((entry) => ({
       roastId: entry.id,

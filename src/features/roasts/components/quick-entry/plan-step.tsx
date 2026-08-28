@@ -1,6 +1,7 @@
 import {
   addClockRanges,
   formatRange,
+  normaliseRangeText,
   parseRange,
 } from "../../../../entities/measurement";
 import { CUP_GOALS, CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
@@ -15,6 +16,9 @@ import {
   BIAS_LABEL,
   type MachineBatchProfile,
 } from "../../../../entities/roast/batch-profile";
+import { planBasis, isStartingGuess } from "../../lib/plan-basis";
+import type { ExperimentDraft } from "../../lib/experiment-prefill";
+import { WhyThisPlan } from "./why-this-plan";
 import {
   planningAvailability,
   profilesForMachine,
@@ -50,11 +54,16 @@ export function PlanStep({
   resolutionError,
   onResolveAction,
   machineProfileError,
+  experiment,
+  onExperimentChange,
+  baselineOptions,
+  suggestedChange,
   onBack,
   onSkip,
   onSave,
   onRunSheet,
   saving,
+  error,
 }: {
   draft: PlanDraft;
   onChange: (next: PlanDraft) => void;
@@ -69,11 +78,19 @@ export function PlanStep({
   resolutionError: string | null;
   onResolveAction: (action: ResolvePlanAction) => void;
   machineProfileError: string | null;
+  /** Null when the roaster is not testing anything, which is the default. */
+  experiment: ExperimentDraft | null;
+  onExperimentChange: (next: ExperimentDraft | null) => void;
+  /** Real roast records. A baseline is chosen, never typed. */
+  baselineOptions: readonly { id: string; batch: string; roastDate: string }[];
+  suggestedChange: string | null;
   onBack: () => void;
   onSkip: () => void;
   onSave: () => void;
   onRunSheet: () => void;
   saving: boolean;
+  /** A refusal from the save. The dialog stays open with everything intact. */
+  error: string | null;
 }) {
   const machineProfiles = profilesForMachine(profiles, draft.machineId);
   const selectedMachine = machines.find((m) => m.id === draft.machineId) ?? null;
@@ -103,25 +120,59 @@ export function PlanStep({
       <div className="rule-b px-6 py-3 sm:px-8">
         <span className="text-12 text-muted">
           {lotName}
-          {configuredProfile
-            ? ` · ${configuredProfile.nominalBatchSizeG} g on ${selectedMachine?.name ?? "the selected machine"}`
+          {/* From the SUMMARY the chips were drawn from, which is already in
+              hand — not from the profile still being fetched. Reading the
+              fetched one made this line flip to "no batch profile chosen yet"
+              for a frame every time the batch size changed. */}
+          {selectedProfile
+            ? ` · ${selectedProfile.nominalBatchSizeG} g on ${selectedMachine?.name ?? "the selected machine"}`
             : " · no batch profile chosen yet"}
         </span>
       </div>
 
       {draft.machineBatchProfileId ? (
-        <PlanningState
-          resolution={resolution}
-          loading={resolutionLoading}
-          error={resolutionError}
-          onResolveAction={onResolveAction}
-        />
+        <>
+          <PlanningState
+            resolution={resolution}
+            loading={resolutionLoading}
+            error={resolutionError}
+            onResolveAction={onResolveAction}
+          />
+
+          {/* ONE banner, not a badge on every row. Every derived value on an
+              uncalibrated profile inherits the same source, so stamping each
+              one turned a real caveat into wallpaper. */}
+          {isStartingGuess(resolution) ? (
+            <p className="rule-b-ink bg-surface px-6 py-2.5 text-11 sm:px-8">
+              <span className="font-semibold">Starting guess</span>
+              <span className="text-muted">
+                {" · "}this batch profile has not been validated yet.
+              </span>
+            </p>
+          ) : null}
+
+          {/* Collapsed. The normal path is choose, glance, roast. */}
+          {resolution && resolution.status !== "PLANNING_UNAVAILABLE" ? (
+            <WhyThisPlan
+              resolution={resolution}
+              profile={configuredProfile}
+              machineName={selectedMachine?.name ?? null}
+            />
+          ) : null}
+        </>
       ) : null}
 
       <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           First charge
         </span>
+        {/* min-h holds the block's height across the swap below. The chips and
+            the sentence that replaces them are different heights, so without it
+            everything under this point jumped as a plan resolved. */}
+        {/* Same pairing as the planning section above: the min-height holds
+            the block steady as a plan resolves, and `shrink-0` stops that
+            min-height doubling as licence to squash the content inside it. */}
+        <div className="flex min-h-[38px] shrink-0 flex-col justify-center">
         {hasResolvedPlan ? (
           <div className="flex flex-wrap gap-2">
             {BIASES.map((value) => {
@@ -164,6 +215,7 @@ export function PlanStep({
             plan.
           </p>
         )}
+        </div>
       </div>
 
       <div className="flex flex-col">
@@ -208,6 +260,7 @@ export function PlanStep({
         <PhaseRow
           label="Drying"
           unit="min"
+          kind="clock"
           value={draft.drying}
           onChange={
             hasResolvedPlan
@@ -218,6 +271,7 @@ export function PlanStep({
         <PhaseRow
           label="Maillard"
           unit="min"
+          kind="clock"
           value={draft.maillard}
           onChange={
             hasResolvedPlan
@@ -233,6 +287,7 @@ export function PlanStep({
         <PhaseRow
           label="Development"
           unit="min"
+          kind="clock"
           value={draft.development}
           onChange={
             hasResolvedPlan
@@ -346,7 +401,23 @@ export function PlanStep({
         </div>
       </div>
 
+      <ExperimentStep
+        experiment={experiment}
+        onChange={onExperimentChange}
+        options={baselineOptions}
+        suggestedChange={suggestedChange}
+      />
+
       </div>
+
+      {error ? (
+        <p
+          role="alert"
+          className="rule-t-hair px-6 py-3 font-mono text-12 text-status-resting sm:px-8"
+        >
+          {error}
+        </p>
+      ) : null}
 
       {/* One row, pinned. `flex-nowrap` with a wider dialog rather than letting
           Save wrap onto its own line, which made the primary action look like
@@ -415,11 +486,19 @@ function PlanningState({
   error: string | null;
   onResolveAction: (action: ResolvePlanAction) => void;
 }) {
-  if (!loading && !error && !resolution) return null;
-
   return (
     <section
-      className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8"
+      // Rendered in EVERY state, including the gap between clearing one plan
+      // and requesting the next. Returning null here made the section unmount
+      // and remount as the roaster clicked between batch sizes, which read as
+      // the dialog flickering. The parent only mounts this once a profile is
+      // selected, so there is always something to say.
+      // `shrink-0` is load-bearing beside the min-height, not decoration. An
+      // explicit min-height REPLACES a flex item's automatic minimum size, so
+      // it stops being a floor and becomes permission to compress: in the
+      // needs-a-choice state this section's content is several hundred pixels
+      // tall, it was squashed to 52 and its text overlapped everything below.
+      className="flex min-h-[52px] shrink-0 flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8"
       aria-live="polite"
     >
       <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
@@ -462,13 +541,28 @@ function PlanningStateBody({
       </p>
     );
 
-  if (!resolution) return null;
+  // Cleared, with the next request already on its way. Says the same thing the
+  // loading state says rather than going blank for a frame.
+  if (!resolution)
+    return (
+      <span className="animate-pulse font-mono text-11 tracking-label uppercase text-dim">
+        Resolving…
+      </span>
+    );
 
   if (resolution.status === "PLANNING_UNAVAILABLE")
     return (
-      <p className="text-11 text-muted">
-        {resolution.planningUnavailableBecause ??
-          "This profile cannot work out a first plan on its own."}
+      <p
+        className="flex flex-wrap items-baseline gap-2"
+        data-basis="UNAVAILABLE"
+      >
+        <span className="text-9 font-semibold tracking-caps-md uppercase">
+          Unavailable
+        </span>
+        <span className="text-11 text-muted">
+          {resolution.planningUnavailableBecause ??
+            "No plan can be generated for this profile."}
+        </span>
       </p>
     );
 
@@ -480,13 +574,20 @@ function PlanningStateBody({
   const copied = resolution.sameLotPlanBasis;
   const correction = resolution.historyCorrection;
   const corrected = correction?.corrected ?? [];
+  const basis = planBasis(resolution);
   return (
     <>
-      <p className="text-11">
-        {copied
-          ? `Copied from batch ${copied.sourceBatch}.`
-          : "A starting guess from this batch profile's own numbers."}
-      </p>
+      {/* The category, then the fact. "SAME LOT · Based on Roast 14" answers
+          what this plan is and where it came from without opening anything —
+          and never in the resolver's own vocabulary. */}
+      {basis ? (
+        <p className="flex flex-wrap items-baseline gap-2" data-basis={basis.kind}>
+          <span className="text-9 font-semibold tracking-caps-md uppercase">
+            {basis.headline}
+          </span>
+          <span className="text-11 text-muted">{basis.detail}</span>
+        </p>
+      ) : null}
       {/* The revision is only worth a line when it moved: the copied numbers
           were settled against an older version of this profile. */}
       {copied && copied.sourceProfileRevision !== resolution.profileRevision ? (
@@ -525,6 +626,14 @@ function NeedsChoice({
   );
   return (
     <>
+      <p
+        className="flex flex-wrap items-baseline gap-2"
+        data-basis="NEEDS_CHOICE"
+      >
+        <span className="text-9 font-semibold tracking-caps-md uppercase">
+          Needs choice
+        </span>
+      </p>
       <p className="text-11">
         {resolution.basis.kind === "SEVERAL_APPROVED_CHOOSE_ONE"
           ? "Several past roasts of this lot are worth repeating. Pick the one to build on, or start fresh."
@@ -605,22 +714,34 @@ function PhaseRow({
   label,
   unit,
   value,
+  kind = "number",
   onChange,
 }: {
   label: string;
   unit: string;
   value: string;
+  /** Which shape the bounds are, so blur can tidy them correctly. */
+  kind?: "clock" | "number";
   onChange?: (next: string) => void;
 }) {
   const body = onChange ? (
     <input
       value={value}
+      // Typing is left ALONE. A range has two bounds and one caret between
+      // them, and re-deriving it on every keystroke is what turned "3" into
+      // "3–3" (HANDOFF.md §6). Tidying waits for blur, where there is no
+      // half-typed value to fight.
       onChange={(event) => onChange(event.target.value)}
+      onBlur={(event) => onChange(normaliseRangeText(event.target.value, kind))}
       aria-label={label}
+      inputMode="numeric"
       className="w-full rule-b-ink bg-transparent py-1.5 text-right font-mono text-17 outline-none"
     />
   ) : (
-    <span className="py-1.5 text-right font-mono text-17 text-muted">
+    // The transparent rule matches the editable row's 1px underline. Six rows
+    // swapping between input and text otherwise moved the dialog by 6px every
+    // time a plan resolved.
+    <span className="border-b border-transparent py-1.5 text-right font-mono text-17 text-muted">
       {value || EMPTY}
     </span>
   );
@@ -634,6 +755,139 @@ function PhaseRow({
         </span>
       </span>
       {body}
+    </div>
+  );
+}
+
+
+/**
+ * "Testing something?" — quick entry's one optional extra, OFF by default.
+ *
+ * Quick entry exists to log a roast in seconds with a drum lever in the other
+ * hand. So this is a single switch that adds NOTHING to the screen until it is
+ * turned on, and three fields when it is: what you think will happen, which
+ * roast you are testing against, and what you changed.
+ *
+ * THE PLAN IS ALREADY DECIDED. Describing an experiment cannot re-resolve it
+ * and cannot edit a resolved value to match the prose — the accepted plan is
+ * what the roast will run on either way.
+ */
+function ExperimentStep({
+  experiment,
+  onChange,
+  options,
+  suggestedChange,
+}: {
+  experiment: ExperimentDraft | null;
+  onChange: (next: ExperimentDraft | null) => void;
+  options: readonly { id: string; batch: string; roastDate: string }[];
+  suggestedChange: string | null;
+}) {
+  const on = experiment !== null;
+
+  return (
+    <div className="flex flex-col gap-2.5 rule-b-ink px-6 py-4 sm:px-8">
+      <label className="flex cursor-pointer items-center gap-2">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(event) =>
+            onChange(
+              event.target.checked
+                ? { hypothesis: "", baselineRoastId: null, intendedChange: "" }
+                : null,
+            )
+          }
+          className="size-3.5 accent-ink"
+        />
+        <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+          Testing something?
+        </span>
+      </label>
+
+      {experiment === null ? null : (
+        <div className="flex flex-col gap-3 pt-1">
+          <label className="flex flex-col gap-1">
+            <span className="text-9 tracking-label uppercase text-muted">
+              What do you expect?
+            </span>
+            <input
+              value={experiment.hypothesis}
+              aria-label="Hypothesis"
+              onChange={(event) =>
+                onChange({ ...experiment, hypothesis: event.target.value })
+              }
+              placeholder="A gentler charge will keep more acidity"
+              className="rule-b-soft bg-transparent py-1.5 text-13 outline-none"
+            />
+          </label>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-9 tracking-label uppercase text-muted">
+              Compared with
+            </span>
+            {options.length === 0 ? (
+              <p className="text-11 text-dim">
+                No earlier roast to test against yet. You can still describe the
+                test and pick a baseline later.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {options.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={experiment.baselineRoastId === option.id}
+                    onClick={() =>
+                      onChange({ ...experiment, baselineRoastId: option.id })
+                    }
+                    className={`cursor-pointer rule-ink px-3 py-1.5 text-9 font-semibold tracking-label uppercase ${
+                      experiment.baselineRoastId === option.id
+                        ? "bg-ink text-paper"
+                        : "bg-transparent"
+                    }`}
+                  >
+                    Batch {option.batch}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-9 tracking-label uppercase text-muted">
+              What did you change?
+            </span>
+            <input
+              value={experiment.intendedChange}
+              aria-label="Intended change"
+              onChange={(event) =>
+                onChange({ ...experiment, intendedChange: event.target.value })
+              }
+              placeholder="Maillard target −15 s"
+              className="rule-b-soft bg-transparent py-1.5 text-13 outline-none"
+            />
+            {/* Filled in from two windows that are BOTH already on screen. The
+                operator confirms or rewrites it; nothing reads it back. */}
+            {suggestedChange && experiment.intendedChange !== suggestedChange ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({ ...experiment, intendedChange: suggestedChange })
+                }
+                className="w-fit cursor-pointer text-10 text-brass underline"
+              >
+                Use {suggestedChange}
+              </button>
+            ) : null}
+          </label>
+
+          <p className="text-10 text-muted">
+            Recorded beside the roast. It changes nothing about the plan above,
+            and no rule for future roasts.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

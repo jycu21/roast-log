@@ -7,6 +7,7 @@ import {
   suggestedRange,
   type EvidenceRoast,
 } from "./observed-evidence";
+import { emptyTechnicalAssessment } from "../../../entities/roast/technical-assessment";
 
 const target = {
   id: "target",
@@ -70,6 +71,23 @@ describe("candidate selection", () => {
     expect(exactProfileAndGoal(target, roast({ id: "a", cupGoal: "MILK" }))).toBe(
       false,
     );
+  });
+
+  it("keeps descriptive measurement history visible and reports technical review", () => {
+    const result = evidence([roast({
+      id: "a",
+      approved: true,
+      technicalAssessment: {
+        ...emptyTechnicalAssessment(),
+        assessmentState: "PARTIAL",
+        observedDefects: [{ type: "SCORCHING", observed: true, note: null }],
+      },
+    })]);
+    expect(result.approved.values).toEqual([6]);
+    expect(result.technicalReviews[0]).toMatchObject({
+      roastId: "a",
+      status: "NEEDS_REVIEW",
+    });
   });
 });
 

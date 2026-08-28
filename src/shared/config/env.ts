@@ -21,8 +21,25 @@ if (!result.success) {
 export const env = result.data;
 
 /**
- * MSW stands in for the API in dev and in component tests. It is not a
- * substitute for a real backend and it is not security for anything deployed
- * (§3, §11).
+ * How much of the API the browser mocks.
+ *
+ * REST IS REAL BY DEFAULT, and that default is the whole point of this
+ * setting's shape. `/api` is served by the local SQLite-backed service, so a
+ * roast logged in development is a roast that is still there tomorrow. MSW is
+ * test and mock infrastructure; it is not an authority for real roast data and
+ * must never quietly become one.
+ *
+ *   GRAPHQL_ONLY  the default. REST is real. The screens that have not been
+ *                 migrated off GraphQL yet — roasters and the Todo board's
+ *                 current-work/attention views — are still mocked and are NOT
+ *                 durable. Deferred work itself is REST and durable.
+ *   ALL           opt in with VITE_USE_MOCK_API=true. Nothing is durable; for
+ *                 working on the UI with no backend running.
+ *
+ * There is deliberately no "real, and fall back to the mock if it fails" mode.
+ * A failing API must look like a failing API.
  */
-export const useMockApi = import.meta.env.VITE_USE_MOCK_API !== "false";
+export type MockApiMode = "GRAPHQL_ONLY" | "ALL";
+
+export const mockApiMode: MockApiMode =
+  import.meta.env.VITE_USE_MOCK_API === "true" ? "ALL" : "GRAPHQL_ONLY";

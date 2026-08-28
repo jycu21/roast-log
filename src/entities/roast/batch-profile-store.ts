@@ -129,5 +129,11 @@ export const updateProfileValue = (
 export const serializeProfile = (profile: MachineBatchProfile): string =>
   JSON.stringify(profile);
 
-export const deserializeProfile = (raw: string): MachineBatchProfile =>
-  JSON.parse(raw) as MachineBatchProfile;
+export const deserializeProfile = (raw: string): MachineBatchProfile => {
+  const parsed = JSON.parse(raw) as MachineBatchProfile & {
+    batchPrior?: MachineBatchProfile["batchPrior"];
+  };
+  // Profiles persisted before versioned priors are legacy materialisations,
+  // not malformed profiles and not invitations to regenerate a prior.
+  return { ...parsed, batchPrior: parsed.batchPrior ?? null };
+};

@@ -1,7 +1,6 @@
 import {
   buildSeed,
   PROCESS_VOCABULARY,
-  TASTING_NOTE_VOCABULARY,
   type GreenLotRecord,
   type RoastRecord,
   type RoasterRecord,
@@ -16,11 +15,9 @@ import {
 } from "../entities/roast/machine";
 import {
   authoredStartingProfiles,
-  type BiasValue,
   type MachineBatchProfile,
 } from "../entities/roast/batch-profile";
 import type { RoastStatusValue } from "../entities/roast/status";
-import { approvesOnSave, type OutcomeValue } from "../entities/roast/outcome";
 import {
   formatRange,
   type TargetRange,
@@ -32,9 +29,7 @@ import {
   dryDeltaSeconds,
   DRY_TOLERANCE_SECONDS,
 } from "../features/roasts/lib/comparison-strip";
-import type { CupGoalValue } from "../entities/roast/cup-goal";
 import type { RoastExecutionValue } from "../entities/roast/execution";
-import type { AdvisorStateValue } from "../features/roasts/lib/advisor";
 import {
   BASE_SCORE,
   CUP_ATTRIBUTES,
@@ -47,6 +42,58 @@ import type {
   HistoricalPlanSnapshot,
 } from "../features/roasts/lib/resolve-plan-operation";
 import type { RoastCorrection } from "../entities/roast/control-sequence";
+import {
+  technicalAssessmentFromExecution,
+  type TechnicalRoastAssessment,
+} from "../entities/roast/technical-assessment";
+import {
+  withTechnicalAssessment,
+  type RoastOutcomeSnapshot,
+} from "../entities/roast/sensory-outcome";
+import type {
+  AcceptedRoastPlanSnapshot,
+  CorrectRoastEventRequest,
+  CreateGreenLotRequest,
+  CreateRoastRequest,
+  CreateRoastResponse,
+  GreenLot,
+  GreenLotDetailResponse,
+  GreenLotListResponse,
+  GreenLotSort,
+  PatchGreenLotRequest,
+  PatchRoastRequest,
+  RecordCuppingRequest,
+  RoastContext,
+  RoastDetailRest,
+  RoastListResponse,
+  RoastListRow,
+  RecordRoastEventRequest,
+  RoastEvent,
+} from "../shared/api/contracts";
+import { deriveRoastMetrics } from "../entities/roast/derived-metrics";
+import { attachmentView } from "../entities/roast/attachment-view";
+import { descriptiveFromCupping } from "../features/cupping/lib/cupping-record";
+import {
+  createEmpiricalService,
+  type EmpiricalRepository,
+} from "../../api/empirical/service";
+import type {
+  DeferredWorkItem,
+  PersistedRoastEmpiricalOutcome,
+  RoastAttachment,
+  RoastColourMeasurement,
+  RoastExperiment,
+  RoastSourceAttestation,
+} from "../entities/roast/empirical-outcome";
+import type { RoastComparison } from "../entities/roast/roast-comparison";
+import type { ArtifactStore, StoredArtifact } from "../../api/empirical/artifact-store";
+import {
+  createRoastEventService,
+  legacyTimingFromEvents,
+  migrateLegacyRoastTiming,
+  type RoastEventAggregate,
+  type RoastEventRepository,
+} from "../entities/roast/roast-event";
 
 /**
  * The mock API's brain.
@@ -79,16 +126,383 @@ export interface RoastPlanningHistoryState {
   planSnapshot: HistoricalPlanSnapshot;
   corrections: readonly RoastCorrection[] | null;
   acceptedChange: AcceptedChange | null;
+  /** Present for product-created REST plans; legacy fixtures have only the old view. */
+  acceptedSnapshot?: AcceptedRoastPlanSnapshot;
 }
 
 let planningHistory: RoastPlanningHistoryState[] = [];
+
+let roastEvents: RoastEvent[] = [];
+let eventSequence = 0;
 
 export function resetDb(): void {
   data = buildSeed();
   sequence = data.roasts.length;
   profiles = authoredStartingProfiles(M10_CONFIG);
   planningHistory = [];
+  roastEvents = [];
+  eventSequence = 0;
+  empiricalRoasts = [];
+  workItems = [];
+  experiments = [];
+  colours = [];
+  attachments = [];
+  attestations = [];
+  comparisons = [];
+  artifactBytes.clear();
+  empiricalSequence = 0;
+  migrateAllLegacyTiming();
+  seedEmpirical();
 }
+
+/**
+ * Captured roast milestones.
+ *
+ * `atSeconds` IS DERIVED HERE, on write, from the roast's own CHARGE — the same
+ * rule §6 applies to weight loss and DTR. A client that computed its own offset
+ * would be a second opinion about what zero was, and two tabs would disagree.
+ *
+ * Ordering is by `occurredAt`, not by insertion: an event entered afterwards
+ * belongs where it happened, not at the end of the list.
+ */
+const mockRoastEventRepository: RoastEventRepository = {
+  load: (roastId): RoastEventAggregate | null => {
+    const roast = data.roasts.find((candidate) => candidate.id === roastId);
+    return roast
+      ? {
+          roastId,
+          status: roast.status,
+          events: structuredClone(
+            roastEvents.filter((event) => event.roastId === roastId),
+          ),
+        }
+      : null;
+  },
+  save: (aggregate) => {
+    const roast = data.roasts.find(
+      (candidate) => candidate.id === aggregate.roastId,
+    );
+    if (!roast) throw new Error(`No roast ${aggregate.roastId}`);
+    roast.status = aggregate.status;
+    roastEvents = [
+      ...roastEvents.filter((event) => event.roastId !== aggregate.roastId),
+      ...structuredClone(aggregate.events),
+    ];
+  },
+  nextEventId: () => `event-${++eventSequence}`,
+};
+
+const roastEventService = createRoastEventService(mockRoastEventRepository);
+
+/** Test/mock adapter. Production policy lives in entities/roast/roast-event. */
+export const roastEventStore = {
+  forRoast: roastEventService.list,
+  byId: (roastId: string, eventId: string): RoastEvent | null =>
+    roastEventService.list(roastId).find((event) => event.id === eventId) ?? null,
+  record: (roastId: string, input: RecordRoastEventRequest): RoastEvent =>
+    roastEventService.record(roastId, input),
+  correct: (
+    roastId: string,
+    eventId: string,
+    input: CorrectRoastEventRequest,
+  ): RoastEvent => roastEventService.correct(roastId, eventId, input),
+  retract: (roastId: string, eventId: string): void =>
+    roastEventService.retract(roastId, eventId),
+};
+
+function migrateAllLegacyTiming(): void {
+  const recordedAt = new Date().toISOString();
+  for (const roast of data.roasts)
+    migrateLegacyRoastTiming(
+      mockRoastEventRepository,
+      roast.id,
+      {
+        firstCrackSeconds: roast.firstCrackSeconds,
+        dropSeconds: roast.dropSeconds,
+      },
+      recordedAt,
+    );
+}
+
+// Local development starts from the same migrated representation as tests.
+migrateAllLegacyTiming();
+
+/* -- Empirical outcomes, deferred work and artifacts ----------------------- */
+
+let empiricalRoasts: PersistedRoastEmpiricalOutcome[] = [];
+let workItems: DeferredWorkItem[] = [];
+let experiments: RoastExperiment[] = [];
+let colours: RoastColourMeasurement[] = [];
+let attachments: RoastAttachment[] = [];
+let attestations: RoastSourceAttestation[] = [];
+let comparisons: RoastComparison[] = [];
+let empiricalSequence = 0;
+
+/**
+ * In-memory adapter for the empirical service.
+ *
+ * Mirrors `api/empirical/sqlite-repository` exactly in behaviour and holds NO
+ * policy of its own — which work item a colour completes, whether an experiment
+ * may be concluded twice, and what a source classification permits all live in
+ * the service and the entities beneath it.
+ */
+const mockEmpiricalRepository: EmpiricalRepository = {
+  ensureRoast: (roastId, source) => {
+    if (empiricalRoasts.some((roast) => roast.roastId === roastId)) return;
+    empiricalRoasts = [
+      ...empiricalRoasts,
+      {
+        roastId,
+        sourceClassification: source,
+        execution: null,
+        corrections: [],
+        technical: null,
+        descriptive: null,
+        preference: null,
+      },
+    ];
+  },
+  attestSource: (attestation, item) => {
+    empiricalRoasts = empiricalRoasts.map((roast) =>
+      roast.roastId === attestation.roastId
+        ? { ...roast, sourceClassification: attestation.newClassification }
+        : roast,
+    );
+    attestations = [...attestations, structuredClone(attestation)];
+    if (item) completeMockWorkItem(item);
+  },
+  attestationsForRoast: (roastId) =>
+    structuredClone(
+      attestations.filter((attestation) => attestation.roastId === roastId),
+    ),
+  roast: (roastId) => {
+    const found = empiricalRoasts.find((roast) => roast.roastId === roastId);
+    return found ? structuredClone(found) : null;
+  },
+  saveRoast: (outcome) => {
+    empiricalRoasts = [
+      ...empiricalRoasts.filter((roast) => roast.roastId !== outcome.roastId),
+      structuredClone(outcome),
+    ];
+  },
+
+  insertWorkItem: (item) => {
+    workItems = [...workItems, structuredClone(item)];
+  },
+  workItem: (id) => {
+    const found = workItems.find((item) => item.id === id);
+    return found ? structuredClone(found) : null;
+  },
+  workItems: () => structuredClone(workItems),
+  workItemsForRoast: (roastId) =>
+    structuredClone(workItems.filter((item) => item.roastId === roastId)),
+
+  insertExperiment: (experiment, conclusionTask) => {
+    experiments = [...experiments, structuredClone(experiment)];
+    if (conclusionTask) workItems = [...workItems, structuredClone(conclusionTask)];
+  },
+  experiment: (id) => {
+    const found = experiments.find((item) => item.id === id);
+    return found ? structuredClone(found) : null;
+  },
+  experimentForRoast: (roastId) => {
+    const found = experiments.find(
+      (experiment) => experiment.roastId === roastId,
+    );
+    return found ? structuredClone(found) : null;
+  },
+  concludeExperiment: (experiment, item) => {
+    experiments = experiments.map((candidate) =>
+      candidate.id === experiment.id ? structuredClone(experiment) : candidate,
+    );
+    if (item) completeMockWorkItem(item);
+  },
+
+  insertColourAndCompleteWorkItem: (colour, item) => {
+    colours = [...colours, structuredClone(colour)];
+    workItems = workItems.map((candidate) =>
+      candidate.id === item.id ? structuredClone(item) : candidate,
+    );
+  },
+  coloursForRoast: (roastId) =>
+    structuredClone(colours.filter((colour) => colour.roastId === roastId)),
+
+  saveOutcomeAndCompleteWorkItem: (outcome, item) => {
+    empiricalRoasts = [
+      ...empiricalRoasts.filter((roast) => roast.roastId !== outcome.roastId),
+      structuredClone(outcome),
+    ];
+    workItems = workItems.map((candidate) =>
+      candidate.id === item.id ? structuredClone(item) : candidate,
+    );
+  },
+
+  insertComparison: (comparison, item) => {
+    comparisons = [...comparisons, structuredClone(comparison)];
+    if (item) completeMockWorkItem(item);
+  },
+  comparison: (id) => {
+    const found = comparisons.find((comparison) => comparison.id === id);
+    return found ? structuredClone(found) : null;
+  },
+  comparisonsForRoast: (roastId) =>
+    structuredClone(
+      comparisons.filter(
+        (comparison) =>
+          comparison.roastAId === roastId || comparison.roastBId === roastId,
+      ),
+    ),
+
+  insertAttachment: (attachment, item) => {
+    attachments = [...attachments, structuredClone(attachment)];
+    if (item) completeMockWorkItem(item);
+  },
+  attachment: (id) => {
+    const found = attachments.find((attachment) => attachment.id === id);
+    return found ? structuredClone(found) : null;
+  },
+  attachmentsForRoast: (roastId) =>
+    structuredClone(
+      attachments.filter((attachment) => attachment.roastId === roastId),
+    ),
+};
+
+const completeMockWorkItem = (item: DeferredWorkItem): void => {
+  workItems = workItems.map((candidate) =>
+    candidate.id === item.id ? structuredClone(item) : candidate,
+  );
+};
+
+/**
+ * Artifact bytes for the mock API, held in memory.
+ *
+ * Content-addressed exactly like the filesystem store it stands in for, so the
+ * same upload/rollback protocol runs in both — the only difference is where
+ * the bytes end up. It is not durable and does not pretend to be: `pnpm dev`
+ * against the mock loses uploads on reload, the same deal as every other row
+ * in this file.
+ */
+const artifactBytes = new Map<string, Uint8Array>();
+
+const mockHash = (bytes: Uint8Array): string => {
+  // FNV-1a over the bytes, widened to 64 hex characters so the key has the
+  // same SHAPE as a real SHA-256 one. Browser code cannot call node:crypto and
+  // must not block on the async WebCrypto digest here.
+  let hash = 0x811c9dc5;
+  for (const byte of bytes) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  const seed = `${hash.toString(16).padStart(8, "0")}${bytes.byteLength.toString(16).padStart(8, "0")}`;
+  return seed.repeat(4).slice(0, 64);
+};
+
+export const mockArtifactStore: ArtifactStore = {
+  put: (bytes) => {
+    const contentHash = mockHash(bytes);
+    const storageKey = `${contentHash.slice(0, 2)}/${contentHash.slice(2, 4)}/${contentHash}`;
+    const created = !artifactBytes.has(storageKey);
+    if (created) artifactBytes.set(storageKey, new Uint8Array(bytes));
+    return Promise.resolve({
+      storageKey,
+      contentHash,
+      byteSize: bytes.byteLength,
+      created,
+    } satisfies StoredArtifact);
+  },
+  read: (storageKey) => {
+    const found = artifactBytes.get(storageKey);
+    if (!found) return Promise.reject(new Error(`No stored artifact ${storageKey}.`));
+    return Promise.resolve(new Uint8Array(found));
+  },
+  remove: (storageKey) => {
+    artifactBytes.delete(storageKey);
+    return Promise.resolve();
+  },
+};
+
+const empiricalService = createEmpiricalService(mockEmpiricalRepository, {
+  id: (prefix) => `${prefix}-${++empiricalSequence}`,
+});
+
+export const empiricalStore = {
+  service: empiricalService,
+  repository: mockEmpiricalRepository,
+  workItems: () => structuredClone(workItems),
+  experimentFor: (roastId: string): RoastExperiment | null => {
+    const found = experiments.find(
+      (experiment) => experiment.roastId === roastId,
+    );
+    return found ? structuredClone(found) : null;
+  },
+  experiment: (id: string) => mockEmpiricalRepository.experiment(id),
+  attachment: (id: string) => mockEmpiricalRepository.attachment(id),
+  attestationsFor: (roastId: string) =>
+    mockEmpiricalRepository.attestationsForRoast(roastId),
+  comparisonsFor: (roastId: string) =>
+    mockEmpiricalRepository.comparisonsForRoast(roastId),
+  reviewFor: (roastId: string) => ({
+    outcome: mockEmpiricalRepository.roast(roastId),
+    colours: mockEmpiricalRepository.coloursForRoast(roastId),
+    attachments: mockEmpiricalRepository
+      .attachmentsForRoast(roastId)
+      .map(attachmentView),
+    experiment: mockEmpiricalRepository.experimentForRoast(roastId),
+    workItems: mockEmpiricalRepository.workItemsForRoast(roastId),
+    comparisons: mockEmpiricalRepository.comparisonsForRoast(roastId),
+  }),
+};
+
+/**
+ * The demo dataset's empirical starting point.
+ *
+ * Every seeded roast is a DEMO_FIXTURE, and saying so is the point: the log has
+ * to be able to show at a glance that these are not real evidence. Two deferred
+ * tasks exist so the worklist has both a future and an actionable item to draw
+ * without the client inventing either.
+ */
+function seedEmpirical(): void {
+  for (const roast of data.roasts) {
+    mockEmpiricalRepository.ensureRoast(roast.id, "DEMO_FIXTURE");
+    empiricalService.setExecution(roast.id, roast.execution);
+  }
+
+  const recent = data.roasts.at(-1);
+  if (!recent) return;
+
+  // Actionable now — its date has passed.
+  empiricalService.createWorkItem({
+    kind: "ATTACH_CURVE_SCREENSHOT",
+    roastId: recent.id,
+    actionableAt: null,
+    note: "Attach the curve screenshot for this roast.",
+  });
+
+  // NOT actionable yet. The date comes from the seed, never from a rest
+  // duration the client made up.
+  const tasteAt = new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString();
+  empiricalService.createWorkItem({
+    kind: "TASTE_ROAST",
+    roastId: recent.id,
+    actionableAt: tasteAt,
+    note: "Taste this roast once it has rested.",
+  });
+}
+
+/**
+ * Seed the empirical store as the module loads, not only on reset.
+ *
+ * `resetDb()` runs in every test's `beforeEach`, so wiring the seed there alone
+ * looked correct and was green everywhere — while the DEV SERVER, which never
+ * calls it, served an empty store. Two symptoms fell out of that: every
+ * `/review` answered 404 ("Could not load this roast's record"), and the list's
+ * source badge fell back to UNVERIFIED_HISTORICAL for records that are in fact
+ * demo fixtures.
+ *
+ * Runs after the repository, service and store above are initialised — a
+ * function declaration hoists, but the consts it closes over do not.
+ */
+seedEmpirical();
 
 export const profileStore = {
   all: () => profiles,
@@ -120,6 +534,23 @@ export const planningHistoryStore = {
   },
 };
 
+/** Optional outcome-learning state; reads and writes clone immutable values. */
+export const roastOutcomeStore = {
+  byRoastId: (roastId: string): RoastOutcomeSnapshot<TechnicalRoastAssessment> | null => {
+    const record = data.roasts.find((roast) => roast.id === roastId);
+    return record?.outcomeLearning ? structuredClone(record.outcomeLearning) : null;
+  },
+  replace: (
+    roastId: string,
+    next: RoastOutcomeSnapshot<TechnicalRoastAssessment>,
+  ): RoastOutcomeSnapshot<TechnicalRoastAssessment> => {
+    const record = data.roasts.find((roast) => roast.id === roastId);
+    if (!record) throw new Error(`No roast ${roastId}`);
+    record.outcomeLearning = structuredClone(next);
+    return structuredClone(record.outcomeLearning);
+  },
+};
+
 export const db = {
   get roasts() {
     return data.roasts;
@@ -137,8 +568,7 @@ export const db = {
 function derived(roast: RoastRecord) {
   const green = roast.greenInGrams;
   const out = roast.roastedOutGrams;
-  const fc = roast.firstCrackSeconds;
-  const drop = roast.dropSeconds;
+  const { firstCrackSeconds: fc, dropSeconds: drop } = legacyTimingFor(roast);
 
   const weightLossPct =
     green != null && out != null && green > 0 && out > 0 && out <= green
@@ -163,6 +593,20 @@ function derived(roast: RoastRecord) {
     // Plain bead-temperature difference, not a per-minute rate.
     deltaBtC: deltaBtC(roast.firstCrackTempC, roast.dropTempC) ?? null,
   };
+}
+
+/**
+ * Compatibility boundary only. Historical scalars are migrated at startup;
+ * every remaining GraphQL read projects from canonical event storage.
+ */
+export function legacyTimingFor(roast: RoastRecord): {
+  firstCrackSeconds: number | null;
+  dropSeconds: number | null;
+} {
+  const projected = legacyTimingFromEvents(
+    roastEvents.filter((event) => event.roastId === roast.id),
+  );
+  return projected;
 }
 
 const cuppingTotal = (values: CupValues): number =>
@@ -364,6 +808,7 @@ function shapeRoastCore(record: RoastRecord) {
   if (!lot) throw new Error(`Roast ${record.id} references a missing lot`);
 
   const cupping = record.cupping;
+  const timing = legacyTimingFor(record);
 
   return {
     __typename: "Roast" as const,
@@ -381,9 +826,9 @@ function shapeRoastCore(record: RoastRecord) {
     machineBatchProfileId: record.machineBatchProfileId,
     dryEndSeconds: record.dryEndSeconds,
     dryEndTempC: record.dryEndTempC,
-    firstCrackSeconds: record.firstCrackSeconds,
+    firstCrackSeconds: timing.firstCrackSeconds,
     firstCrackTempC: record.firstCrackTempC,
-    dropSeconds: record.dropSeconds,
+    dropSeconds: timing.dropSeconds,
     dropTempC: record.dropTempC,
     ...derived(record),
     curvePhotoUrl: record.curvePhotoUrl,
@@ -408,7 +853,9 @@ function shapeRoastCore(record: RoastRecord) {
           versusPrevious: cupping.versusPrevious,
         }
       : null,
-    execution: record.execution,
+    // Legacy seed values are migrated into empirical state during reset. The
+    // old record field is now read-only compatibility input, never a writer.
+    execution: mockEmpiricalRepository.roast(record.id)?.execution ?? record.execution,
     cuppingVerdict: record.cuppingVerdict,
     isReference: record.isReference,
   };
@@ -623,11 +1070,6 @@ export function queryGreenLots(
   });
 }
 
-export function queryGreenLot(id: string) {
-  const record = lotById(id);
-  return record ? shapeGreenLot(record) : null;
-}
-
 export const queryRoasters = () => data.roasters.map(shapeRoaster);
 
 export function queryRoaster(id: string) {
@@ -696,7 +1138,7 @@ export function queryAttention() {
   };
 }
 
-/* -- Plan, execution and advisor mutations --------------------------------- */
+/* -- Compatibility test helper for empirical execution -------------------- */
 
 const roastById = (id: string): RoastRecord => {
   const record = data.roasts.find((r) => r.id === id);
@@ -704,58 +1146,20 @@ const roastById = (id: string): RoastRecord => {
   return record;
 };
 
-export function saveRoastPlan(input: {
-  roastId: string;
-  chargeBias: BiasValue;
-  cupGoal: CupGoalValue;
-  chargeTempC: TargetRange;
-  drying: TargetRange;
-  maillard: TargetRange;
-  development: TargetRange;
-  deltaBtC: TargetRange;
-  referenceRoastId?: string | null;
-}) {
-  const record = roastById(input.roastId);
-  // Stored as a snapshot: re-filing the lot later must not rewrite this.
-  record.plan = {
-    chargeBias: input.chargeBias,
-    cupGoal: input.cupGoal,
-    chargeTempC: input.chargeTempC,
-    drying: input.drying,
-    maillard: input.maillard,
-    development: input.development,
-    deltaBtC: input.deltaBtC,
-    // A plan may not reference itself; the picker cannot offer it, but a
-    // hand-written mutation could.
-    referenceRoastId:
-      input.referenceRoastId && input.referenceRoastId !== input.roastId
-        ? input.referenceRoastId
-        : null,
-  };
-  return { __typename: "RoastPlanPayload" as const, roast: shapeRoast(record) };
-}
-
-export function clearRoastPlan(roastId: string) {
-  const record = roastById(roastId);
-  record.plan = null;
-  return { __typename: "RoastPlanPayload" as const, roast: shapeRoast(record) };
-}
-
 export function setRoastExecution(input: {
   roastId: string;
   execution: RoastExecutionValue;
 }) {
   const record = roastById(input.roastId);
-  record.execution = input.execution;
-  return { __typename: "RoastPayload" as const, roast: shapeRoast(record) };
-}
-
-export function setAdvisorState(input: {
-  roastId: string;
-  state: AdvisorStateValue;
-}) {
-  const record = roastById(input.roastId);
-  record.advisorState = input.state;
+  empiricalService.setExecution(input.roastId, input.execution);
+  record.outcomeLearning = withTechnicalAssessment(
+    record.outcomeLearning ?? { technical: null, descriptive: null, preference: null },
+    technicalAssessmentFromExecution(
+      input.execution,
+      legacyTimingFor(record).dropSeconds == null ? null : true,
+      new Date().toISOString(),
+    ),
+  );
   return { __typename: "RoastPayload" as const, roast: shapeRoast(record) };
 }
 
@@ -787,6 +1191,7 @@ function workItemFor(roast: RoastRecord) {
         note: "Rested · put it on the table",
       };
     case "CUPPED":
+    case "ABORTED":
       return null;
   }
 }
@@ -860,23 +1265,7 @@ export function queryRoastFilterFacets() {
   };
 }
 
-export const queryTastingNoteVocabulary = () => {
-  const used = new Set(data.roasts.flatMap((r) => r.tastingNotes));
-  return [...new Set([...TASTING_NOTE_VOCABULARY, ...used])].sort();
-};
 
-export const queryProcessVocabulary = () => {
-  const used = new Set(
-    data.greenLots.map((l) => l.process).filter((p): p is string => p !== null),
-  );
-  return [...new Set([...PROCESS_VOCABULARY, ...used])]
-    .sort()
-    .map((label) => ({
-      __typename: "ProcessOption" as const,
-      slug: slugify(label),
-      label,
-    }));
-};
 
 /* -- Mutations -------------------------------------------------------------- */
 
@@ -956,6 +1345,7 @@ export function logRoast(input: {
     cuppingVerdict: "NOT_YET_CUPPED",
     isReference: false,
     advisorState: null,
+    outcomeLearning: null,
   };
 
   data.roasts.unshift(record);
@@ -981,9 +1371,19 @@ export function updateRoast(input: Record<string, unknown> & { id: string }) {
 
   const previousStatus = record.status;
   const previousGreen = record.greenInGrams ?? 0;
+  const timingBefore = legacyTimingFor(record);
+
+  for (const key of ["firstCrackSeconds", "dropSeconds"] as const) {
+    if (input[key] === undefined) continue;
+    if (input[key] !== timingBefore[key])
+      throw new Error(
+        `${key} is a legacy projection of RoastEvents and is no longer independently writable.`,
+      );
+  }
 
   for (const [key, value] of Object.entries(input)) {
     if (key === "id" || value === undefined) continue;
+    if (key === "firstCrackSeconds" || key === "dropSeconds") continue;
     if (key === "greenLotId") {
       record.greenLotId = value as string;
       continue;
@@ -998,8 +1398,8 @@ export function updateRoast(input: Record<string, unknown> & { id: string }) {
   // A draft becomes a real roast the moment it has a curve.
   if (
     record.status === "DRAFT" &&
-    record.firstCrackSeconds != null &&
-    record.dropSeconds != null
+    legacyTimingFor(record).firstCrackSeconds != null &&
+    legacyTimingFor(record).dropSeconds != null
   ) {
     record.status = "RESTING";
   }
@@ -1017,123 +1417,6 @@ export function updateRoast(input: Record<string, unknown> & { id: string }) {
     removedWorkItemId:
       previousStatus === record.status ? null : `work-${record.id}`,
     createdWorkItem: workItemFor(record),
-  };
-}
-
-export function recordCupping(input: {
-  roastId: string;
-  score: CupValues;
-  notes?: string | null;
-  tastingNotes?: string[] | null;
-  primaryOutcome: OutcomeValue;
-  secondaryOutcome?: OutcomeValue | null;
-  versusPrevious?: "BETTER" | "SAME" | "WORSE" | null;
-}) {
-  const record = data.roasts.find((r) => r.id === input.roastId);
-  if (!record) throw new Error(`No roast ${input.roastId}`);
-
-  record.cupping = {
-    ...input.score,
-    cuppedAt: new Date().toISOString(),
-    primaryOutcome: input.primaryOutcome,
-    secondaryOutcome: input.secondaryOutcome ?? null,
-    versusPrevious: input.versusPrevious ?? null,
-  };
-  record.status = "CUPPED";
-  // A primary outcome of "Sweet & clear" approves the batch as worth
-  // repeating; anything else rejects it. Only meaningful on a reference roast.
-  if (record.isReference) {
-    record.cuppingVerdict = approvesOnSave(input.primaryOutcome)
-      ? "APPROVED"
-      : "REJECTED";
-  }
-  if (input.notes !== undefined && input.notes !== null) record.notes = input.notes;
-  if (input.tastingNotes) record.tastingNotes = [...input.tastingNotes];
-
-  const lot = lotById(record.greenLotId);
-  if (!lot) throw new Error(`Roast ${record.id} references a missing lot`);
-
-  return {
-    __typename: "RecordCuppingPayload" as const,
-    roast: shapeRoast(record),
-    greenLot: shapeGreenLot(lot),
-    removedWorkItemId: `work-${record.id}`,
-  };
-}
-
-export interface GreenLotInputArgs {
-  name: string;
-  origin?: string | null;
-  producer?: string | null;
-  variety?: string | null;
-  altitude?: string | null;
-  arrivalDate?: string | null;
-  process?: string | null;
-  remainingGrams?: number | null;
-  densityGramsPerLitre?: number | null;
-  moisturePct?: number | null;
-}
-
-export function createGreenLot(input: GreenLotInputArgs) {
-  const record: GreenLotRecord = {
-    id: `lot-${slugify(input.name)}`,
-    name: input.name,
-    slug: slugify(input.name),
-    origin: input.origin ?? null,
-    producer: input.producer ?? null,
-    variety: input.variety ?? null,
-    altitude: input.altitude ?? null,
-    arrivalDate: input.arrivalDate ?? null,
-    process: input.process ?? null,
-    processSlug: input.process ? slugify(input.process) : null,
-    remainingGrams: input.remainingGrams ?? 0,
-    densityGramsPerLitre: input.densityGramsPerLitre ?? null,
-    moisturePct: input.moisturePct ?? null,
-  };
-  data.greenLots.push(record);
-  return {
-    __typename: "GreenLotPayload" as const,
-    greenLot: shapeGreenLot(record),
-    affectedRoasts: [],
-  };
-}
-
-export function updateGreenLot(id: string, input: GreenLotInputArgs) {
-  const record = lotById(id);
-  if (!record) throw new Error(`No green lot ${id}`);
-
-  const renamed = record.name !== input.name;
-
-  record.name = input.name;
-  record.slug = slugify(input.name);
-  record.origin = input.origin ?? null;
-  record.producer = input.producer ?? null;
-  record.variety = input.variety ?? null;
-  record.altitude = input.altitude ?? null;
-  record.arrivalDate = input.arrivalDate ?? null;
-  record.process = input.process ?? null;
-  record.processSlug = input.process ? slugify(input.process) : null;
-  if (input.remainingGrams != null) record.remainingGrams = input.remainingGrams;
-
-  // Density and moisture are nullable measurements: an explicit null clears
-  // the reading, which is why these assign rather than guarding on != null.
-  record.densityGramsPerLitre = input.densityGramsPerLitre ?? null;
-  record.moisturePct = input.moisturePct ?? null;
-
-  // Tolerance and confidence are non-null on the record, so absent means
-  // "leave what the server holds" — a partial update cannot silently re-file
-  // a lot's tolerance.
-
-  // Renaming a lot changes what every roast under it displays. Return them so
-  // the cache can patch in place instead of refetching the log.
-  const affected = renamed
-    ? data.roasts.filter((r) => r.greenLotId === record.id)
-    : [];
-
-  return {
-    __typename: "GreenLotPayload" as const,
-    greenLot: shapeGreenLot(record),
-    affectedRoasts: affected.map(shapeRoast),
   };
 }
 
@@ -1188,6 +1471,420 @@ export function deleteRoaster(id: string) {
 
 export function nextBatchNumber(): string {
   return String(sequence + 1).padStart(2, "0");
+}
+
+/* -- Core roast REST projections and commands ---------------------------- */
+
+const planRangeView = (range: TargetRange) => ({
+  low: range.low,
+  high: range.high,
+  display: formatRange(range),
+});
+
+const restSourceFor = (roastId: string) =>
+  mockEmpiricalRepository.roast(roastId)?.sourceClassification ??
+  "UNVERIFIED_HISTORICAL";
+
+const restRow = (record: RoastRecord): RoastListRow => {
+  const lot = lotById(record.greenLotId);
+  if (!lot) throw new Error(`Roast ${record.id} references a missing lot.`);
+  const roaster = roasterById(record.roasterId);
+  const projected = deriveRoastMetrics({
+    events: roastEventStore.forRoast(record.id),
+    greenInGrams: record.greenInGrams,
+    roastedOutGrams: record.roastedOutGrams,
+    firstCrackTempC: record.firstCrackTempC,
+    dropTempC: record.dropTempC,
+  });
+  return {
+    id: record.id,
+    batch: record.batch,
+    roastDate: record.roastDate,
+    status: record.status,
+    greenLot: {
+      id: lot.id,
+      name: lot.name,
+      slug: lot.slug,
+      origin: lot.origin,
+      process: lot.process,
+      processSlug: lot.processSlug,
+    },
+    roaster: roaster ? { id: roaster.id, name: roaster.name } : null,
+    machineBatchProfileId: record.machineBatchProfileId,
+    greenInGrams: record.greenInGrams,
+    roastedOutGrams: record.roastedOutGrams,
+    turningPointSeconds: record.turningPointSeconds,
+    dryEndSeconds: record.dryEndSeconds,
+    chargeTempC: record.chargeTempC,
+    ...projected,
+    sourceClassification: restSourceFor(record.id),
+    cupping: record.cupping ? { total: cuppingTotal(record.cupping) } : null,
+    cuppingVerdict: record.cuppingVerdict,
+    isReference: record.isReference,
+  };
+};
+
+const restPlanView = (record: RoastRecord): RoastDetailRest["plan"] => {
+  if (!record.plan) return null;
+  const reference = record.plan.referenceRoastId
+    ? data.roasts.find((roast) => roast.id === record.plan?.referenceRoastId)
+    : null;
+  const referenceLot = reference ? lotById(reference.greenLotId) : null;
+  return {
+    chargeBias: record.plan.chargeBias,
+    cupGoal: record.plan.cupGoal,
+    chargeTempC: planRangeView(record.plan.chargeTempC),
+    drying: planRangeView(record.plan.drying),
+    maillard: planRangeView(record.plan.maillard),
+    firstCrackProjected: planRangeView(
+      resolvePlan(record.plan, null)?.firstCrackProjected ?? { low: "", high: "" },
+    ),
+    development: planRangeView(record.plan.development),
+    deltaBtC: planRangeView(record.plan.deltaBtC),
+    referenceRoast:
+      reference && referenceLot
+        ? {
+            id: reference.id,
+            batch: reference.batch,
+            greenLot: {
+              id: referenceLot.id,
+              name: referenceLot.name,
+              slug: referenceLot.slug,
+              origin: referenceLot.origin,
+              process: referenceLot.process,
+              processSlug: referenceLot.processSlug,
+            },
+            timing: deriveRoastMetrics({
+              events: roastEventStore.forRoast(reference.id),
+              greenInGrams: reference.greenInGrams,
+              roastedOutGrams: reference.roastedOutGrams,
+              firstCrackTempC: reference.firstCrackTempC,
+              dropTempC: reference.dropTempC,
+            }).timing,
+            turningPointSeconds: reference.turningPointSeconds,
+            dryEndSeconds: reference.dryEndSeconds,
+            chargeTempC: reference.chargeTempC,
+            firstCrackTempC: reference.firstCrackTempC,
+            dropTempC: reference.dropTempC,
+          }
+        : null,
+  };
+};
+
+export function restRoastDetail(id: string): RoastDetailRest | null {
+  const record = data.roasts.find((roast) => roast.id === id);
+  if (!record) return null;
+  const history = planningHistoryStore.byRoastId(id);
+  const shapedCupping = shapeRoast(record).cupping;
+  return {
+    ...restRow(record),
+    turningPointTempC: record.turningPointTempC,
+    dryEndTempC: record.dryEndTempC,
+    firstCrackTempC: record.firstCrackTempC,
+    dropTempC: record.dropTempC,
+    plannedGreenInGrams: null,
+    execution: mockEmpiricalRepository.roast(id)?.execution ?? null,
+    savedPlan: history?.acceptedSnapshot ?? null,
+    plan: restPlanView(record),
+    curvePhotoUrl: record.curvePhotoUrl,
+    notes: record.notes,
+    tastingNotes: [...record.tastingNotes],
+    cupping: shapedCupping,
+    siblings: data.roasts
+      .filter((roast) => roast.greenLotId === record.greenLotId && roast.id !== id)
+      .map(restRow),
+  };
+}
+
+export function restRoastList(args: {
+  filter?: RoastFilterArgs | null;
+  sort?: RoastSortArgs | null;
+  first?: number | null;
+  after?: string | null;
+}): RoastListResponse {
+  const result = queryRoasts(args);
+  const facets = queryRoastFilterFacets();
+  return {
+    totalCount: result.totalCount,
+    unfilteredCount: result.unfilteredCount,
+    pageInfo: {
+      hasNextPage: result.pageInfo.hasNextPage,
+      endCursor: result.pageInfo.endCursor,
+    },
+    rows: result.edges.map((edge) => {
+      const record = data.roasts.find((roast) => roast.id === edge.node.id)!;
+      return restRow(record);
+    }),
+    facets: {
+      lots: facets.lots,
+      processes: facets.processes,
+      roasters: facets.roasters,
+      origins: facets.origins,
+      batchSizes: facets.batchSizes,
+      statuses: facets.statuses,
+    },
+  };
+}
+
+/* -- Tasting REST projections --------------------------------------------- */
+
+/**
+ * The mock's tasting write, mirroring the durable route exactly.
+ *
+ * Score, outcomes and notes onto the roast; the descriptive record through the
+ * same empirical service the deferred tasting task uses; approval and reference
+ * ONLY when the operator stated them.
+ */
+export function restRecordCupping(
+  roastId: string,
+  input: RecordCuppingRequest,
+): RoastDetailRest {
+  const record = data.roasts.find((roast) => roast.id === roastId);
+  if (!record) throw new Error(`No roast ${roastId}.`);
+
+  record.cupping = {
+    ...input.score,
+    cuppedAt: new Date().toISOString(),
+    primaryOutcome: input.primaryOutcome,
+    secondaryOutcome: input.secondaryOutcome ?? null,
+    versusPrevious: input.versusPrevious ?? null,
+  };
+  if (input.notes !== undefined && input.notes !== null) record.notes = input.notes;
+  if (input.tastingNotes) record.tastingNotes = [...input.tastingNotes];
+  record.status = "CUPPED";
+
+  const outcome = mockEmpiricalRepository.roast(roastId);
+  if (outcome) {
+    const pending = mockEmpiricalRepository
+      .workItemsForRoast(roastId)
+      .find((item) => item.kind === "TASTE_ROAST" && item.status === "PENDING");
+    empiricalService.saveOutcome(
+      roastId,
+      {
+        axis: "DESCRIPTIVE",
+        value: descriptiveFromCupping(input, {
+          flavourDescriptors: outcome.descriptive?.flavourDescriptors ?? [],
+          notes: outcome.descriptive?.notes ?? record.notes,
+        }),
+      },
+      pending?.id,
+    );
+    if (input.approval) {
+      const current = mockEmpiricalRepository.roast(roastId)!;
+      empiricalService.saveOutcome(roastId, {
+        axis: "PREFERENCE",
+        value: {
+          preference: current.preference?.preference ?? null,
+          targetFit: current.preference?.targetFit ?? null,
+          worksForBlack: current.preference?.worksForBlack ?? null,
+          worksForMilk: current.preference?.worksForMilk ?? null,
+          approvedForRepeat: input.approval.cuppingVerdict === "APPROVED",
+          preferredReference: input.approval.isReference,
+          notes: current.preference?.notes ?? null,
+        },
+      });
+    }
+  }
+
+  if (input.approval) {
+    // A lot has one reference; promoting a roast clears the previous holder.
+    if (input.approval.isReference)
+      for (const other of data.roasts)
+        if (other.greenLotId === record.greenLotId && other.id !== record.id)
+          other.isReference = false;
+    record.cuppingVerdict = input.approval.cuppingVerdict;
+    record.isReference = input.approval.isReference;
+  }
+
+  return restRoastDetail(roastId)!;
+}
+
+/** Everything already written down, for the sheet's type-to-find box. */
+export const restTastingNotes = (): string[] =>
+  [...new Set(data.roasts.flatMap((roast) => roast.tastingNotes))].sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" }),
+  );
+
+/* -- Green lot REST projections ------------------------------------------- */
+
+/**
+ * The mock's green lots, in the REST contract's shape.
+ *
+ * `shapeGreenLot` already derives the stats the lots table shows; this drops
+ * the GraphQL typename and nothing else, so the two transports cannot disagree
+ * about what a lot is while both still exist.
+ */
+const restLotFrom = (record: GreenLotRecord): GreenLot => {
+  const { __typename, stats, ...lot } = shapeGreenLot(record);
+  const { __typename: _statsTypename, ...rest } = stats;
+  return { ...lot, stats: rest };
+};
+
+const restProcessVocabulary = (): string[] =>
+  [
+    ...new Set([
+      ...PROCESS_VOCABULARY,
+      ...data.greenLots.map((lot) => lot.process).filter((p): p is string => !!p),
+    ]),
+  ].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+
+export function restLots(sort?: GreenLotSort | null): GreenLotListResponse {
+  return {
+    lots: queryGreenLots(sort ?? undefined).map((lot) =>
+      restLotFrom(data.greenLots.find((record) => record.id === lot.id)!),
+    ),
+    processVocabulary: restProcessVocabulary(),
+  };
+}
+
+export function restLot(id: string): GreenLotDetailResponse | null {
+  const record = lotById(id);
+  return record
+    ? { lot: restLotFrom(record), processVocabulary: restProcessVocabulary() }
+    : null;
+}
+
+export function restCreateLot(input: CreateGreenLotRequest): GreenLotDetailResponse {
+  const name = input.name.trim();
+  if (data.greenLots.some((lot) => lot.name.toLowerCase() === name.toLowerCase()))
+    throw new Error(`A lot named ${name} is already on the books.`);
+  const record: GreenLotRecord = {
+    id: `lot-${slugify(name)}`,
+    name,
+    slug: slugify(name),
+    origin: input.origin ?? null,
+    producer: input.producer ?? null,
+    variety: input.variety ?? null,
+    altitude: input.altitude ?? null,
+    arrivalDate: input.arrivalDate ?? null,
+    process: input.process ?? null,
+    processSlug: input.process ? slugify(input.process) : null,
+    remainingGrams: input.remainingGrams ?? 0,
+    densityGramsPerLitre: input.densityGramsPerLitre ?? null,
+    moisturePct: input.moisturePct ?? null,
+  };
+  data.greenLots.push(record);
+  return { lot: restLotFrom(record), processVocabulary: restProcessVocabulary() };
+}
+
+/** Omitted leaves, null clears — the same rule the durable repository follows. */
+export function restPatchLot(
+  id: string,
+  patch: PatchGreenLotRequest,
+): GreenLotDetailResponse {
+  const record = lotById(id);
+  if (!record) throw new Error(`No green lot ${id}.`);
+  if (patch.name !== undefined) {
+    const name = patch.name.trim();
+    if (
+      data.greenLots.some(
+        (lot) => lot.id !== id && lot.name.toLowerCase() === name.toLowerCase(),
+      )
+    )
+      throw new Error(`A lot named ${name} is already on the books.`);
+    record.name = name;
+    record.slug = slugify(name);
+  }
+  if (patch.origin !== undefined) record.origin = patch.origin;
+  if (patch.producer !== undefined) record.producer = patch.producer;
+  if (patch.variety !== undefined) record.variety = patch.variety;
+  if (patch.altitude !== undefined) record.altitude = patch.altitude;
+  if (patch.arrivalDate !== undefined) record.arrivalDate = patch.arrivalDate;
+  if (patch.process !== undefined) {
+    record.process = patch.process;
+    record.processSlug = patch.process ? slugify(patch.process) : null;
+  }
+  if (patch.densityGramsPerLitre !== undefined)
+    record.densityGramsPerLitre = patch.densityGramsPerLitre;
+  if (patch.moisturePct !== undefined) record.moisturePct = patch.moisturePct;
+  // Inventory is derived from roasts. It moves only when a caller says so.
+  if (patch.remainingGrams !== undefined) record.remainingGrams = patch.remainingGrams;
+  return { lot: restLotFrom(record), processVocabulary: restProcessVocabulary() };
+}
+
+export function restRoastContext(): RoastContext {
+  return {
+    nextBatch: nextBatchNumber(),
+    lots: data.greenLots.map((lot) => ({
+      id: lot.id,
+      name: lot.name,
+      slug: lot.slug,
+      origin: lot.origin,
+      process: lot.process,
+      processSlug: lot.processSlug,
+      remainingGrams: lot.remainingGrams,
+    })),
+    machines: data.roasters.map((machine) => ({
+      id: machine.id,
+      name: machine.name,
+      active: machine.active,
+    })),
+  };
+}
+
+const historicalSnapshotFrom = (
+  accepted: AcceptedRoastPlanSnapshot,
+): HistoricalPlanSnapshot => {
+  const resolvedPlan = accepted.resolution.resolvedPlan;
+  if (!resolvedPlan) throw new Error("An accepted plan must be resolved.");
+  return {
+    decision: {
+      heuristicId: accepted.resolution.decision.heuristicId,
+      heuristicVersion: accepted.resolution.decision.heuristicVersion,
+      machineBatchProfileId: accepted.resolution.machineBatchProfileId,
+      profileRevision: accepted.resolution.profileRevision,
+      cupGoal: accepted.resolution.cupGoal,
+      finalChargeBias: accepted.resolution.decision.finalChargeBias,
+      finalEarlyEnergyBias: accepted.resolution.decision.finalEarlyEnergyBias,
+      ...(accepted.resolution.decision.batchPrior
+        ? { batchPrior: accepted.resolution.decision.batchPrior }
+        : {}),
+    },
+    resolvedPlan,
+  };
+};
+
+export function restCreateRoast(input: CreateRoastRequest): CreateRoastResponse {
+  const payload = logRoast(input);
+  const record = roastById(payload.roast.id);
+  mockEmpiricalRepository.ensureRoast(record.id, "REAL_ARTIFACT");
+  if (input.plan) {
+    const display = input.plan.display;
+    record.plan = {
+      chargeBias: display.chargeBias,
+      cupGoal: display.cupGoal,
+      chargeTempC: display.chargeTempC,
+      drying: display.drying,
+      maillard: display.maillard,
+      development: display.development,
+      deltaBtC: display.deltaBtC,
+      referenceRoastId: display.referenceRoastId,
+    };
+    planningHistoryStore.replace({
+      roastId: record.id,
+      planSnapshot: historicalSnapshotFrom(input.plan),
+      corrections: null,
+      acceptedChange: input.plan.resolution.appliedChange,
+      acceptedSnapshot: structuredClone(input.plan),
+    });
+  }
+  const detail = restRoastDetail(record.id)!;
+  return {
+    roast: detail,
+    affected: {
+      greenLotRemainingGrams: payload.greenLot.remainingGrams,
+      machineLastUsedAt: payload.roaster?.lastUsedAt ?? null,
+      removedWorkItemId: payload.removedWorkItemId,
+      createdWorkItemId: payload.createdWorkItem?.id ?? null,
+    },
+  };
+}
+
+export function restPatchRoast(id: string, patch: PatchRoastRequest): RoastDetailRest {
+  if ("firstCrackSeconds" in patch || "dropSeconds" in patch || "atSeconds" in patch)
+    throw new Error("Execution timing belongs to RoastEvents, not PATCH roast.");
+  updateRoast({ id, ...patch });
+  return restRoastDetail(id)!;
 }
 
 export { today };

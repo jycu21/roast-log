@@ -110,11 +110,42 @@ const triggerSource = (trigger: ResolvedStep["trigger"]): NumberSourceValue | nu
   }
 };
 
-/** Rounded for the eye. The stored cue keeps its full precision. */
-const describeCue = (cue: ResolvedCue): string =>
-  cue.kind === "TEMPERATURE"
-    ? `BT ~${Math.round(cue.value ?? 0)}°`
-    : `first crack + ${cue.seconds?.min}–${cue.seconds?.max}s`;
+const PHASE_LABEL: Record<string, string> = {
+  DRYING: "drying",
+  MAILLARD: "Maillard",
+  DEVELOPMENT: "development",
+};
+
+/**
+ * What to watch for, in the operator's terms.
+ *
+ * ROUNDED FOR THE EYE. `177.6` is arithmetic performed on two guessed anchors;
+ * printing the decimal would make it look like a reading. The stored cue keeps
+ * its full precision.
+ *
+ * A phase-fraction cue carries its phase, because `~178°C` alone loses the one
+ * thing that makes it checkable at the machine. `MAILLARD 0.45` does NOT mean
+ * "45% of Maillard elapsed" — it is 45% of the way through the configured
+ * dry-end→first-crack sensor span, and the wording has to survive that.
+ */
+const describeCue = (
+  cue: ResolvedCue,
+  trigger: ResolvedStep["trigger"],
+): string => {
+  if (cue.kind === "SECONDS_AFTER_EVENT")
+    return `first crack + ${cue.seconds?.min}–${cue.seconds?.max}s`;
+
+  // "BT" throughout, as the whole design does. The sensor's own label is a
+  // display name — "Bead probe" — and putting it in the dominant cue line costs
+  // the glanceability this row exists for. Which probe a reading belongs to is
+  // enforced in the domain by assertValidTrigger, not restated here.
+  const temperature = `BT ~${Math.round(cue.value ?? 0)}°`;
+  if (trigger.kind !== "PHASE_FRACTION") return temperature;
+
+  const percent = Math.round((trigger.fraction.value ?? 0) * 100);
+  const phase = PHASE_LABEL[trigger.phase] ?? trigger.phase.toLowerCase();
+  return `${temperature} · ${percent}% through ${phase} range`;
+};
 
 const ANCHOR_LABEL: Record<string, string> = {
   dryEndTempC: "dry end",
@@ -151,7 +182,9 @@ export const projectRunSheet = (
       return {
         stepId: step.stepId,
         stage: step.stage,
-        condition: cue ? describeCue(cue) : describeTrigger(step.trigger),
+        condition: cue
+          ? describeCue(cue, step.trigger)
+          : describeTrigger(step.trigger),
         // A derived cue inherits the weakest anchor it was worked out from, so
         // "BT ~178°" off a guessed dry end says so. A trigger that names its
         // own number carries that number's source; an event carries none.

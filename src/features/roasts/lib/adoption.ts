@@ -1,3 +1,7 @@
+import { technicalEligibilityFor } from "../../../entities/roast/evidence-eligibility";
+import type { TechnicalRoastAssessment } from "../../../entities/roast/technical-assessment";
+import type { SourceClassification } from "../../../entities/roast/source-classification";
+
 /**
  * Two different actions with two different bars. Conflating them makes same-lot
  * adoption impossible, which an earlier draft did.
@@ -11,6 +15,10 @@ export interface Reading {
   batch: string;
   greenLotId: string;
   value: number;
+  /** Optional on legacy records. When present it cannot be silently ignored. */
+  technicalAssessment?: TechnicalRoastAssessment | null;
+  /** Optional only for legacy records that predate explicit provenance. */
+  sourceClassification?: SourceClassification;
 }
 
 /**
@@ -26,6 +34,12 @@ export interface UseForThisPlan {
   /** The reading that would be adopted — one named roast's, never a summary. */
   value: number | null;
   options: readonly Reading[];
+  /** Informational: no unapproved rule silently removes a same-lot reading. */
+  technicalReviews: readonly {
+    roastId: string;
+    status: "EXCLUDED" | "NEEDS_REVIEW";
+    reasons: readonly string[];
+  }[];
   summary: string;
 }
 
@@ -40,6 +54,11 @@ export interface ReviewForMachineDefault {
     distinctLots: number;
     values: readonly number[];
   } | null;
+  technicalExclusions: readonly {
+    roastId: string;
+    status: "EXCLUDED" | "NEEDS_REVIEW";
+    reasons: readonly string[];
+  }[];
 }
 
 export const adoptionOffers = (input: {
@@ -51,9 +70,48 @@ export const adoptionOffers = (input: {
 }): { useForThisPlan: UseForThisPlan; reviewForMachineDefault: ReviewForMachineDefault } => {
   const { measurement, sameLot, sameProfile } = input;
 
-  const distinctLots = new Set(sameProfile.map((r) => r.greenLotId)).size;
+  const planTechnicalReviews = sameLot.flatMap((reading) => {
+    if (reading.technicalAssessment === undefined) return [];
+    const eligibility = technicalEligibilityFor(
+      "MEASUREMENT_LEARNING",
+      reading.technicalAssessment,
+    );
+    return eligibility.status === "ELIGIBLE"
+      ? []
+      : [{ roastId: reading.roastId, status: eligibility.status, reasons: eligibility.reasons }];
+  });
+
+  // Legacy readings predate the technical model and preserve current behavior.
+  // Once an assessment is present, however, a concern cannot silently enter a
+  // machine-calibration pool: it is excluded or surfaced for explicit review.
+  const technicalExclusions: {
+    roastId: string;
+    status: "EXCLUDED" | "NEEDS_REVIEW";
+    reasons: readonly string[];
+  }[] = [];
+  const calibrationEligible = sameProfile.filter((reading) => {
+    if (
+      reading.technicalAssessment === undefined &&
+      reading.sourceClassification === undefined
+    )
+      return true;
+    const eligibility = technicalEligibilityFor(
+      "MACHINE_CALIBRATION",
+      reading.technicalAssessment ?? null,
+      reading.sourceClassification,
+    );
+    if (eligibility.status === "ELIGIBLE") return true;
+    technicalExclusions.push({
+      roastId: reading.roastId,
+      status: eligibility.status,
+      reasons: eligibility.reasons,
+    });
+    return false;
+  });
+
+  const distinctLots = new Set(calibrationEligible.map((r) => r.greenLotId)).size;
   const meetsBar =
-    sameProfile.length >= MACHINE_DEFAULT_THRESHOLD.roasts &&
+    calibrationEligible.length >= MACHINE_DEFAULT_THRESHOLD.roasts &&
     distinctLots >= MACHINE_DEFAULT_THRESHOLD.distinctLots;
 
   return {
@@ -69,6 +127,7 @@ export const adoptionOffers = (input: {
       available: sameLot.length > 0,
       value: sameLot[0]?.value ?? null,
       options: sameLot,
+      technicalReviews: planTechnicalReviews,
       summary:
         sameLot.length === 0
           ? "No reading for this lot on this profile yet."
@@ -83,15 +142,16 @@ export const adoptionOffers = (input: {
         ? null
         : distinctLots < MACHINE_DEFAULT_THRESHOLD.distinctLots
           ? "A machine default is a claim about the profile, so it needs multiple coffees — this is one coffee."
-          : `Needs ${MACHINE_DEFAULT_THRESHOLD.roasts} roasts on this profile; there are ${sameProfile.length}.`,
+          : `Needs ${MACHINE_DEFAULT_THRESHOLD.roasts} technically eligible roasts on this profile; there are ${calibrationEligible.length}.`,
       evidenceReviewed: meetsBar
         ? {
             measurement,
-            n: sameProfile.length,
+            n: calibrationEligible.length,
             distinctLots,
-            values: sameProfile.map((r) => r.value),
+            values: calibrationEligible.map((r) => r.value),
           }
         : null,
+      technicalExclusions,
     },
   };
 };

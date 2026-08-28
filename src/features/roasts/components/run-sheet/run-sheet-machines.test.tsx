@@ -23,14 +23,14 @@ const PROFILE = authoredStartingProfiles(M10_CONFIG).find(
 
 const sheetFor = (machine: Machine) => {
   const profile = { ...PROFILE, machineId: machine.name };
-  const sequence = resolveMachinePlan({
+  const resolved = resolveMachinePlan({
     machine: M10_CONFIG,
     profile,
     chargeBias: "STANDARD",
     earlyEnergyBias: "STANDARD",
     cupGoal: CUP_GOAL_OFFSETS.OMNI,
     heuristic: GENERIC_V1,
-  }).resolvedSequence;
+  });
 
   // The sequence keeps the M10's channel ids; the MACHINE decides which of
   // them become columns. A machine with no drum simply has no drum column,
@@ -38,7 +38,8 @@ const sheetFor = (machine: Machine) => {
   return buildRunSheet({
     plan: resolvePlan(planDefaults(profile), profile)!,
     machine,
-    sequence,
+    sequence: resolved.resolvedSequence,
+    cues: resolved.resolvedCues,
     lotName: "Kenya Kiambu AA",
   });
 };

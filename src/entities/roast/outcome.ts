@@ -134,11 +134,15 @@ export const ADVISOR_HEADER = "Next roast — one change";
 export const ADVISOR_DISCLAIMER = "Rules-based, not a prediction";
 
 /**
- * A cupping's primary outcome decides the verdict on save: "Sweet & clear"
- * approves the batch as worth repeating, anything else rejects it.
+ * THERE IS NO RULE HERE THAT APPROVES A ROAST.
+ *
+ * `approvesOnSave` used to live at this line: "Sweet & clear" approved the
+ * batch, anything else rejected it. It is gone deliberately. What a cup tasted
+ * of and whether the roast is worth repeating are different claims, and the
+ * second decides what every future plan of that coffee is copied from — so the
+ * operator states it, on the sheet, and `POST /api/roasts/:id/cupping` carries
+ * it only when they did.
  */
-export const approvesOnSave = (primary: OutcomeValue): boolean =>
-  primary === "SWEET_AND_CLEAR";
 
 /**
  * How this roast compared with the previous one of the same lot.

@@ -1,5 +1,4 @@
-import { useQuery } from "@apollo/client/react";
-import { ShellStatsQuery } from "../graphql/roasts.graphql";
+import { useRoastList } from "../hooks/use-roast-api";
 
 /**
  * The line at the right of the persistent nav: "14 roasts · 1 ready to cup".
@@ -7,8 +6,8 @@ import { ShellStatsQuery } from "../graphql/roasts.graphql";
  * than one that stays quiet for 40ms.
  */
 export function ShellStats() {
-  const { data } = useQuery(ShellStatsQuery);
-  const statuses = data?.roastFilterFacets.statuses;
+  const { data } = useRoastList({ first: 1 });
+  const statuses = data?.facets.statuses;
   if (!statuses) return null;
 
   const total = statuses.reduce((sum, status) => sum + status.count, 0);

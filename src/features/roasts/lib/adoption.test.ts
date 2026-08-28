@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { adoptionOffers, MACHINE_DEFAULT_THRESHOLD } from "./adoption";
+import { adoptionOffers, MACHINE_DEFAULT_THRESHOLD, type Reading } from "./adoption";
+import { emptyTechnicalAssessment } from "../../../entities/roast/technical-assessment";
 
 const evidence = (over: Partial<Parameters<typeof adoptionOffers>[0]> = {}) =>
   adoptionOffers({
@@ -47,6 +48,22 @@ describe("two actions, two bars", () => {
     expect(out.useForThisPlan.summary).toMatch(/166.*168|two roasts/i);
   });
 
+  it("surfaces technical review without inventing a same-lot exclusion rule", () => {
+    const assessed = {
+      ...emptyTechnicalAssessment(),
+      assessmentState: "PARTIAL" as const,
+      observedDefects: [{ type: "TIPPING" as const, observed: true, note: null }],
+    };
+    const out = evidence({
+      sameLot: [{ ...reading("08", "kenya", 166), technicalAssessment: assessed }],
+    });
+    expect(out.useForThisPlan.available).toBe(true);
+    expect(out.useForThisPlan.technicalReviews[0]).toMatchObject({
+      roastId: "08",
+      status: "NEEDS_REVIEW",
+    });
+  });
+
   it("promotes nothing to a machine default, whatever the same-lot sample", () => {
     const out = evidence({
       sameLot: Array.from({ length: 9 }, (_, i) => reading(`r${i}`, "kenya", 166 + i)),
@@ -57,7 +74,7 @@ describe("two actions, two bars", () => {
 });
 
 describe("the machine-default bar is about the PROFILE, not one coffee", () => {
-  const across = (roasts: number, coffees: number) =>
+  const across = (roasts: number, coffees: number): Reading[] =>
     Array.from({ length: roasts }, (_, i) => reading(`r${i}`, `lot-${i % coffees}`, 166));
 
   it("stays shut below the threshold", () => {
@@ -91,4 +108,34 @@ describe("the machine-default bar is about the PROFILE, not one coffee", () => {
     });
     expect(out.reviewForMachineDefault.evidenceReviewed!.values).toHaveLength(8);
   });
+
+  it("does not silently count a technically defective roast as calibration evidence", () => {
+    const assessed = {
+      ...emptyTechnicalAssessment(),
+      assessmentState: "COMPLETE" as const,
+      observedDefects: [{ type: "SCORCHING" as const, observed: true, note: null }],
+    };
+    const sample = across(6, 2);
+    sample[0] = { ...sample[0]!, technicalAssessment: assessed };
+    const out = evidence({ sameProfile: sample });
+    expect(out.reviewForMachineDefault.available).toBe(false);
+    expect(out.reviewForMachineDefault.technicalExclusions[0]).toMatchObject({
+      roastId: "r0",
+      status: "NEEDS_REVIEW",
+    });
+  });
+
+  it.each(["DEMO_FIXTURE", "GENERATED_EXAMPLE", "UNVERIFIED_HISTORICAL"] as const)(
+    "does not count %s as calibration evidence",
+    (sourceClassification) => {
+      const sample = across(6, 2);
+      sample[0] = { ...sample[0]!, sourceClassification };
+      const out = evidence({ sameProfile: sample });
+      expect(out.reviewForMachineDefault.available).toBe(false);
+      expect(out.reviewForMachineDefault.technicalExclusions[0]).toMatchObject({
+        roastId: "r0",
+        status: "EXCLUDED",
+      });
+    },
+  );
 });

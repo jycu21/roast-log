@@ -1,5 +1,7 @@
 import { ADVISOR_RULES, type OutcomeValue } from "../../../entities/roast/outcome";
 import type { CupGoalValue } from "../../../entities/roast/cup-goal";
+import { technicalEligibilityFor } from "../../../entities/roast/evidence-eligibility";
+import type { TechnicalRoastAssessment } from "../../../entities/roast/technical-assessment";
 
 /**
  * What this roaster's own history actually says about a measurement.
@@ -45,6 +47,8 @@ export interface EvidenceRoast {
   primaryOutcome: OutcomeValue | null;
   /** Reference roasts carry an explicit verdict; most roasts do not. */
   approved: boolean;
+  /** Optional for legacy records; when present its review state is reported. */
+  technicalAssessment?: TechnicalRoastAssessment | null;
 }
 
 export interface EvidenceTarget {
@@ -144,6 +148,12 @@ export interface ObservedEvidence {
    * not silently different from what the roaster can see in the log.
    */
   excludedCount: number;
+  /** Informational only; observed measurement history is not silently hidden. */
+  technicalReviews: readonly {
+    roastId: string;
+    status: "EXCLUDED" | "NEEDS_REVIEW";
+    reasons: readonly string[];
+  }[];
 }
 
 const EMPTY_GROUP: EvidenceGroup = {
@@ -232,6 +242,16 @@ export function getObservedEvidence({
     rejectedUnder: summarise(under),
     rejectedOver: summarise(over),
     excludedCount,
+    technicalReviews: comparable.flatMap((roast) => {
+      if (roast.technicalAssessment === undefined) return [];
+      const eligibility = technicalEligibilityFor(
+        "MEASUREMENT_LEARNING",
+        roast.technicalAssessment,
+      );
+      return eligibility.status === "ELIGIBLE"
+        ? []
+        : [{ roastId: roast.id, status: eligibility.status, reasons: eligibility.reasons }];
+    }),
   };
 }
 

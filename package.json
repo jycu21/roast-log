@@ -4,8 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc -b && vite build && pnpm build:api",
     "preview": "vite preview",
     "lint": "oxlint",
     "typecheck": "tsc -b --pretty false",
@@ -14,7 +14,10 @@
     "codegen": "graphql-codegen --config codegen.ts",
     "codegen:watch": "graphql-codegen --config codegen.ts --watch",
     "codegen:check": "pnpm codegen && git diff --exit-code -- src/gql",
-    "verify": "pnpm lint && pnpm deps:check && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm build"
+    "verify": "pnpm lint && pnpm deps:check && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm build",
+    "api": "pnpm build:api && node dist/api/main.js",
+    "build:api": "vite build --config vite.config.api.ts",
+    "dev:client": "vite"
   },
   "dependencies": {
     "@apollo/client": "^4.2.9",
@@ -50,9 +53,13 @@
     "vitest": "^4.1.10"
   },
   "msw": {
-    "workerDirectory": ["public"]
+    "workerDirectory": [
+      "public"
+    ]
   },
   "pnpm": {
-    "ignoredBuiltDependencies": ["msw"]
+    "ignoredBuiltDependencies": [
+      "msw"
+    ]
   }
 }

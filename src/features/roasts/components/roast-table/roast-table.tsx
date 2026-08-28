@@ -1,10 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useQuery } from "@apollo/client/react";
-import {
-  RoastFacetsQuery,
-  RoastListQuery,
-} from "../../graphql/roasts.graphql";
+import { useRoastList } from "../../hooks/use-roast-api";
 import { toRoastFilter, toRoastSort } from "../../lib/roast-filter";
 import { nextSortState, sortIndicator } from "../../lib/sort-cycle";
 import {
@@ -31,6 +27,7 @@ import { scoreColorClass } from "../../../../entities/roast/score";
 import { useQuickEntryIntent } from "../../../../shared/nav/quick-entry-intent";
 import { QuickEntry } from "../quick-entry/quick-entry";
 import { usePaneWidth } from "./use-pane-width";
+import { SourceBadge } from "../roast-details/source-badge";
 
 /**
  * The roast log.
@@ -92,14 +89,11 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
   // — see quick-entry-intent.
   const quickEntry = useQuickEntryIntent();
 
-  const { data, loading, error, fetchMore } = useQuery(RoastListQuery, {
-    variables: {
-      filter: toRoastFilter(search),
-      sort: toRoastSort(search),
-      first: 25,
-    },
+  const { data, loading, error, reload, loadMore } = useRoastList({
+    filter: toRoastFilter(search),
+    sort: toRoastSort(search),
+    first: 25,
   });
-  const facets = useQuery(RoastFacetsQuery);
 
   const patch = (next: FilterValues) => {
     void navigate({
@@ -118,14 +112,14 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
     });
   };
 
-  if (error) return <AppErrorBoundary error={error} />;
+  const connection = data;
 
-  const connection = data?.roasts;
-  const rows = connection?.edges ?? [];
+  if (error) return <AppErrorBoundary error={error} />;
+  const rows = connection?.rows ?? [];
   // Mirrors the design: with no roast in the URL the pane shows the first row,
   // so the first row is what reads as selected.
-  const selectedId = roastId ?? rows[0]?.node.id;
-  const fields = toFilterFields(facets.data);
+  const selectedId = roastId ?? rows[0]?.id;
+  const fields = toFilterFields(connection?.facets);
 
   return (
     <div>
@@ -156,6 +150,7 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
           // batches ahead — so the run sheet stays one deliberate click away
           // rather than taking over the screen on save.
           onLogged={(roastId) => {
+            void reload();
             const search = (current: Record<string, unknown>) => ({
               ...current,
               status: undefined,
@@ -260,7 +255,7 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
         </div>
       ) : null}
 
-      {rows.map(({ node }) => {
+      {rows.map((node) => {
         const meta = ROAST_STATUS_META[node.status as RoastStatusValue];
         const score = node.cupping?.total ?? null;
 
@@ -285,8 +280,16 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
               {formatDayMonth(node.roastDate)}
             </span>
             <span className="flex flex-col gap-0.5 pr-4">
-              <span className="text-15 font-semibold tracking-slight">
-                {node.greenLot.name}
+              <span className="flex items-center gap-2">
+                <span className="text-15 font-semibold tracking-slight">
+                  {node.greenLot.name}
+                </span>
+                {/* Lightweight, and only where it changes the reading: real
+                    evidence carries no badge, because it is the baseline.
+                    Anything that is NOT trustworthy evidence says so. */}
+                {node.sourceClassification !== "REAL_ARTIFACT" ? (
+                  <SourceBadge source={node.sourceClassification} />
+                ) : null}
               </span>
               <span
                 className={`text-10 font-semibold tracking-label-md uppercase ${meta.colorClass}`}
@@ -299,15 +302,15 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
               {node.greenInGrams ? formatGramsCompact(node.greenInGrams) : EMPTY}
             </span>
             <span className="hidden text-right font-mono text-12 lg:block">
-              {node.firstCrackSeconds != null
-                ? formatClock(node.firstCrackSeconds)
+              {node.timing.firstCrackSeconds != null
+                ? formatClock(node.timing.firstCrackSeconds)
                 : EMPTY}
             </span>
             <span className="hidden text-right font-mono text-12 lg:block">
-              {node.dropSeconds != null ? formatClock(node.dropSeconds) : EMPTY}
+              {node.timing.dropSeconds != null ? formatClock(node.timing.dropSeconds) : EMPTY}
             </span>
             <span className="hidden text-right font-mono text-12 lg:block">
-              {formatDtr(node.dtrPct)}
+              {formatDtr(node.metrics.dtrPct)}
             </span>
             <span
               className={`text-right font-mono text-17 font-semibold ${scoreColorClass(score)}`}
@@ -322,11 +325,7 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
         <div className="flex justify-center px-6 py-8 sm:px-10">
           <button
             type="button"
-            onClick={() =>
-              void fetchMore({
-                variables: { after: connection.pageInfo.endCursor },
-              })
-            }
+            onClick={() => void loadMore()}
             className="cursor-pointer rule-ink px-6 py-3.5 text-10 font-semibold tracking-label-lg uppercase hover:bg-signal"
           >
             Load more
@@ -393,7 +392,7 @@ function SortHeader({
   );
 }
 
-type Facets = { roastFilterFacets: Record<string, { value: string; label: string; count: number }[]> };
+type Facets = Record<string, { value: string; label: string; count: number }[]>;
 
 /**
  * The design's `FIELDS`, in its order and with nothing added.
@@ -404,7 +403,7 @@ type Facets = { roastFilterFacets: Record<string, { value: string; label: string
  * would have two owners.
  */
 function toFilterFields(data: Facets | undefined): FilterField[] {
-  const facets = data?.roastFilterFacets;
+  const facets = data;
   return [
     { key: "process", label: "Process", kind: "list", options: facets?.["processes"] ?? [] },
     { key: "size", label: "Batch size", kind: "list", options: facets?.["batchSizes"] ?? [] },

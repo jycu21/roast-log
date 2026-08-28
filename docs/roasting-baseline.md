@@ -73,11 +73,17 @@ M10's profiles, not the system's sizes. A different machine has its own.
 The evidence boundary is therefore **machine + batch profile**, not batch size
 alone. See `docs/machine-model.md` §5.
 
-These are **independent machine configurations**. Not points on a curve.
+These are **independent empirical configurations**. They are not points on an
+evidence curve, but an uninitialised profile's starting guesses may be generated
+once from its own `nominalBatchSizeG` by a versioned machine policy.
 
-- **Never scale, interpolate, average, or borrow control values between
-  profiles, or between machines.** A 600 g M10 roast is not evidence for the
-  700 g M10 profile, and not evidence for 600 g on any other machine.
+- **Never scale, interpolate, average, or borrow empirical control values
+  between profiles, or between machines.** A 600 g M10 roast is not evidence for
+  the 700 g M10 profile, and not evidence for 600 g on any other machine.
+- A versioned batch-prior model may use the selected profile's
+  `nominalBatchSizeG` to author a different `STARTING_GUESS`. That is a declared
+  hypothesis, not a transfer from another profile's roast data. It receives no
+  coffee features and runs only while materialising an uninitialised profile.
 - A line may sit at **starting guess** rather than machine default. That is
   fine and expected. It still produces an executable roast.
 - If the 800 g sequence is unknown, store an editable 800 g starting sequence.
@@ -117,7 +123,7 @@ airflow values are multiples of 5, drum is 80 RPM throughout — a multiple of
 
 | Field | Is | Used for |
 |---|---|---|
-| `machineId` + `plannedBatchSizeG` | Together select the batch profile. Chosen before anything else. | Selecting the profile and bounding all numeric evidence. |
+| `machineBatchProfileId` | The selected configured profile. Its persisted `machineId` and `nominalBatchSizeG` describe the machine and authored size. | Selecting the profile and bounding all numeric evidence. |
 | `greenInGrams` | The actual scale reading, e.g. 598 g. | Recording what happened; weight loss. |
 
 **Never decide which line a roast belongs to by exact-matching the actual
@@ -138,19 +144,48 @@ be fixed by hiding evidence until roast details. **Ask for the missing input.**
 
 ## 3. How a plan is built
 
-Three layers, applied in order. Each one may only adjust what the layer below
-established, and each adjustment must be explainable.
+Five responsibilities, applied in order. Each may only alter what it owns, and
+each decision must remain explainable.
 
 ```
-  machine batch profile       ← owns every number. Executable on its own.
-        ↓ coffee decisions    ← chargeBias + earlyEnergyBias. Chooses; returns no numbers.
-        ↓ cup-goal offsets    ← moves the TARGETS, not the control steps
+  M10 + profile.nominalBatchSizeG
+        ↓ MACHINE PRIOR / m10-batch-prior-v1 ← initialise once
+  persisted profile + green features
+        ↓ COFFEE RESPONSE / generic-v1/v2 ← profile unchanged
+        ↓ HISTORY ← same-profile correction; same-lot supersedes
+        ↓ ROAST TARGET / cup-goal policy ← finishing intent only
   the plan
+        ↓ OUTCOME LEARNING
+  technical quality + descriptive result + preference / target fit
 ```
 
-Every layer contributes, and only the first holds numbers. The middle layer
-makes two discrete choices and hands them down; the line turns them into
-settings.
+The two versioned responsibilities do not overlap. The batch-prior layer may
+author numeric `STARTING_GUESS` values from `nominalBatchSizeG` only while the
+profile is uninitialised. The coffee heuristic consumes the resulting persisted
+profile and records green-feature decisions without mutating it. That profile
+remains the calibration owner, and same-profile history remains the only
+empirical correction pool.
+
+The five layers are:
+
+1. **Machine prior.** Machine plus nominal batch size produces executable
+   machine/load starting behaviour. For M10 this is `m10-batch-prior-v1`.
+2. **Coffee response model.** Density and moisture, plus only later approved
+   morphology/process rules, choose adjustments to that persisted prior.
+   `generic-v1` remains density → charge and moisture → early energy;
+   process and traits are context only. Variety, origin and producer remain
+   context/similarity features.
+3. **History.** Relevant same-profile prior coffees may correct the first-roast
+   decision. Usable same-lot same-profile history supersedes the generic path.
+4. **Roast target.** The desired cup outcome owns finishing and sensory-direction
+   intent, including development and ΔBT. It never rewrites machine controls.
+5. **Outcome learning.** Technical quality, descriptive sensory result and
+   preference/target fit are recorded separately and support the next deliberate
+   experiment.
+
+> **Machine behavior, coffee response, cup target and roast outcome are separate
+> concerns. The system must not collapse them into one opaque roast-quality
+> score.**
 
 ### Layer 1 — the batch-size machine line
 
@@ -215,7 +250,7 @@ Inputs, in order of usefulness — all already on `GreenLot`:
 between otherwise comparable coffees, and give the explanation something human
 to say. Nothing more.
 
-### Layer 3 — cup-goal adjustment
+### Layer 4 — roast-target / cup-goal adjustment
 
 **Cup goal sits on top. It never selects the machine line.**
 
@@ -241,14 +276,15 @@ something it can only measure.
 holds absolute times — `OMNI` says Maillard `3:05–3:25` — so one table was read
 by a 500 g roast and a 1000 g roast alike, merely because both were omni.
 
-> **Absolute phase timing belongs to the `MachineBatchProfile`. Profiles may
-> begin with identical starting values and diverge independently as their own
-> evidence accumulates.**
+> **Drying and Maillard expectations describe machine/load response. Deliberate
+> development and ΔBT intent belongs to the roast-target baseline plus cup-goal
+> policy. Their current flat profile serialization is a compatibility shape,
+> not machine-prior ownership.**
 
-The cup goal contributes **offsets** to whatever its profile holds. Note what
-this does *not* claim: an earlier draft argued that a 1000 g roast "is simply
-longer", and nothing here rests on that. All six profiles seed identically —
-what the migration separates is **ownership**, not values. See §8.
+The cup goal contributes **offsets** to whatever its profile holds. A batch-prior
+model may propose that batch sizes differ, but it must state the versioned rule
+and retain each authored value/reason. It may not consume coffee features or
+disguise another profile's roast history as the basis for that difference.
 
 **Each bound is offset separately.** Four of the five goals need it: clarity's
 development was `1:05–1:15` against an omni `1:15–1:30`, which is ten seconds
@@ -259,6 +295,26 @@ four goals while an omni-only test stayed green, omni's offsets being zero.
 composed with a guessed offset yields a guessed target — precise arithmetic
 cannot upgrade weak evidence, the same rule that keeps a derived Maillard cue a
 starting guess.
+
+### Layer 5 — outcome learning keeps three axes
+
+The application records three independent things:
+
+- **technical quality / validity:** structured observations about whether the
+  execution is reconstructable, reached drop, recorded required events and
+  corrections, and whether explicit defects such as scorching or tipping were
+  observed;
+- **descriptive sensory result:** acidity, sweetness, bitterness, body,
+  clarity, flavour descriptors, roastiness, aftertaste and other cup
+  descriptions;
+- **preference / target fit:** liked or disliked, suitability for black or milk,
+  fit to the selected target, approval and reference choices.
+
+A target timing miss means **different from plan**, not automatically a defect.
+A technically sound floral, high-clarity roast may be a poor fit for `MILK` and
+remain valid technical evidence. A roast someone liked may still require
+technical review because scorching or tipping was observed. No universal
+objective coffee score is introduced.
 
 ---
 
@@ -833,19 +889,23 @@ silently flattened.
    process evidence — neither a wildcard nor an unknown-only island. Free text
    is kept as entered. See `first-roast-selection.md` §1.
 
-3. **Line seeding.**
-   **Closed by the evidence test: all six seeded identically.** The test was
-   whether written records exist of heat/air/drum sequences genuinely used at
-   600 g and 1000 g. They do not. The only sequence in the repository is the
-   hardcoded `rows` in `run-sheet.ts`, mirrored from the design canvas — which
-   asserts *"Heat, air and drum are fixed for the M10"* (lines 864 and 2006)
-   with no batch size attached, and no roast record stores a control setting
-   because no field exists.
+3. **Batch-prior generation.**
+   **Reopened and bounded on 2026-08-27.** The previous identical-seeding rule
+   conflated evidence isolation with hypothesis generation. The M10 may use
+   an uninitialised selected profile's `nominalBatchSizeG` through versioned
+   `m10-batch-prior-v1` to create distinct starting guesses. No numeric rule is
+   approved by this documentation change.
 
-   So all six lines start from that one generic sequence, each independently
-   editable, each labelled **"Starting guess · never tested at this batch
-   size"**. No line is privileged; none becomes a machine default by being
-   seeded. See `first-roast-selection.md` §6.
+   Every result remains **"Starting guess"** and records the model ID/version,
+   exact machine/profile inputs and each typed authored value/reason. It is
+   persisted once, never regenerated on reads or per-coffee planning, and
+   receives no green-coffee input. Cross-profile empirical evidence remains
+   forbidden, and only explicit calibration may promote one numeric leaf to
+   machine default.
+
+   The first closed numeric proposal is documented in
+   `docs/m10-batch-prior-v1.md`. It remains a review candidate, not an
+   implemented or approved default.
 
 ### Still genuinely open
 

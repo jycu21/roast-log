@@ -2,13 +2,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@apollo/client/react";
-import {
-  CreateGreenLotMutation,
-  GreenLotDetailQuery,
-  GreenLotListQuery,
-  UpdateGreenLotMutation,
-} from "../graphql/green-lots.graphql";
+import { saveGreenLot, useGreenLot } from "../hooks/use-green-lots";
 import {
   greenLotFormSchema,
   type GreenLotFormValues,
@@ -16,11 +10,16 @@ import {
 import { Modal, ModalHeader } from "../../../shared/ui/modal";
 import { RouteNotFound, RoutePending } from "../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../shared/errors/app-error-boundary";
-import { onSaved } from "../../../shared/lib/on-saved";
 
 /**
  * The green lot sheet, ported from the design. Doubles as create and edit —
  * they are the same eleven fields, and two near-identical forms drift.
+ *
+ * DENSITY AND MOISTURE ARE PLANNING INPUTS. What this form saves is what
+ * `POST /api/plans/resolve` reads for the same lot, out of the same table —
+ * which is the whole reason it no longer talks to GraphQL. A form writing one
+ * store while the planner reads another shows the roaster a number that has no
+ * effect, and nothing on screen says so.
  */
 export function GreenLotSheet({
   lotId,
@@ -30,28 +29,15 @@ export function GreenLotSheet({
   onDismiss: () => void;
 }) {
   const navigate = useNavigate();
-  const detail = useQuery(GreenLotDetailQuery, {
-    variables: { id: lotId ?? "" },
-    skip: !lotId,
-  });
+  const detail = useGreenLot(lotId);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<Error | null>(null);
 
-  const [createLot, createState] = useMutation(CreateGreenLotMutation, {
-    update(cache, { data }) {
-      const created = data?.createGreenLot.greenLot;
-      if (!created) return;
-      // A new lot belongs in every sort of the list, and the server decides
-      // where. Evicting is honest; guessing the position is not.
-      cache.evict({ id: "ROOT_QUERY", fieldName: "greenLots" });
-      cache.gc();
-    },
-    refetchQueries: [{ query: GreenLotListQuery, variables: { sort: undefined } }],
-  });
+  const lot = detail.lot;
+  const processes = detail.processVocabulary;
 
-  const [updateLot, updateState] = useMutation(UpdateGreenLotMutation);
-
-  const lot = detail.data?.greenLot;
-  const processes = detail.data?.processVocabulary ?? [];
-
+  // `values`, not `defaultValues`: the form follows the server's record, so a
+  // reload after a save shows what was stored rather than what was typed.
   const form = useForm<GreenLotFormValues>({
     resolver: zodResolver(greenLotFormSchema),
     values: {
@@ -94,11 +80,17 @@ export function GreenLotSheet({
     );
   }
 
-  const saving = createState.loading || updateState.loading;
-  const saveError = createState.error ?? updateState.error;
-
   const submit = form.handleSubmit((raw) => {
     const parsed = greenLotFormSchema.parse(raw);
+    /**
+     * Every field the form owns, sent explicitly.
+     *
+     * A blank measurement is sent as NULL, which clears the reading — the
+     * roaster removing a density means the planner has none, and that is a
+     * different fact from a field the form never showed. Stock is not in this
+     * object at all: it is derived from roasts, and omitting it is what stops a
+     * save from writing over it.
+     */
     const input = {
       name: parsed.name,
       origin: parsed.origin ?? null,
@@ -112,11 +104,17 @@ export function GreenLotSheet({
       moisturePct: parsed.moisture === undefined ? null : Number(parsed.moisture),
     };
 
-    const run: Promise<unknown> = lot
-      ? updateLot({ variables: { id: lot.id, input } })
-      : createLot({ variables: { input } });
-
-    onSaved(run, () => onDismiss());
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    void saveGreenLot(lot?.id, input)
+      .then(() => onDismiss())
+      .catch((reason: unknown) =>
+        setSaveError(
+          reason instanceof Error ? reason : new Error("The lot could not be saved."),
+        ),
+      )
+      .finally(() => setSaving(false));
   });
 
   return (
@@ -188,7 +186,7 @@ export function GreenLotSheet({
 
         <ProcessField
           value={form.watch("process") ?? ""}
-          vocabulary={processes.map((option) => option.label)}
+          vocabulary={[...processes]}
           onPick={(process) =>
             form.setValue("process", process, { shouldDirty: true })
           }

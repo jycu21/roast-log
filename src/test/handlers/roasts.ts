@@ -1,27 +1,19 @@
 import {
-  logRoast,
-  queryProcessVocabulary,
-  queryRoast,
-  queryRoastFilterFacets,
   queryRoasts,
-  queryTastingNoteVocabulary,
   queryWorkItems,
   queryAttention,
-  nextBatchNumber,
-  recordCupping,
-  updateRoast,
-  saveRoastPlan,
-  clearRoastPlan,
-  setRoastExecution,
-  setAdvisorState,
   type RoastFilterArgs,
   type RoastSortArgs,
 } from "../db";
-import type { CupValues } from "../../features/cupping/lib/sca-score";
-import type { OutcomeValue } from "../../entities/roast/outcome";
-import type { RoastExecutionValue } from "../../entities/roast/execution";
-import type { AdvisorStateValue } from "../../features/roasts/lib/advisor";
 
+/**
+ * What is LEFT of the roast mock's GraphQL surface.
+ *
+ * Roast detail and recording a cupping are REST — the durable store owns them,
+ * and the cupping sheet writes the tasting, the sensory record and the
+ * operator's approval in one request. The list resolver and the two board
+ * queries survive because the Todo board has not been migrated yet.
+ */
 export const roastResolvers = {
   roasts: (args: {
     filter?: RoastFilterArgs | null;
@@ -30,44 +22,6 @@ export const roastResolvers = {
     after?: string | null;
   }) => queryRoasts(args),
 
-  roast: (args: { id: string }) => queryRoast(args.id),
-
   workItems: () => queryWorkItems(),
   attention: () => queryAttention(),
-
-  roastFilterFacets: () => queryRoastFilterFacets(),
-  tastingNoteVocabulary: () => queryTastingNoteVocabulary(),
-  processVocabulary: () => queryProcessVocabulary(),
-  nextBatch: () => nextBatchNumber(),
-
-  logRoast: (args: { input: Parameters<typeof logRoast>[0] }) =>
-    logRoast(args.input),
-
-  updateRoast: (args: { input: { id: string } & Record<string, unknown> }) =>
-    updateRoast(args.input),
-
-  recordCupping: (args: {
-    input: {
-      roastId: string;
-      score: CupValues;
-      notes?: string | null;
-      tastingNotes?: string[] | null;
-      primaryOutcome: OutcomeValue;
-      secondaryOutcome?: OutcomeValue | null;
-      versusPrevious?: "BETTER" | "SAME" | "WORSE" | null;
-    };
-  }) => recordCupping(args.input),
-
-  saveRoastPlan: (args: { input: Parameters<typeof saveRoastPlan>[0] }) =>
-    saveRoastPlan(args.input),
-
-  clearRoastPlan: (args: { roastId: string }) => clearRoastPlan(args.roastId),
-
-  setRoastExecution: (args: {
-    input: { roastId: string; execution: RoastExecutionValue };
-  }) => setRoastExecution(args.input),
-
-  setAdvisorState: (args: {
-    input: { roastId: string; state: AdvisorStateValue };
-  }) => setAdvisorState(args.input),
 };

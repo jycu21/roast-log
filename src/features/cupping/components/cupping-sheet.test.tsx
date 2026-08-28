@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../test/render";
-import { queryRoast } from "../../../test/db";
+import { empiricalStore, queryRoast, restRoastDetail } from "../../../test/db";
 import { BASE_SCORE, cupTotal, newCupValues, snapAttribute } from "../lib/sca-score";
 
 describe("SCA arithmetic", () => {
@@ -75,6 +75,99 @@ describe("cupping sheet", () => {
     await waitFor(() =>
       expect(queryRoast("roast-12")?.tastingNotes).toContain("Kumquat"),
     );
+  });
+
+  /**
+   * The two decisions the PLANNER reads.
+   *
+   * They are the reason this sheet writes to the durable store: an approval
+   * that lands anywhere else is an approval the next plan of this coffee will
+   * never see.
+   */
+  it("records what the operator ticked, and only that", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasts/roast-12/cupping");
+    await screen.findByText("65.00");
+
+    await user.click(screen.getByRole("button", { name: /Sweet & clear/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Worth repeating" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Use as the reference for this coffee" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save cupping" }));
+
+    await waitFor(() => {
+      const roast = restRoastDetail("roast-12")!;
+      expect(roast.cuppingVerdict).toBe("APPROVED");
+      expect(roast.isReference).toBe(true);
+    });
+    // The same decision, in the operator's own sensory record.
+    expect(empiricalStore.reviewFor("roast-12").outcome?.preference).toMatchObject({
+      approvedForRepeat: true,
+      preferredReference: true,
+      // Never asked on this sheet, so never answered.
+      preference: null,
+      targetFit: null,
+    });
+  });
+
+  it("approves nothing when nobody ticked anything", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasts/roast-12/cupping");
+    await screen.findByText("65.00");
+
+    // The outcome that used to mean "approved", and a good score with it.
+    await user.click(screen.getByRole("button", { name: /Sweet & clear/ }));
+    await user.click(screen.getByRole("button", { name: "Increase Flavour" }));
+    await user.click(screen.getByRole("button", { name: "Save cupping" }));
+
+    await waitFor(() => expect(restRoastDetail("roast-12")?.status).toBe("CUPPED"));
+    const roast = restRoastDetail("roast-12")!;
+    expect(roast.cuppingVerdict).toBe("NOT_YET_CUPPED");
+    expect(roast.isReference).toBe(false);
+    expect(empiricalStore.reviewFor("roast-12").outcome?.preference).toBeNull();
+  });
+
+  it("will not leave a rejected roast as the reference", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasts/roast-12/cupping");
+    await screen.findByText("65.00");
+
+    await user.click(screen.getByRole("button", { name: /Muted sweetness/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Worth repeating" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Use as the reference for this coffee" }),
+    );
+    // Changed their mind about the roast; the reference tick goes with it.
+    await user.click(screen.getByRole("checkbox", { name: "Worth repeating" }));
+    expect(
+      screen.getByRole("checkbox", { name: "Use as the reference for this coffee" }),
+    ).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Save cupping" }));
+    await waitFor(() =>
+      expect(restRoastDetail("roast-12")?.cuppingVerdict).toBe("REJECTED"),
+    );
+    expect(restRoastDetail("roast-12")?.isReference).toBe(false);
+  });
+
+  it("moves the reference off the batch that held it", async () => {
+    const user = userEvent.setup();
+    // Batch 10 is the seeded reference for this lot; 05 is another batch of it.
+    expect(restRoastDetail("roast-10")?.isReference).toBe(true);
+    renderApp("/roasts/roast-05/cupping");
+    await screen.findByRole("dialog");
+
+    await user.click(screen.getByRole("button", { name: /Sweet & clear/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Worth repeating" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Use as the reference for this coffee" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save cupping" }));
+
+    await waitFor(() => expect(restRoastDetail("roast-05")?.isReference).toBe(true));
+    // One reference per coffee. Two would make the next plan depend on row order.
+    expect(restRoastDetail("roast-10")?.isReference).toBe(false);
   });
 
   it("dismisses back to the roast, not to the table", async () => {

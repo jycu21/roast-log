@@ -375,4 +375,21 @@ describe("the snapshot is the plan", () => {
     expect(out.machineSnapshot.controlChannels).toEqual(M10_CONFIG.controlChannels);
     expect(out.machineSnapshot.sensors).toEqual(M10_CONFIG.sensors);
   });
+
+  it("snapshots thermal expectations with their evidence labels", () => {
+    const original = {
+      ...profileAt(800),
+      dryEndTempC: sourced(171, "ADJUSTED"),
+      firstCrackTempC: sourced(201, "STARTING_GUESS"),
+    };
+    const out = resolve({ profile: original });
+    expect(out.thermalExpectations).toMatchObject({
+      dryEndTempC: { value: 171, source: "ADJUSTED" },
+      firstCrackTempC: { value: 201, source: "STARTING_GUESS" },
+    });
+
+    const later = resolve({ profile: { ...original, dryEndTempC: sourced(174, "MEASURED") } });
+    expect(later.thermalExpectations.dryEndTempC.value).toBe(174);
+    expect(out.thermalExpectations.dryEndTempC.value).toBe(171);
+  });
 });

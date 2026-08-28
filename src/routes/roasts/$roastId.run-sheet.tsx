@@ -32,6 +32,17 @@ function RunSheetRoute() {
           resetScroll: false,
         })
       }
+      // Straight to the minimal post-drop capture. The edit form is where
+      // roasted weight already lives, so finishing does not need a second
+      // screen that writes the same field.
+      onFinish={() =>
+        void navigate({
+          to: "/roasts/$roastId/edit",
+          params: { roastId },
+          search: true,
+          resetScroll: false,
+        })
+      }
     />
   );
 }

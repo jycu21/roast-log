@@ -13,6 +13,7 @@ import {
   DEFAULT_CUP_GOAL,
   type CupGoalValue,
 } from "../../../entities/roast/cup-goal";
+import { roastTargetBaselineFromProfile } from "../../../entities/roast/roast-target";
 
 /**
  * Plan resolution — scaffold §6 applies here too.
@@ -84,6 +85,7 @@ export function planDefaults(
   cupGoal: CupGoalValue = DEFAULT_CUP_GOAL,
 ): SavedPlanFields {
   const offsets = CUP_GOAL_OFFSETS[cupGoal];
+  const roastTarget = roastTargetBaselineFromProfile(profile);
   const charge = profile.charge[chargeBias].value;
   return {
     chargeBias,
@@ -96,8 +98,8 @@ export function planDefaults(
     // Drying takes no cup-goal offset — no goal claims to move it.
     drying: clockRange(profile.dryingSeconds.value),
     maillard: clockRange(offsetBy(profile.maillardSeconds.value, offsets.maillardSeconds.value)),
-    development: clockRange(offsetBy(profile.developmentSeconds.value, offsets.developmentSeconds.value)),
-    deltaBtC: plainRange(offsetBy(profile.deltaBtC.value, offsets.deltaBtC.value)),
+    development: clockRange(offsetBy(roastTarget.developmentSeconds.value, offsets.developmentSeconds.value)),
+    deltaBtC: plainRange(offsetBy(roastTarget.deltaBtC.value, offsets.deltaBtC.value)),
   };
 }
 

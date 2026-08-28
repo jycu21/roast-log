@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { weightLossEvidence } from "./weight-loss-evidence";
+import { emptyTechnicalAssessment } from "../../../entities/roast/technical-assessment";
 
 const roast = (id: string, greenInGrams: number, roastedOutGrams: number) => ({
   id,
@@ -69,5 +70,18 @@ describe("weight loss carries evidence and no verdict", () => {
     const out = weightLossEvidence(target, [roast("a", 600, 528)]);
     expect(out.caveat).toMatch(/moisture/i);
     expect(out.caveat).toMatch(/colour|color/i);
+  });
+
+  it("reports technical concerns without hiding the measured outcome", () => {
+    const assessed = {
+      ...emptyTechnicalAssessment(),
+      assessmentState: "PARTIAL" as const,
+      observedDefects: [{ type: "SCORCHING" as const, observed: true, note: null }],
+    };
+    const out = weightLossEvidence(target, [
+      { ...roast("a", 600, 528), technicalAssessment: assessed },
+    ]);
+    expect(out.values).toEqual([12]);
+    expect(out.technicalReviews[0]).toMatchObject({ roastId: "a", status: "NEEDS_REVIEW" });
   });
 });

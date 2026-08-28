@@ -180,7 +180,10 @@ describe("the trigger is rendered, never recalculated", () => {
       ],
       [{ stepId: "s11", kind: "TEMPERATURE", sensorId: "beadProbe", value: 177.6, source: "STARTING_GUESS", inputs: [] }],
     );
-    expect(out.rows[0]!.condition).toBe("BT ~178°");
+    // A phase-fraction cue carries its phase. `MAILLARD 0.45` is 45% through
+    // the configured dry-end→FC sensor span, not 45% of Maillard's elapsed
+    // time, and the operator cannot check the number without knowing which.
+    expect(out.rows[0]!.condition).toBe("BT ~178° · 45% through Maillard range");
   });
 
   it("never derives a condition from the stage name", () => {

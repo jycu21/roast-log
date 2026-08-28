@@ -1,11 +1,7 @@
 import { parseList } from "../../../shared/filters/lib/filter-tokens";
 import { fromStatusSlug } from "../../../entities/roast/status";
-import type {
-  GqlRoastSortField,
-  RoastFilter,
-  RoastSort,
-  RoastStatus,
-} from "../graphql/roasts.graphql";
+import type { RoastStatusValue } from "../../../entities/roast/status";
+import type { RoastListRequest } from "../../../shared/api/contracts";
 import type { RoastSearch, RoastSortField } from "../schemas/roast-search";
 
 /**
@@ -16,7 +12,10 @@ import type { RoastSearch, RoastSortField } from "../schemas/roast-search";
  * validated search object and hands back variables.
  */
 
-const SORT_FIELD_BY_PARAM: Record<RoastSortField, GqlRoastSortField> = {
+type RestFilter = NonNullable<RoastListRequest["filter"]>;
+type RestSort = NonNullable<RoastListRequest["sort"]>;
+
+const SORT_FIELD_BY_PARAM: Record<RoastSortField, RestSort["field"]> = {
   roastDate: "ROAST_DATE",
   bean: "BEAN",
   dtr: "DTR",
@@ -24,16 +23,16 @@ const SORT_FIELD_BY_PARAM: Record<RoastSortField, GqlRoastSortField> = {
   score: "SCORE",
 };
 
-export function toRoastFilter(search: RoastSearch): RoastFilter | undefined {
+export function toRoastFilter(search: RoastSearch): RestFilter | undefined {
   const statuses = parseList(search.status)
     ?.map(fromStatusSlug)
-    .filter((status): status is RoastStatus => status !== undefined);
+    .filter((status): status is RoastStatusValue => status !== undefined);
 
   const batchSizes = parseList(search.size)
     ?.map(Number)
     .filter((size) => Number.isFinite(size));
 
-  const filter: RoastFilter = {
+  const filter: RestFilter = {
     query: search.q || undefined,
     status: statuses?.length ? statuses : undefined,
     lotSlugs: parseList(search.bean),
@@ -57,7 +56,7 @@ export function toRoastFilter(search: RoastSearch): RoastFilter | undefined {
  * server, not written into the URL (§4). Returning undefined is what makes the
  * third click of the sort cycle expressible.
  */
-export function toRoastSort(search: RoastSearch): RoastSort | undefined {
+export function toRoastSort(search: RoastSearch): RestSort | undefined {
   if (!search.sort) return undefined;
   return {
     field: SORT_FIELD_BY_PARAM[search.sort],

@@ -1,0 +1,136 @@
+import type { ResolvePlanResponse } from "../../../shared/api/contracts";
+
+/**
+ * What this plan is built on, in one line the operator can read at a glance.
+ *
+ * The server decides the basis; this only names it. Two rules govern the
+ * wording:
+ *
+ * 1. NO INTERNAL VOCABULARY REACHES THE SCREEN. `SEVERAL_APPROVED_CHOOSE_ONE`,
+ *    `GREEN_RULE_WITH_HISTORY` and branch numbers are how the engine talks to
+ *    itself. An operator standing at a machine needs "based on Roast 14".
+ *
+ * 2. THE HEADLINE IS A CATEGORY, THE DETAIL IS THE FACT. "SAME LOT" tells you
+ *    which kind of plan this is; "Based on Roast 14" tells you which roast. The
+ *    two together answer "what am I about to do, and why" without opening
+ *    anything.
+ */
+
+export type PlanBasisKind =
+  | "NEW_COFFEE"
+  | "SAME_LOT"
+  | "DEVELOPMENT"
+  | "PRODUCTION"
+  | "NEEDS_CHOICE"
+  | "UNAVAILABLE";
+
+export interface PlanBasis {
+  kind: PlanBasisKind;
+  /** The category, in caps, e.g. "SAME LOT". */
+  headline: string;
+  /** The specific fact, e.g. "Based on Roast 14". */
+  detail: string;
+}
+
+const batchOf = (resolution: ResolvePlanResponse): string | null =>
+  resolution.sameLotPlanBasis?.sourceBatch ?? null;
+
+export const planBasis = (
+  resolution: ResolvePlanResponse | null,
+): PlanBasis | null => {
+  if (!resolution) return null;
+
+  if (resolution.status === "PLANNING_UNAVAILABLE")
+    return {
+      kind: "UNAVAILABLE",
+      headline: "Unavailable",
+      detail:
+        resolution.planningUnavailableBecause ??
+        "No plan can be generated for this profile.",
+    };
+
+  if (resolution.status === "NEEDS_USER_CHOICE")
+    return {
+      kind: "NEEDS_CHOICE",
+      headline: "Needs choice",
+      detail: "Choose a prior roast to build on, or start fresh.",
+    };
+
+  const batch = batchOf(resolution);
+
+  switch (resolution.basis.kind) {
+    // A reference roast is the one to repeat. That is production work: the
+    // question is whether it can be reproduced, not what to try next.
+    case "COPIED_FROM_REFERENCE":
+      return {
+        kind: "PRODUCTION",
+        headline: "Production",
+        detail: batch
+          ? `Repeating reference Roast ${batch}`
+          : "Repeating the reference roast",
+      };
+
+    // A change was accepted after the last roast, so this one is deliberately
+    // different from what came before it.
+    case "COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE":
+      return {
+        kind: "DEVELOPMENT",
+        headline: "Development",
+        detail: batch
+          ? `Roast ${batch} + planned change`
+          : "Building on the last roast, with a change",
+      };
+
+    case "COPIED_FROM_ONLY_APPROVED":
+    case "COPIED_FROM_USER_CHOICE":
+      return {
+        kind: "SAME_LOT",
+        headline: "Same lot",
+        detail: batch ? `Based on Roast ${batch}` : "Based on a previous roast",
+      };
+
+    case "SEVERAL_APPROVED_CHOOSE_ONE":
+    case "SAME_LOT_NOTHING_SUITABLE":
+      return {
+        kind: "NEEDS_CHOICE",
+        headline: "Needs choice",
+        detail: "Choose a prior roast to build on, or start fresh.",
+      };
+
+    case "NO_HEURISTIC_CONFIGURED":
+      return {
+        kind: "UNAVAILABLE",
+        headline: "Unavailable",
+        detail: "No plan can be generated for this profile.",
+      };
+
+    // No usable same-lot history. The plan comes from the profile's own numbers
+    // and whatever other coffees had to say — this coffee is new here.
+    case "GREEN_RULE_ONLY":
+    case "GREEN_RULE_WITH_HISTORY":
+      return {
+        kind: "NEW_COFFEE",
+        headline: "New coffee",
+        detail: "Starting plan from this batch profile",
+      };
+  }
+};
+
+/**
+ * Whether the plan rests broadly on unvalidated numbers.
+ *
+ * ONE BANNER, NOT A BADGE PER ROW. Every derived value on an uncalibrated
+ * profile inherits `STARTING_GUESS`, so stamping each one put the same four
+ * words on screen a dozen times and turned a real caveat into wallpaper.
+ */
+export const isStartingGuess = (
+  resolution: ResolvePlanResponse | null,
+): boolean => {
+  const plan = resolution?.resolvedPlan;
+  if (!plan) return false;
+  const targets = plan.resolvedTargets.sources;
+  return (
+    plan.resolvedChargeSource === "STARTING_GUESS" ||
+    Object.values(targets).some((source) => source === "STARTING_GUESS")
+  );
+};

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../test/render";
-import { queryGreenLot } from "../../../test/db";
+import { restLot } from "../../../test/db";
 
 /**
  * The lot sheet's process field.
@@ -107,8 +107,11 @@ describe("the lot sheet's measured properties", () => {
     await user.clear(screen.getByLabelText(/Moisture/));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
+    // Read back from the store the PLANNER reads, not from the form: a blank
+    // box means the plan has no moisture for this lot, and 0 would be a real
+    // (and absurd) reading.
     await waitFor(() => {
-      expect(queryGreenLot("lot-kenya-kiambu-aa")?.moisturePct).toBeNull();
+      expect(restLot("lot-kenya-kiambu-aa")?.lot.moisturePct).toBeNull();
     });
   });
 

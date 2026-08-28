@@ -1,24 +1,32 @@
 import { Modal } from "../../../../shared/ui/modal";
 import type { RunSheet } from "../../lib/run-sheet";
+import { StartingGuessBanner, ExpectedPhases } from "./run-sheet-parts";
 
 /**
- * The run sheet, as a modal over whatever opened it.
+ * The run sheet as a DOCUMENT — read at the machine, or printed and taped to it.
  *
- * It is a DOCUMENT rather than a form — nothing here is editable, and the only
- * actions are print and close. That is deliberate: it is meant to be read at
- * the machine with one hand on the drum, or printed and taped to it.
+ * Nothing here is editable and the only actions are print and close. The active
+ * sheet is a different component: this one is what you read before and after,
+ * that one is what you work from during.
  *
- * The four-column grid collapses to a stack below `lg`, where the design draws
- * it as a full-page mobile screen. The control settings stay in their own row
- * rather than wrapping into the action text, because those three numbers are
- * the thing you actually reach for.
+ * THERE IS NO TIME COLUMN. Sixteen of the M10's seventeen stages fire on cues,
+ * not on a clock, and the column that used to sit here was interpolated from
+ * bead temperatures and phase fractions — a schedule the plan never claimed.
+ * The plan's four real windows are in `Expected phases` above the table, where
+ * they read as targets rather than as a timetable.
  */
 export function RunSheetView({
   sheet,
   onDismiss,
+  onStart,
 }: {
   sheet: RunSheet;
   onDismiss: () => void;
+  /**
+   * Enters the active sheet. Absent where the document is opened as a
+   * reference — from the edit form, say, where a roast is already over.
+   */
+  onStart?: () => void;
 }) {
   return (
     <Modal onDismiss={onDismiss} labelledBy="run-sheet-title" width="max-w-[940px]">
@@ -35,15 +43,14 @@ export function RunSheetView({
           </h2>
           {/* Provenance rides on the subtitle rather than in its own ranged-
               right block. Losing it entirely would make a sheet built from
-              nothing but lot defaults look as authoritative as a planned one. */}
+              nothing but profile defaults look as authoritative as a planned
+              one. */}
           <span className="font-mono text-11 text-muted">
             {sheet.subtitle}
             {" · "}
             <span className={sheet.derivationToneClass}>{sheet.derivation}</span>
           </span>
-          {/* The instruction the whole document exists to deliver. Under the
-              title rather than ranged right opposite it, where it competed
-              with the heading and wrapped into a ragged block. */}
+          {/* The instruction the whole document exists to deliver. */}
           <span className="max-w-140 text-12 leading-snug text-pretty">
             {sheet.cue}
           </span>
@@ -57,24 +64,22 @@ export function RunSheetView({
         </button>
       </div>
 
-      <div className="hidden grid-cols-[104px_104px_1fr_168px_minmax(176px,auto)] gap-4 rule-b-ink px-6 pt-3 pb-2.5 sm:px-8 lg:grid">
+      <StartingGuessBanner anchors={sheet.unmeasuredAnchors} />
+      <ExpectedPhases phases={sheet.expectedPhases} />
+
+      <div className="hidden grid-cols-[128px_1fr_minmax(220px,auto)_minmax(176px,auto)] gap-4 rule-b-ink px-6 pt-3 pb-2.5 sm:px-8 lg:grid">
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           Stage
-        </span>
-        <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-          Time
         </span>
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
           Action
         </span>
         <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-          Condition
+          Wait for
         </span>
         {/* ONE COLUMN PER CHANNEL THE MACHINE EXPOSES, in its own order.
             Not a fixed Heat/Air/Drum: a fluid bed has no drum, and a hybrid has
-            two energy inputs that must both appear by name. The labels live
-            here and only here — repeating them on every row turned a 17-row
-            table into 51 redundant words. */}
+            two energy inputs that must both appear by name. */}
         <span
           className="grid gap-4"
           style={{ gridTemplateColumns: `repeat(${sheet.columns.length}, minmax(0, 1fr))` }}
@@ -91,15 +96,14 @@ export function RunSheetView({
       </div>
 
       <ol className="flex flex-col">
-        {sheet.rows.map((row, index) => (
+        {sheet.rows.map((row) => (
           <li
-            key={`${row.stage}-${index}`}
-            className="grid grid-cols-1 items-start gap-2 rule-b px-6 py-3 sm:px-8 lg:grid-cols-[104px_104px_1fr_168px_minmax(176px,auto)] lg:gap-4"
+            key={row.stepId}
+            className="grid grid-cols-1 items-start gap-2 rule-b px-6 py-3 sm:px-8 lg:grid-cols-[128px_1fr_minmax(220px,auto)_minmax(176px,auto)] lg:gap-4"
           >
             <span className="text-15 font-semibold tracking-slight">
               {row.stage}
             </span>
-            <span className="font-mono text-13 text-muted">{row.eta}</span>
             <span className="text-13 leading-snug text-slate text-pretty">
               {row.action}
             </span>
@@ -111,9 +115,6 @@ export function RunSheetView({
               style={{ gridTemplateColumns: `repeat(${sheet.columns.length}, minmax(0, 1fr))` }}
             >
               {row.cells.map((cell, cellIndex) => (
-                // Centred, not right-aligned: the three labels are 4, 3 and 4
-                // characters, so ranging them right made the gap between AIR
-                // and DRUM visibly tighter than the one before it.
                 <span
                   key={cell.channelId}
                   className="flex flex-col items-start gap-0.5 lg:items-center"
@@ -155,10 +156,19 @@ export function RunSheetView({
         <button
           type="button"
           onClick={() => window.print()}
-          className="cursor-pointer bg-ink px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase text-paper"
+          className="cursor-pointer rule-ink bg-transparent px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase"
         >
           Print
         </button>
+        {onStart ? (
+          <button
+            type="button"
+            onClick={onStart}
+            className="cursor-pointer bg-ink px-5.5 py-3.5 text-11 font-semibold tracking-label-md uppercase text-paper"
+          >
+            Start roast →
+          </button>
+        ) : null}
       </div>
     </Modal>
   );

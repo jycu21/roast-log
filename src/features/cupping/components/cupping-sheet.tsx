@@ -1,9 +1,6 @@
-import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "@apollo/client/react";
-import {
-  CuppingSheetQuery,
-  RecordCuppingMutation,
-} from "../graphql/cupping.graphql";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "../../../shared/api/client";
+import { useRoastDetail } from "../hooks/use-cupping-api";
 import {
   ATTRIBUTE_STEP,
   CUP_ATTRIBUTES,
@@ -18,7 +15,6 @@ import { Modal, ModalHeader } from "../../../shared/ui/modal";
 import { RouteNotFound, RoutePending } from "../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../shared/errors/app-error-boundary";
 import { formatDayMonth, formatScore } from "../../../shared/lib/format";
-import { onSaved } from "../../../shared/lib/on-saved";
 import { OutcomePicker } from "./outcome-picker";
 import type { OutcomeSelection } from "../lib/outcome-selection";
 
@@ -28,6 +24,12 @@ import type { OutcomeSelection } from "../lib/outcome-selection";
  * The running total is computed locally because it is UNSAVED input — the same
  * exemption §6 grants roast-metrics. The moment the sheet is recorded, the
  * server's `cupping.total` is what every other surface displays.
+ *
+ * IT IS THE ONE PLACE A TASTING IS WRITTEN. Saving records the score, what the
+ * cup tasted of, and — only when the operator ticks them — that the roast is
+ * worth repeating and is the reference for this coffee. Those last two are what
+ * the next same-lot plan is built from, which is why they are checkboxes a
+ * person clicks and not a reading of the score.
  */
 export function CuppingSheet({
   roastId,
@@ -36,12 +38,27 @@ export function CuppingSheet({
   roastId: string;
   onDismiss: () => void;
 }) {
-  const { data, loading, error } = useQuery(CuppingSheetQuery, {
-    variables: { roastId },
-  });
-  const [recordCupping, saveState] = useMutation(RecordCuppingMutation);
+  const { data: roast, loading, error, reload } = useRoastDetail(roastId);
+  const [vocabulary, setVocabulary] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<Error | null>(null);
 
-  const saved = data?.roast?.cupping;
+  useEffect(() => {
+    let current = true;
+    void api
+      .tastingNotes()
+      .then((notes) => {
+        if (current) setVocabulary(notes);
+      })
+      .catch(() => {
+        if (current) setVocabulary([]);
+      });
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const saved = roast?.cupping ?? null;
   const savedValues = useMemo<CupValues | null>(() => {
     if (!saved) return null;
     const values = {} as CupValues;
@@ -56,6 +73,14 @@ export function CuppingSheet({
   const [outcomeDraft, setOutcomeDraft] = useState<OutcomeSelection | null>(
     null,
   );
+  /**
+   * The two explicit decisions, both starting from what is already recorded.
+   *
+   * Untouched means unchanged: a sheet reopened to fix a typo in the notes does
+   * not re-approve anything, and does not quietly move the reference.
+   */
+  const [approvedDraft, setApprovedDraft] = useState<boolean | null>(null);
+  const [referenceDraft, setReferenceDraft] = useState<boolean | null>(null);
 
   if (error) {
     return (
@@ -65,7 +90,7 @@ export function CuppingSheet({
     );
   }
 
-  if (loading && !data) {
+  if (loading && !roast) {
     return (
       <Modal onDismiss={onDismiss}>
         <RoutePending />
@@ -73,7 +98,6 @@ export function CuppingSheet({
     );
   }
 
-  const roast = data?.roast;
   if (!roast) {
     return (
       <Modal onDismiss={onDismiss}>
@@ -94,7 +118,6 @@ export function CuppingSheet({
     versusPrevious: saved?.versusPrevious ?? null,
   };
 
-  const vocabulary = data.tastingNoteVocabulary;
   const query = tagQuery.trim();
   const matches = (
     query
@@ -117,27 +140,54 @@ export function CuppingSheet({
         : [...currentTags, tag],
     );
 
+  // What is already recorded, until the operator says otherwise.
+  const approved = approvedDraft ?? roast.cuppingVerdict === "APPROVED";
+  const isReference = referenceDraft ?? roast.isReference;
+  const decided = approvedDraft !== null || referenceDraft !== null;
+
   const save = () => {
     // The button is disabled without a primary, but the guard is here too: the
-    // schema rejects the mutation and an unhandled rejection would crash the
-    // test run (see shared/lib/on-saved).
-    if (!outcome.primary) return;
-    onSaved(
-      recordCupping({
-        variables: {
-          input: {
-            roastId: roast.id,
-            score: values,
-            notes: currentNotes,
-            tastingNotes: currentTags,
-            primaryOutcome: outcome.primary,
-            secondaryOutcome: outcome.secondary,
-            versusPrevious: outcome.versusPrevious,
-          },
-        },
-      }),
-      () => onDismiss(),
-    );
+    // contract rejects the request and an unhandled rejection would crash the
+    // test run.
+    if (!outcome.primary || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    void api
+      .recordCupping(roast.id, {
+        score: values,
+        notes: currentNotes,
+        tastingNotes: currentTags,
+        primaryOutcome: outcome.primary,
+        secondaryOutcome: outcome.secondary,
+        versusPrevious: outcome.versusPrevious,
+        /**
+         * Sent only when somebody decided something on this visit.
+         *
+         * Omitted, the roast's approval and reference state is left exactly as
+         * it was — recording a tasting is not a judgement about whether the
+         * roast is worth repeating, and it is certainly not a decision about
+         * what every future plan of this coffee copies.
+         */
+        ...(decided
+          ? {
+              approval: {
+                cuppingVerdict: approved ? ("APPROVED" as const) : ("REJECTED" as const),
+                // Rejecting a roast cannot leave it as the reference.
+                isReference: approved && isReference,
+              },
+            }
+          : {}),
+      })
+      .then(() => {
+        void reload();
+        onDismiss();
+      })
+      .catch((reason: unknown) =>
+        setSaveError(
+          reason instanceof Error ? reason : new Error("The cupping could not be saved."),
+        ),
+      )
+      .finally(() => setSaving(false));
   };
 
   return (
@@ -276,9 +326,9 @@ export function CuppingSheet({
         />
       </label>
 
-      {saveState.error ? (
-        <p className="px-6 py-3 font-mono text-12 text-status-resting sm:px-8">
-          {saveState.error.message}
+      {saveError ? (
+        <p role="alert" className="px-6 py-3 font-mono text-12 text-status-resting sm:px-8">
+          {saveError.message}
         </p>
       ) : null}
 
@@ -287,6 +337,40 @@ export function CuppingSheet({
         onChange={setOutcomeDraft}
         previousBatch={null}
       />
+
+      {/* The two decisions the PLANNER reads. Deliberately plain checkboxes at
+          the foot of the sheet: they are choices a person makes about the
+          roast, not conclusions drawn from the cup above them. */}
+      <div className="flex flex-col gap-3 rule-b-ink px-6 py-5 sm:px-8">
+        <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+          What this means for the next roast
+        </span>
+        <label className="flex cursor-pointer items-center gap-2.5">
+          <input
+            type="checkbox"
+            checked={approved}
+            onChange={(event) => setApprovedDraft(event.target.checked)}
+            className="size-3.5 accent-ink"
+          />
+          <span className="text-13">Worth repeating</span>
+        </label>
+        <label className="flex cursor-pointer items-center gap-2.5">
+          <input
+            type="checkbox"
+            checked={approved && isReference}
+            disabled={!approved}
+            onChange={(event) => setReferenceDraft(event.target.checked)}
+            className="size-3.5 accent-ink disabled:opacity-40"
+          />
+          <span className={`text-13 ${approved ? "" : "text-dim"}`}>
+            Use as the reference for this coffee
+          </span>
+        </label>
+        <p className="text-10 text-muted">
+          Only what you tick. A score does not approve a roast, and an approved
+          roast does not become the reference on its own.
+        </p>
+      </div>
 
       {/* Not sticky. The scroll container is the overlay, not this panel, so
           `sticky bottom-0` pins the bar to the viewport and lifts it into the
@@ -302,10 +386,10 @@ export function CuppingSheet({
         <button
           type="button"
           onClick={save}
-          disabled={saveState.loading || !outcome.primary}
+          disabled={saving || !outcome.primary}
           className="cursor-pointer bg-ink py-4 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brass disabled:opacity-50"
         >
-          {saveState.loading ? "Saving…" : "Save cupping"}
+          {saving ? "Saving…" : "Save cupping"}
         </button>
       </div>
     </Modal>

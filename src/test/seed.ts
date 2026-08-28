@@ -7,6 +7,8 @@ import type {
   RoastExecutionValue,
 } from "../entities/roast/execution";
 import type { AdvisorStateValue } from "../features/roasts/lib/advisor";
+import type { TechnicalRoastAssessment } from "../entities/roast/technical-assessment";
+import type { RoastOutcomeSnapshot } from "../entities/roast/sensory-outcome";
 import { M10_CONFIG } from "../entities/roast/machine";
 import { authoredStartingProfiles } from "../entities/roast/batch-profile";
 import {
@@ -289,6 +291,8 @@ export interface RoastRecord {
   cuppingVerdict: CuppingVerdictValue;
   isReference: boolean;
   advisorState: AdvisorStateValue | null;
+  /** Null for records created before the three-axis outcome model. */
+  outcomeLearning: RoastOutcomeSnapshot<TechnicalRoastAssessment> | null;
 }
 
 export interface SeedData {
@@ -379,6 +383,7 @@ export function buildSeed(): SeedData {
       cuppingVerdict: SEED_REFERENCES[seed.batch] ?? "NOT_YET_CUPPED",
       isReference: seed.batch in SEED_REFERENCES,
       advisorState: SEED_ADVISOR[seed.batch] ?? null,
+      outcomeLearning: null,
     };
   });
 

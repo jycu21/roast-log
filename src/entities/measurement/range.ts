@@ -1,4 +1,5 @@
 import { formatClock, parseClock } from "./duration";
+import { maskClockInput } from "./clock-mask";
 
 /**
  * Target ranges — the editable bounds in a roast plan's phase-targets table.
@@ -109,3 +110,45 @@ export function addClockRanges(
 /** "+38" / "−12" — the signed form the strip prints, with a real minus sign. */
 export const formatSigned = (value: number): string =>
   `${value >= 0 ? "+" : "−"}${Math.abs(value)}`;
+
+/**
+ * Tidy a hand-typed range when the user leaves the field.
+ *
+ * ON BLUR, NOT ON EVERY KEYSTROKE — and that is the whole point. `docs/HANDOFF.md`
+ * §6 records what live-formatting a range costs: an input backed by parsed
+ * bounds turned "3" into "3–3" before the second character landed, because
+ * every keystroke re-derived a two-ended value from a half-typed one. A single
+ * time field can be masked safely because it has one value and one caret; a
+ * range has two of each, separated by a character the user did not type.
+ *
+ * So the bounds are left completely alone while typing, and normalised once the
+ * field is done: a hyphen becomes the design's en dash, whitespace goes, and a
+ * clock range gets each bound masked the way a single time field would be.
+ *
+ *     "515-535"    → "5:15–5:35"     (clock)
+ *     " 212 - 214" → "212–214"       (numeric)
+ *     "6"          → "6"             a lone bound stays lone
+ */
+export function normaliseRangeText(
+  display: string,
+  kind: "clock" | "number",
+): string {
+  const trimmed = display.trim();
+  if (trimmed === "") return "";
+
+  const parts = trimmed
+    .split(/[–—−-]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length === 0) return "";
+
+  const tidy = (bound: string): string =>
+    kind === "clock" ? (maskClockInput(bound) || bound) : bound;
+
+  const [low, high] = parts;
+  if (low === undefined) return "";
+  // A single bound stays single. Expanding it to "5:15–5:15" is the very
+  // reformat this function exists to avoid, just deferred to blur.
+  if (high === undefined) return tidy(low);
+  return `${tidy(low)}${RANGE_SEPARATOR}${tidy(high)}`;
+}

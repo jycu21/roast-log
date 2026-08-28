@@ -1,10 +1,12 @@
 import { buildRunSheet, type RunSheet } from "./run-sheet";
+import type { ResolvedStep } from "../../../entities/roast/resolve-plan";
 import { resolvePlan, type SavedPlanFields } from "./roast-plan";
 import type { MachineBatchProfile } from "../../../entities/roast/batch-profile";
 import { M10_CONFIG } from "../../../entities/roast/machine";
 import { CUP_GOAL_OFFSETS } from "../../../entities/roast/cup-goal";
 import { GENERIC_V1 } from "../../../entities/roast/generic-v1";
 import { resolvePlan as resolveMachinePlan } from "../../../entities/roast/resolve-plan";
+import type { AcceptedRoastPlanSnapshot } from "../../../shared/api/contracts";
 
 /**
  * Build a run sheet from a saved roast.
@@ -24,14 +26,17 @@ export interface RunSheetRoast {
   greenLot: { name: string };
   /** Null when the roast has no recorded batch profile. */
   batchProfile?: MachineBatchProfile | null;
+  savedPlan?: AcceptedRoastPlanSnapshot | null;
   plan?:
     | (SavedPlanFields & {
         referenceRoast?: {
           batch: string;
           turningPointSeconds?: number | null;
           dryEndSeconds?: number | null;
-          firstCrackSeconds?: number | null;
-          dropSeconds?: number | null;
+          timing?: {
+            firstCrackSeconds?: number | null;
+            dropSeconds?: number | null;
+          };
           chargeTempC?: number | null;
           firstCrackTempC?: number | null;
           dropTempC?: number | null;
@@ -41,7 +46,20 @@ export interface RunSheetRoast {
     | null;
 }
 
-export function runSheetForRoast(roast: RunSheetRoast): RunSheet | null {
+/**
+ * The sheet, plus the sequence it was projected from.
+ *
+ * The active sheet needs the TRIGGERS to map a marked milestone onto a guide
+ * position, and a formatted row has none — the condition text is for reading,
+ * not for matching. Returning both keeps the one assembly point rather than
+ * having the caller resolve the plan a second time and risk a different answer.
+ */
+export interface RunSheetForRoast {
+  sheet: RunSheet;
+  sequence: readonly ResolvedStep[];
+}
+
+export function runSheetForRoast(roast: RunSheetRoast): RunSheetForRoast | null {
   const reference = roast.plan?.referenceRoast ?? null;
   const profile = roast.batchProfile ?? null;
   const plan = resolvePlan(roast.plan ?? null, profile);
@@ -52,7 +70,7 @@ export function runSheetForRoast(roast: RunSheetRoast): RunSheet | null {
   // The executable sequence, resolved from the profile the roast ran on. The
   // sheet's columns and cells come from this — nothing here reconstructs an
   // M10-shaped table.
-  const resolved = resolveMachinePlan({
+  const resolved = roast.savedPlan?.resolution.resolvedPlan ?? resolveMachinePlan({
     machine: M10_CONFIG,
     profile,
     chargeBias: plan.chargeBias,
@@ -61,9 +79,10 @@ export function runSheetForRoast(roast: RunSheetRoast): RunSheet | null {
     heuristic: GENERIC_V1,
   });
 
-  return buildRunSheet({
+  const sheet = buildRunSheet({
     machine: M10_CONFIG,
     sequence: resolved.resolvedSequence,
+    cues: resolved.resolvedCues,
     // A roast with no plan still gets a sheet off its BATCH PROFILE's own
     // defaults, and the header says which it is rather than pretending. With
     // neither there is no sheet — see runSheetForRoast's return type.
@@ -76,21 +95,14 @@ export function runSheetForRoast(roast: RunSheetRoast): RunSheet | null {
           lotName: reference.greenLot.name,
           turningPointSeconds: reference.turningPointSeconds ?? null,
           dryEndSeconds: reference.dryEndSeconds ?? null,
-          firstCrackSeconds: reference.firstCrackSeconds ?? null,
-          dropSeconds: reference.dropSeconds ?? null,
+          firstCrackSeconds: reference.timing?.firstCrackSeconds ?? null,
+          dropSeconds: reference.timing?.dropSeconds ?? null,
           chargeTempC: reference.chargeTempC ?? null,
           firstCrackTempC: reference.firstCrackTempC ?? null,
           dropTempC: reference.dropTempC ?? null,
         }
       : null,
-    // This roast's own bead temperatures, once it has been logged. Before that
-    // the sheet asks for a first crack reading rather than inventing one.
-    lastLoggedBeadTemps:
-      roast.firstCrackTempC != null && roast.dropTempC != null
-        ? {
-            firstCrackTempC: roast.firstCrackTempC,
-            dropTempC: roast.dropTempC,
-          }
-        : null,
   });
+
+  return { sheet, sequence: resolved.resolvedSequence };
 }

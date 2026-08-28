@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CUP_GOALS, CUP_GOAL_OFFSETS, type CupGoalValue } from "./cup-goal";
 import { sourced } from "./number-source";
 import { applyGoalOffsets } from "./resolve-plan";
+import { roastTargetBaselineFromProfile } from "./roast-target";
 
 /**
  * The absolute table as it stood before the migration, verbatim.
@@ -31,7 +32,7 @@ describe("the migration moves no existing number", () => {
   // stays green through a reversed offset, a bound applied to both ends, or a
   // goal derived relative to the wrong baseline.
   it.each(CUP_GOALS)("reproduces the old %s row exactly", (goal) => {
-    const t = applyGoalOffsets(seededProfile, CUP_GOAL_OFFSETS[goal]);
+    const t = applyGoalOffsets(seededProfile, roastTargetBaselineFromProfile(seededProfile), CUP_GOAL_OFFSETS[goal]);
     const was = BEFORE[goal];
     expect(t.maillardSeconds).toEqual({ min: was.maillard[0], max: was.maillard[1] });
     expect(t.developmentSeconds).toEqual({ min: was.development[0], max: was.development[1] });
@@ -51,7 +52,7 @@ describe("the migration moves no existing number", () => {
   });
 
   it("leaves drying alone — no cup goal claims to move it", () => {
-    const t = applyGoalOffsets(seededProfile, CUP_GOAL_OFFSETS.MILK);
+    const t = applyGoalOffsets(seededProfile, roastTargetBaselineFromProfile(seededProfile), CUP_GOAL_OFFSETS.MILK);
     expect(t.dryingSeconds).toEqual({ min: 315, max: 335 });
   });
 });
@@ -70,7 +71,7 @@ describe("an offset is an authored hypothesis, and says so", () => {
       ...seededProfile,
       developmentSeconds: sourced({ min: 80, max: 90 }, "MACHINE_DEFAULT" as const),
     };
-    const t = applyGoalOffsets(calibrated, CUP_GOAL_OFFSETS.MILK);
+    const t = applyGoalOffsets(calibrated, roastTargetBaselineFromProfile(calibrated), CUP_GOAL_OFFSETS.MILK);
     expect(t.developmentSeconds).toEqual({ min: 90, max: 95 });
     expect(t.sources.developmentSeconds).toBe("STARTING_GUESS");
   });
@@ -84,7 +85,7 @@ describe("an offset is an authored hypothesis, and says so", () => {
       ...CUP_GOAL_OFFSETS.MILK,
       developmentSeconds: sourced({ min: 10, max: 5 }, "MEASURED" as const),
     };
-    expect(applyGoalOffsets(calibrated, measuredOffset).sources.developmentSeconds)
+    expect(applyGoalOffsets(calibrated, roastTargetBaselineFromProfile(calibrated), measuredOffset).sources.developmentSeconds)
       .toBe("CALCULATED");
   });
 
@@ -93,18 +94,18 @@ describe("an offset is an authored hypothesis, and says so", () => {
       ...CUP_GOAL_OFFSETS.MILK,
       developmentSeconds: sourced({ min: 10, max: 5 }, "MEASURED" as const),
     };
-    expect(applyGoalOffsets(seededProfile, measuredOffset).sources.developmentSeconds)
+    expect(applyGoalOffsets(seededProfile, roastTargetBaselineFromProfile(seededProfile), measuredOffset).sources.developmentSeconds)
       .toBe("STARTING_GUESS");
   });
 
   it("carries the profile's own source when the offset is zero", () => {
     // OMNI adds nothing, but the result is still a composition of two inputs.
-    const t = applyGoalOffsets(seededProfile, CUP_GOAL_OFFSETS.OMNI);
+    const t = applyGoalOffsets(seededProfile, roastTargetBaselineFromProfile(seededProfile), CUP_GOAL_OFFSETS.OMNI);
     expect(t.sources.developmentSeconds).toBe("STARTING_GUESS");
   });
 
   it("labels drying with the profile's own source, untouched", () => {
-    const t = applyGoalOffsets(seededProfile, CUP_GOAL_OFFSETS.MILK);
+    const t = applyGoalOffsets(seededProfile, roastTargetBaselineFromProfile(seededProfile), CUP_GOAL_OFFSETS.MILK);
     expect(t.sources.dryingSeconds).toBe("STARTING_GUESS");
   });
 });

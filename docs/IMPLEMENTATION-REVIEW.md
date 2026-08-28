@@ -1,11 +1,12 @@
-# Roasting evidence: what was built, and what was not
+# Roasting evidence: historical implementation review
 
-> ## Planning cutover done. **Rendering cutover and the learning loop are not.**
+> **Historical checkpoint:** this review records the earlier 625-test planning
+> cutover. The durable runtime, rendering cutover and learning loop were
+> completed later in the same milestone; `README.md` and `docs/SYSTEM.md`
+> describe the current system. Sections 1–6 below are preserved as the review
+> record that led to that work.
 >
-> `heatTolerance` is fully removed and `resolvePlan()` is the live planning
-> path. But the run sheet still renders through the old fixed Heat/Air/Drum
-> component, and the evidence modules are unreachable from the UI. Read §5
-> before §1 — the commit and test counts below are not a shipped feature.
+> The architecture amendments in §0 remain part of the milestone history.
 
 **Branch:** `roasting-evidence` · 29 commits off `main`
 **State:** `pnpm verify` green — 625 tests across 48 files, plus lint, dependency
@@ -14,6 +15,63 @@ rules, typecheck, codegen check and build.
 Written for review. It is organised around the questions a reviewer would
 actually ask: what did the implementation *change* about the design, what is
 covered, and what is still missing.
+
+## 0. Cold-start architecture split after this review
+
+**Revised 2026-08-27; numeric implementation deliberately not started.** The
+implementation reviewed below seeded all six M10 profiles with equal values.
+That remains the current fixture state, but it is no longer the approved
+cold-start architecture.
+
+The replacement separates two facts:
+
+- **Empirical isolation:** numeric roast evidence attached to one
+  `MachineBatchProfile.id` never calibrates, averages into, interpolates into or
+  otherwise alters another profile.
+- **Batch-prior hypothesis generation:** versioned `m10-batch-prior-v1` may use
+  an uninitialised selected profile's `nominalBatchSizeG` to author an
+  independently authored `STARTING_GUESS` profile. It receives no coffee
+  features, is persisted once and never runs on reads or per-coffee planning.
+- **Coffee decisions:** `generic-v1` separately consumes that persisted profile,
+  maps density to charge bias and moisture to early-energy bias, and records
+  process/traits as context only. It never mutates the profile.
+
+The batch prior must persist its ID/version, machine/profile inputs, typed
+authored values/reasons and generated profile. The plan separately
+snapshots the policy version actually invoked, its green-feature treatment and
+the persisted profile it resolved. Neither policy can write `MACHINE_DEFAULT`;
+the protected calibration action remains the only promotion path. Same-lot
+same-profile history still supersedes the generic path, and other-lot history
+remains restricted to the selected profile.
+
+`plannedBatchSizeG` is not a second batch-prior size authority. Today's
+configured-profile contract uses `MachineBatchProfile.nominalBatchSizeG` only;
+arbitrary off-profile sizes remain undesigned.
+
+No numeric constant or feature adjustment is approved by this amendment. The
+contract must be reviewed before source changes.
+
+### 0.1 Five-layer and outcome-learning amendment
+
+The follow-up architecture freezes five responsibilities: machine prior,
+coffee response model, history, roast target and outcome learning. Machine
+behavior, coffee response, cup target and roast outcome must not collapse into
+one opaque score.
+
+Development and ΔBT move to the roast-target concept. Their existing flat
+profile keys remain a serialization compatibility seam so historical plans and
+current cup-goal outputs do not change; new domain code reads them through an
+explicit roast-target adapter, and `m10-batch-prior-v1` does not author them.
+
+Outcome learning separates structured technical observations, descriptive
+sensory results and preference/target fit. Technical eligibility is evaluated
+per evidence use case. No timing miss, roast threshold, defect criterion or
+sensory relationship is invented by this amendment.
+
+Future prior versions are reviewable but never automatic. A pristine generated
+prior may be explicitly replaced whole. A profile with roast usage or calibrated
+leaves requires a future deliberate migration; no cross-version arithmetic or
+automatic merge exists.
 
 ---
 
@@ -153,8 +211,10 @@ fact that says they are incomparable.
   variables and proved neither.
 - **Five invented weight-loss bands**, inside a plan about not inventing numbers.
 - **"A natural's sugars scorch easily"** as a machine rule.
-- **"A 1000 g roast is simply longer than a 500 g roast."** Nothing rests on it;
-  all six profiles seed identically and diverge on their own evidence.
+- **"A 1000 g roast is simply longer than a 500 g roast."** Still withdrawn as
+  an unsupported universal claim. Its withdrawal no longer implies equal cold
+  starts: a versioned M10 policy may author batch-size-specific hypotheses while
+  keeping cross-profile empirical evidence isolated.
 
 Two guards are documented as **redundant and untestable** rather than reported as
 covered: the target-null check inside `sameProfile`, and the trait-set size guard
@@ -255,11 +315,11 @@ Drum **min/max RPM** are `null` pending measurement, and `M10_CONFIG.sensors`
 has length one — only `beadProbe` is verified. Both stay that way until someone
 reads them off the machine.
 
-## 6. The question the system cannot answer yet
+## 6. Questions the system cannot answer yet
 
 Whether `generic-v1` chooses good first roasts on the M10.
 
-Its band edges are authored cold-start policy. What the implementation
+Its band edges are authored coffee-heuristic policy. What the implementation
 guarantees is that the question stays *answerable*: every decision records the
 features it used, the features it ignored **with their values**, the rows and
 their steps, the heuristic version, the profile revision, and the machine
@@ -268,3 +328,9 @@ predict good roasts?"* against records the rule cannot retroactively rewrite.
 
 That answer should come from accumulated roast outcomes, not another design
 revision.
+
+And, after the 2026-08-27 amendment: whether the proposed numeric templates in
+`docs/m10-batch-prior-v1.md` should be approved. They are not reverse-engineered
+from cross-profile roast evidence. They remain a separately reviewed authored
+profile-initialisation hypothesis whose outputs are labelled `STARTING_GUESS`
+and whose inputs contain no coffee-specific data.

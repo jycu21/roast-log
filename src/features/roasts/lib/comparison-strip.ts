@@ -59,7 +59,7 @@ export interface StripInput {
   dropTempC?: number | null;
   greenInGrams?: number | null;
   roastedOutGrams?: number | null;
-  execution: RoastExecutionValue;
+  execution: RoastExecutionValue | null;
 }
 
 export interface ComparisonStrip {

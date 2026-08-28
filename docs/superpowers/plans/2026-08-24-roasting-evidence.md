@@ -5,6 +5,29 @@
 **Seventh revision, 2026-08-25. Architecture approved and frozen; regenerated
 against it.**
 
+> **Cold-start amendment, 2026-08-27:** the seventh revision is historical for
+> completed work, but its requirement that all six M10 profiles seed with equal
+> values is superseded. Cross-profile **empirical evidence** remains absolutely
+> isolated. An uninitialised selected profile's `nominalBatchSizeG` may be used
+> by versioned `m10-batch-prior-v1` to generate a labelled `STARTING_GUESS`
+> profile. It receives no coffee features, is persisted once and never runs on
+> reads or per-coffee planning. `generic-v1` remains the separate coffee policy.
+> No numeric rule is approved by this amendment, and no profile value may change
+> until the batch-prior contract and constants receive a separate implementation
+> plan. The review candidate now lives in `docs/m10-batch-prior-v1.md`; its
+> presence does not authorise implementation.
+
+> **Responsibility amendment, 2026-08-27:** current implementation work freezes
+> five layers: machine prior, coffee response, history, roast target and outcome
+> learning. Development and ΔBT are roast-target intent; their existing flat
+> profile serialization remains temporarily for historical compatibility and is
+> accessed through an explicit adapter. Technical assessment, descriptive cup
+> result and preference/target fit are independent records. Evidence eligibility
+> is use-case-specific, and no new numeric threshold or defect rule is authorised.
+> Batch-prior version adoption is explicit: pristine profiles may be replaced
+> whole after review; used/calibrated profiles are never silently rebased or
+> merged. The numeric M10 proposal remains review-only.
+
 Every task body below uses `Machine`, `MachineBatchProfile`, channel-based
 control steps and generic corrections. `BatchLine`, `BATCH_LINE_SIZES`,
 `SEEDED_LINES`, global increments, `ControlStep { heat, air, drum }`,
@@ -49,11 +72,12 @@ guess as a fact; never move a number between machines.
 
 ```
 Machine
-    ↓ MachineBatchProfile               owns every number
-    ↓ green-property rule (generic-v1)  chargeBias + earlyEnergyBias
+    ↓ selected MachineBatchProfile      empirical identity boundary
+    ↓ m10-batch-prior-v1                initialise uninitialised profile once
+    ↓ persisted profile + generic-v1/v2 coffee decision; profile unchanged
     ↓ same-profile history              one vote per LOT, may correct either
     ↓ cup-goal adjustment               later-roast intentions only
-    → profile resolves biases into executable controls
+    → immutable resolved profile/plan snapshot
 ```
 
 **Same-lot history outranks the whole path.** Reference roast wins, its
@@ -75,7 +99,12 @@ came from. This plan implements all three and introduces no design of its own.
 - The API owns derivation. Raw measurements stored; computable values are resolver fields.
 - **Do not write "provenance"** in code, comments or UI. Say *where this came from*, *starting guess*, *measured on this roast*, *copied from batch N*.
 - **`MachineBatchProfile.id` is the only numeric-evidence key.** Never infer it from `greenInGrams`; never compare on batch size alone.
-- **Nothing numeric crosses a machine or a profile.** Not charge targets, setpoints, phase times, probe readings, ΔBT or weight loss.
+- **No empirical number crosses a machine or a profile.** Not charge targets,
+  setpoints, phase times, probe readings, ΔBT or weight loss. This does not ban a
+  versioned machine policy from using an uninitialised profile's
+  `nominalBatchSizeG` to generate a labelled batch-prior hypothesis. The prior
+  receives no coffee features and `plannedBatchSizeG` is not a second size
+  authority.
 - **`heat`, `air`, `drum` are M10 channel configuration, never domain fields.** Steps carry `setpoints[]` keyed by `channelId`.
 - **Corrections address `stepId`, never stage text.**
 - **A client may never write `source: MACHINE_DEFAULT`.** Only `approveCalibration`.
@@ -587,14 +616,11 @@ describe("machine batch profiles", () => {
       .toEqual([500, 600, 700, 800, 900, 1000]);
   });
 
-  it("seeds every profile identically — no invented batch-specific detail", () => {
-    const seqs = authoredStartingProfiles(M10_CONFIG).map((p) => p.baseSequence);
-    for (const seq of seqs) expect(seq).toEqual(seqs[0]);
-  });
+  it.todo("materialises each uninitialised profile through the approved m10-batch-prior-v1 contract");
 
   it("gives each profile its OWN sequence objects, not a shared one", () => {
-    // Identical values are expected. Shared ownership is not: calibrating the
-    // 500 g profile must not silently move 1000 g.
+    // Values may differ by versioned batch-prior policy. Ownership is still
+    // absolute: calibrating the 500 g profile must not silently move 1000 g.
     const [a, b] = [profileAt(500), profileAt(1000)];
     expect(a.baseSequence).not.toBe(b.baseSequence);
     expect(a.baseSequence[0]).not.toBe(b.baseSequence[0]);
@@ -741,11 +767,10 @@ export type BiasValue = (typeof BIASES)[number];
 /**
  * What each profile holds before anyone has roasted at that size.
  *
- * ALL SIX IDENTICAL, deliberately. The test applied was: is there a written
- * record of a control sequence genuinely used at this size? There is not — the
- * only sequence in this repo is the one in run-sheet.ts, mirrored from a design
- * mock that attaches no batch size to it. Authoring six DIFFERENT sequences
- * would manufacture batch-specific detail no evidence supports.
+ * SUPERSEDED 2026-08-27. The original implementation used equal fixtures.
+ * Replacement profiles are generated only through reviewed
+ * `m10-batch-prior-v1`, which may use profile.nominalBatchSizeG but may not
+ * consume coffee features or empirical numbers from another profile.
  *
  * Charge seeds from the authored 209/211/213 ladder against the bead probe.
  * earlyEnergy.STANDARD is the EMPTY patch — baseSequence already is the
@@ -755,7 +780,8 @@ export type BiasValue = (typeof BIASES)[number];
  * property, and these two patches are the weakest guesses in the profile —
  * first thing to replace from real roasts.
  *
- * Nothing is a machine default, and nothing becomes one by being seeded.
+ * Every generated number is STARTING_GUESS. Nothing becomes a machine default
+ * without the protected calibration action.
  */
 export function authoredStartingProfiles(machine: Machine): MachineBatchProfile[]
 ```
@@ -1818,12 +1844,7 @@ git add -A && git commit -m "Resolve a plan in one fixed order, with early energ
 - [ ] **Step 1: Write the failing test**
 
 ```ts
-  it("reads timing from each profile's own record", () => {
-    // Identical VALUES are expected on day one — all six profiles seed from the
-    // same sequence. What must not be shared is OWNERSHIP.
-    expect(resolvePlan({ profileId: "m10-500", cupGoal: "OMNI" }).maillard)
-      .toEqual(resolvePlan({ profileId: "m10-1000", cupGoal: "OMNI" }).maillard);
-  });
+  it.todo("reads timing from the selected profile's persisted batch-prior result");
 
   it("does not move one profile when another is edited", async () => {
     const before = resolvePlan({ profileId: "m10-1000", cupGoal: "OMNI" }).maillard;
@@ -2865,6 +2886,6 @@ a machine with no heuristic generates nothing (1, 14).
 
 **What is deliberately left empirical.** Whether `generic-v1` actually chooses
 good first roasts on the M10. The bands in §3 of `first-roast-selection.md` are
-authored cold-start policy, every decision records the features and version that
+authored coffee-heuristic policy, every decision records the features and version that
 produced it, and the answer comes from accumulated outcomes — not from another
 revision of this plan.

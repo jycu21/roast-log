@@ -57,10 +57,25 @@ describe("frontend environment", () => {
     );
   });
 
-  it("treats the mock API as opt-out, and off when explicitly disabled", async () => {
+  /**
+   * The default decides whether a morning's roasts are real.
+   *
+   * REST is served by the local SQLite-backed API unless somebody explicitly
+   * asks for the full mock, so the failure mode this guards is a flag that
+   * quietly turns the whole app back into memory.
+   */
+  it("mocks GraphQL only unless the full mock is explicitly asked for", async () => {
     vi.stubEnv("VITE_GRAPHQL_URL", "https://api.example.com/graphql");
-    vi.stubEnv("VITE_USE_MOCK_API", "false");
-    const { useMockApi } = await loadEnv();
-    expect(useMockApi).toBe(false);
+    vi.stubEnv("VITE_USE_MOCK_API", undefined);
+    expect((await loadEnv()).mockApiMode).toBe("GRAPHQL_ONLY");
+
+    // Anything short of an explicit yes keeps REST real.
+    for (const value of ["false", "1", "yes", ""]) {
+      vi.stubEnv("VITE_USE_MOCK_API", value);
+      expect((await loadEnv()).mockApiMode).toBe("GRAPHQL_ONLY");
+    }
+
+    vi.stubEnv("VITE_USE_MOCK_API", "true");
+    expect((await loadEnv()).mockApiMode).toBe("ALL");
   });
 });

@@ -1,4 +1,5 @@
 import type { MachineBatchProfile } from "../../../entities/roast/batch-profile";
+import type { BatchPriorProfileState } from "../../../entities/roast/batch-prior";
 import type { CupGoalOffsets } from "../../../entities/roast/cup-goal";
 import type { RoastCorrection } from "../../../entities/roast/control-sequence";
 import type { FirstRoastDecision, GreenCoffeeFeatures } from "../../../entities/roast/generic-v1";
@@ -9,6 +10,11 @@ import {
   type ResolvedStep,
 } from "../../../entities/roast/resolve-plan";
 import { sameProfile } from "./observed-evidence";
+import {
+  technicalEligibilityFor,
+  type EvidenceEligibility,
+} from "../../../entities/roast/evidence-eligibility";
+import type { TechnicalRoastAssessment } from "../../../entities/roast/technical-assessment";
 
 /**
  * Which plan to open on, and why.
@@ -51,11 +57,14 @@ export interface SameLotRoast {
   executedSequence: readonly ResolvedStep[];
   /** Why the stored plan and corrections could not be materialised. */
   materializationError?: string | null;
+  technicalAssessment?: TechnicalRoastAssessment | null;
 }
 
 export interface HistoryEntry extends SameLotRoast {
   usable: boolean;
   unusableBecause: string | null;
+  /** Informational until an approved technical rule makes it disqualifying. */
+  technicalEligibility: EvidenceEligibility;
 }
 
 export type SelectionBasis =
@@ -118,6 +127,7 @@ export interface Selection {
   choices: readonly HistoryEntry[] | null;
   actions: readonly { kind: string; label: string }[];
   record: {
+    batchPrior: BatchPriorProfileState | null;
     heuristicId: string | null;
     heuristicVersion: string | null;
     machineBatchProfileId: string | null;
@@ -136,6 +146,7 @@ export interface Selection {
 }
 
 const emptyRecord = (cupGoal: string) => ({
+  batchPrior: null,
   heuristicId: null,
   heuristicVersion: null,
   machineBatchProfileId: null,
@@ -184,6 +195,10 @@ export const selectFirstRoast = (input: {
   const history: HistoryEntry[] = sameLot.map((r) => ({
     ...r,
     ...usability(r, profile?.id ?? null),
+    technicalEligibility: technicalEligibilityFor(
+      "SAME_LOT_COPY",
+      r.technicalAssessment ?? null,
+    ),
   }));
 
   const base = {
@@ -312,6 +327,7 @@ export const selectFirstRoast = (input: {
     finalEarlyEnergyBias,
     resolved,
     record: {
+      batchPrior: profile!.batchPrior ? structuredClone(profile!.batchPrior) : null,
       // From the policy that was ACTUALLY INVOKED, not from the decision's
       // self-report. generic-v1's `choose` closes over its own module constant,
       // so a decision made under a pinned or rolled-back policy would otherwise

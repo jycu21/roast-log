@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { GENERIC_V1 } from "../../../entities/roast/generic-v1";
+import { emptyTechnicalAssessment } from "../../../entities/roast/technical-assessment";
 import { correctFromHistory, type CandidateRoast } from "./history-correction";
 
 /** 845 g/L is HIGH density; 11.4% is HIGH moisture. */
@@ -75,6 +76,21 @@ describe("two separate permissions, and both are required", () => {
     ]);
     expect(out.displayed).toHaveLength(1);
     expect(out.displayed[0]!.reasons).toEqual(["SAME_BASE_PROCESS", "SHARED_PROCESSING_TRAITS"]);
+  });
+
+  it("does not silently let a technically concerning representative vote", () => {
+    const technicalAssessment = {
+      ...emptyTechnicalAssessment(),
+      assessmentState: "PARTIAL" as const,
+      observedDefects: [{ type: "SCORCHING" as const, observed: true, note: null }],
+    };
+    const out = correct([
+      candidate({ lotId: "eth", technicalAssessment }),
+      candidate({ lotId: "rwa", densityGramsPerLitre: 825 }),
+    ]);
+    expect(out.chargeVotes.map((vote) => vote.lotId)).toEqual(["rwa"]);
+    expect(out.displayed.find((entry) => entry.lotId === "eth")?.chargeVoteBlockedBecause)
+      .toMatch(/technical eligibility needs review/i);
   });
 });
 

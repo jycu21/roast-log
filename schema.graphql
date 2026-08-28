@@ -9,8 +9,7 @@ Two rules this schema encodes, from scaffold §6 and §7:
   1. The API owns canonical derivation. Raw measurements are stored; weightLoss,
      developmentTime and dtr are resolver fields. Clients never recompute a
      SAVED roast — see Roast.dtrPct and friends below.
-  2. Mutation payloads return every entity the mutation touched, so the client
-     is never guessing at backend business logic — see LogRoastPayload.
+  2. Remaining GraphQL mutation payloads return the entities they touched.
 """
 
 scalar Date
@@ -25,6 +24,7 @@ enum RoastStatus {
   RESTING
   READY
   CUPPED
+  ABORTED
 }
 
 """
@@ -142,29 +142,22 @@ type MachineTrait {
   label: String
 }
 
+"""
+A green coffee lot, as the WORKLIST sees it.
+
+REST OWNS GREEN LOTS. Identity, origin, process, density, moisture, producer,
+variety, altitude, arrival and stock all live in SQLite behind /api/lots — the
+same table `resolvePlan` reads. They were once on this type too, and that was
+the bug: the lots screen showed one copy while the planner used another, so a
+roaster could read 842 g/L off a form the plan had never seen.
+
+What is left is the two fields the Todo board still needs. Nothing here is a
+planning input, and nothing planning-relevant may be added back.
+"""
 type GreenLot {
   id: ID!
   "Display name, e.g. 'Kenya Kiambu AA'. Unique per account."
   name: String!
-  "URL-safe identifier used in filter search params — never the display name."
-  slug: String!
-  origin: String
-  producer: String
-  variety: String
-  altitude: String
-  arrivalDate: Date
-  "Free text, user-extensible. 'Washed', 'Natural', 'Anaerobic', …"
-  process: String
-  processSlug: String
-  "Authoritative remaining green weight. Decremented server-side by logRoast."
-  remainingGrams: Int!
-
-  # -- Measured properties. Drive the roast plan's defaults. ----------------
-  "Bean density in g/L, as measured. Mono-spaced everywhere it is shown."
-  densityGramsPerLitre: Int
-  "Moisture content as a percentage, e.g. 10.4."
-  moisturePct: Float
-
   stats: GreenLotStats!
 }
 
@@ -222,10 +215,9 @@ type CuppingScore {
   """
   Drives the advisor's rule lookup.
 
-  Nullable on read but REQUIRED on input (see RecordCuppingInput): a cupping
-  recorded from now on cannot be saved without one, but batches cupped before
-  structured outcomes existed genuinely have none, and the advisor simply does
-  not appear for them.
+  Nullable on read: recording a cupping is REST's (POST /api/roasts/:id/cupping)
+  and requires one, but batches cupped before structured outcomes existed
+  genuinely have none, and the advisor simply does not appear for them.
   """
   primaryOutcome: Outcome
   secondaryOutcome: Outcome
@@ -270,9 +262,7 @@ type Roast {
   recorded, and every row derived from it is then marked a starting guess.
   """
   dryEndTempC: Float
-  firstCrackSeconds: Int
   firstCrackTempC: Float
-  dropSeconds: Int
   dropTempC: Float
 
   # -- Derived. Resolver fields, never persisted. ---------------------------
@@ -281,9 +271,9 @@ type Roast {
   weight is missing.
   """
   weightLossPct: Float
-  "dropSeconds − firstCrackSeconds. Null when either is missing."
+  "DROP − sustained first crack from the canonical event projection."
   developmentSeconds: Int
-  "Total roast time — an alias of dropSeconds, present for symmetry."
+  "Canonical elapsed DROP time."
   totalSeconds: Int
   "developmentSeconds / totalSeconds as a percentage. Null when underivable."
   dtrPct: Float
@@ -334,8 +324,6 @@ type Roast {
   notes: String
   tastingNotes: [String!]!
   cupping: CuppingScore
-  "Present once a cupping with a structured outcome has been saved."
-  advisor: Advisor
 }
 
 """
@@ -503,30 +491,6 @@ enum VersusPrevious {
   WORSE
 }
 
-enum AdvisorState {
-  PENDING
-  ACCEPTED
-  DISMISSED
-}
-
-"""
-The one-change suggestion shown on roast details once a cupping with a
-structured outcome has been saved.
-
-Rules-based, not a prediction — a lookup keyed on the primary outcome, and the
-card says so on every render. Accepting is what makes the NEXT roast of the
-same lot ask the Better / Same / Worse question.
-"""
-type Advisor {
-  "Rule id, e.g. 'R-07'. 'R-M1' for the stalled-roast variant."
-  ruleId: String!
-  header: String!
-  text: String!
-  "'Rule R-07', or 'Mechanical' when the roast stalled."
-  tag: String!
-  state: AdvisorState!
-}
-
 enum WorkItemKind {
   "Draft roast with a photo but no curve numbers."
   ADD_DETAILS
@@ -625,20 +589,7 @@ type RoastConnection {
   unfilteredCount: Int!
 }
 
-enum GreenLotSortField {
-  NAME
-  ORIGIN
-  PROCESS
-  ROAST_COUNT
-  SCORED_COUNT
-  SPREAD
-  AVERAGE_SCORE
-}
 
-input GreenLotSort {
-  field: GreenLotSortField!
-  direction: SortDirection!
-}
 
 # ---------------------------------------------------------------------------
 # Queries
@@ -651,10 +602,8 @@ type Query {
     first: Int
     after: String
   ): RoastConnection!
-  roast(id: ID!): Roast
 
-  greenLots(sort: GreenLotSort): [GreenLot!]!
-  greenLot(id: ID!): GreenLot
+  greenLots: [GreenLot!]!
 
   roasters: [Roaster!]!
   roaster(id: ID!): Roaster
@@ -665,29 +614,8 @@ type Query {
   "The two-panel attention band under the Today board."
   attention: Attention!
 
-  "Distinct values for the filter popover's value pane."
-  roastFilterFacets: RoastFilterFacets!
-
-  "Known tasting notes and processes, for type-to-find inputs."
-  tastingNoteVocabulary: [String!]!
-  processVocabulary: [ProcessOption!]!
-
-  """
-  The batch number the next logged roast will be given, e.g. '15'.
-
-  Quick entry shows it before anything is saved. The server owns batch
-  numbering, so the client asks rather than guessing from the page it happens
-  to have loaded — a filtered log has no idea what the highest batch is. It is
-  a prediction, not a reservation: two tabs open at once will both be shown
-  the same number and the second save will land on the one after it.
-  """
-  nextBatch: String!
 }
 
-type ProcessOption {
-  slug: String!
-  label: String!
-}
 
 type FacetValue {
   "Stable value written to the URL."
@@ -697,125 +625,14 @@ type FacetValue {
   count: Int!
 }
 
-type RoastFilterFacets {
-  lots: [FacetValue!]!
-  processes: [FacetValue!]!
-  roasters: [FacetValue!]!
-  origins: [FacetValue!]!
-  batchSizes: [FacetValue!]!
-  statuses: [FacetValue!]!
-}
-
 # ---------------------------------------------------------------------------
 # Mutations
 # ---------------------------------------------------------------------------
-
-"""
-Quick entry: a bean and (optionally) a curve photo. Everything else waits
-until cupping. Creating a roast against a name with no matching lot creates
-the lot too — hence greenLot in the payload may be newly minted.
-"""
-input LogRoastInput {
-  greenLotId: ID
-  "Used when greenLotId is absent: creates a new lot with this name."
-  newLotName: String
-  roasterId: ID
-  "The explicitly selected batch profile. Never inferred from green weight."
-  machineBatchProfileId: ID
-  roastDate: Date!
-  greenInGrams: Int
-  curvePhotoUrl: String
-}
-
-"""
-Returns every entity the mutation touched. The client applies these to the
-cache rather than refetching the four surfaces that logging a roast changes
-(worklist, roast log, green lots, roasters).
-"""
-type LogRoastPayload {
-  roast: Roast!
-  "Authoritative remaining weight — NOT the client's optimistic prediction."
-  greenLot: GreenLot!
-  "Authoritative lastUsedAt. Null when the roast was logged with no roaster."
-  roaster: Roaster
-  removedWorkItemId: ID
-  createdWorkItem: WorkItem
-}
-
-input UpdateRoastInput {
-  id: ID!
-  greenLotId: ID
-  roasterId: ID
-  roastDate: Date
-  status: RoastStatus
-  greenInGrams: Int
-  roastedOutGrams: Int
-  chargeTempC: Float
-  turningPointSeconds: Int
-  turningPointTempC: Float
-  dryEndSeconds: Int
-  dryEndTempC: Float
-  firstCrackSeconds: Int
-  firstCrackTempC: Float
-  dropSeconds: Int
-  dropTempC: Float
-  curvePhotoUrl: String
-  notes: String
-}
-
-type UpdateRoastPayload {
-  roast: Roast!
-  greenLot: GreenLot!
-  removedWorkItemId: ID
-  createdWorkItem: WorkItem
-}
 
 "A range as authored, e.g. low '5:00' high '5:20'."
 input TargetRangeInput {
   low: String!
   high: String!
-}
-
-"""
-Saving a plan. Every range is sent explicitly even when unchanged from the
-tolerance/goal defaults — the plan is a snapshot, and a later edit to the lot's
-heat tolerance must not retroactively rewrite what was planned.
-
-firstCrackProjected is absent on purpose: it is derived as drying + Maillard.
-"""
-input RoastPlanInput {
-  roastId: ID!
-  chargeBias: Bias!
-  cupGoal: CupGoal!
-  chargeTempC: TargetRangeInput!
-  drying: TargetRangeInput!
-  maillard: TargetRangeInput!
-  development: TargetRangeInput!
-  deltaBtC: TargetRangeInput!
-  referenceRoastId: ID
-}
-
-type RoastPlanPayload {
-  roast: Roast!
-}
-
-input SetRoastExecutionInput {
-  roastId: ID!
-  execution: RoastExecution!
-}
-
-input SetAdvisorStateInput {
-  roastId: ID!
-  "PENDING is not accepted here — the card starts pending and moves once."
-  state: AdvisorState!
-}
-
-"""
-Returns the roast so the advisor card and the reference badge re-render from
-one authoritative payload (§7).
-"""
-type RoastPayload {
-  roast: Roast!
 }
 
 input CuppingScoreInput {
@@ -828,53 +645,9 @@ input CuppingScoreInput {
   overall: Float!
 }
 
-input RecordCuppingInput {
-  roastId: ID!
-  score: CuppingScoreInput!
-  notes: String
-  tastingNotes: [String!]
-  "Required — a cupping cannot be saved without a primary outcome."
-  primaryOutcome: Outcome!
-  secondaryOutcome: Outcome
-  """
-  Only sent when the previous roast of this lot had an ACCEPTED suggestion.
-  The server ignores it otherwise rather than storing an unanswerable comparison.
-  """
-  versusPrevious: VersusPrevious
-}
 
-type RecordCuppingPayload {
-  """
-  Status flips to CUPPED; greenLot.stats recalculates; cuppingVerdict is set
-  from the primary outcome (SWEET_AND_CLEAR approves, anything else rejects);
-  advisor becomes present and PENDING.
-  """
-  roast: Roast!
-  greenLot: GreenLot!
-  removedWorkItemId: ID
-}
 
-input GreenLotInput {
-  name: String!
-  origin: String
-  producer: String
-  variety: String
-  altitude: String
-  arrivalDate: Date
-  process: String
-  remainingGrams: Int
-  densityGramsPerLitre: Int
-  moisturePct: Float
-}
 
-type GreenLotPayload {
-  greenLot: GreenLot!
-  """
-  Renaming a lot updates every roast logged under it. Returned so the cache
-  can patch them without refetching the log.
-  """
-  affectedRoasts: [Roast!]!
-}
 
 input RoasterInput {
   name: String!
@@ -891,23 +664,6 @@ type DeleteRoasterPayload {
 }
 
 type Mutation {
-  logRoast(input: LogRoastInput!): LogRoastPayload!
-  updateRoast(input: UpdateRoastInput!): UpdateRoastPayload!
-  recordCupping(input: RecordCuppingInput!): RecordCuppingPayload!
-
-  "Create or replace a roast's plan. Planning is optional; this is never forced."
-  saveRoastPlan(input: RoastPlanInput!): RoastPlanPayload!
-  "Clear a plan without deleting the roast. The strip falls back to lot defaults."
-  clearRoastPlan(roastId: ID!): RoastPlanPayload!
-
-  "Mark a roast CLEAN or STALLED. Always a human judgement — never derived."
-  setRoastExecution(input: SetRoastExecutionInput!): RoastPayload!
-  "Accept or dismiss the advisor's suggestion."
-  setAdvisorState(input: SetAdvisorStateInput!): RoastPayload!
-
-  createGreenLot(input: GreenLotInput!): GreenLotPayload!
-  updateGreenLot(id: ID!, input: GreenLotInput!): GreenLotPayload!
-
   createRoaster(input: RoasterInput!): RoasterPayload!
   updateRoaster(id: ID!, input: RoasterInput!): RoasterPayload!
   "Fails if any roast references the roaster. Retire it instead."

@@ -1,4 +1,5 @@
 import { sameProfile } from "./observed-evidence";
+import type { TechnicalRoastAssessment } from "../../../entities/roast/technical-assessment";
 
 /**
  * The eight measurements the evidence layer can be asked about.
@@ -36,6 +37,7 @@ export interface MeasurableRoast {
   dropTempC: number | null;
   greenInGrams: number | null;
   roastedOutGrams: number | null;
+  technicalAssessment?: TechnicalRoastAssessment | null;
 }
 
 type Extractor = (roast: MeasurableRoast) => number | null;

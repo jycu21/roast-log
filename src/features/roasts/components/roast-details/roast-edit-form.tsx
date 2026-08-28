@@ -1,28 +1,31 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@apollo/client/react";
-import {
-  RoastDetailQuery,
-  RoastEditOptionsQuery,
-  UpdateRoastMutation,
-  SetRoastExecutionMutation,
-  SetAdvisorStateMutation,
-} from "../../graphql/roasts.graphql";
+import { useRoastContext, useRoastDetail } from "../../hooks/use-roast-api";
+import { useRoastReview } from "../../hooks/use-roast-review";
 import { dtrPct, developmentSeconds, weightLossPct } from "../../lib/roast-metrics";
 import { comparisonStrip } from "../../lib/comparison-strip";
 import { resolvePlan } from "../../lib/roast-plan";
-import { advisorCard } from "../../lib/advisor";
 import { ComparisonStripPanel } from "./comparison-strip-panel";
-import { AdvisorPanel } from "./advisor-card";
 import { RunSheetView } from "../run-sheet/run-sheet";
 import { runSheetForRoast } from "../../lib/run-sheet-for-roast";
 import { Modal } from "../../../../shared/ui/modal";
 import { RouteNotFound, RoutePending } from "../../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
-import { onSaved } from "../../../../shared/lib/on-saved";
+import { api } from "../../../../shared/api/client";
+import type { PatchRoastRequest, RoastMilestone } from "../../../../shared/api/contracts";
+import { canonicalEventFor } from "../../../../entities/roast/roast-event";
 import { profileById } from "../../../../entities/roast/batch-profile";
 import { M10_CONFIG } from "../../../../entities/roast/machine";
 import { EMPTY, formatDayMonth, formatPercent } from "../../../../shared/lib/format";
-import { formatClock, parseClock, parseCelsius, parseGrams } from "../../../../entities/measurement";
+import {
+  appendClockDigit,
+  coerceClockDigits,
+  formatClock,
+  maskClock,
+  popClockDigit,
+  parseClock,
+  parseCelsius,
+  parseGrams,
+} from "../../../../entities/measurement";
 import {
   ROAST_STATUSES,
   ROAST_STATUS_META,
@@ -87,17 +90,29 @@ export function RoastEditForm({
   roastId: string;
   onDismiss: () => void;
 }) {
-  const { data, loading, error } = useQuery(RoastDetailQuery, {
-    variables: { id: roastId },
-  });
-  const options = useQuery(RoastEditOptionsQuery);
-  const [updateRoast, saveState] = useMutation(UpdateRoastMutation);
-  const [setExecution, executionState] = useMutation(SetRoastExecutionMutation);
-  const [setAdvisor, advisorState] = useMutation(SetAdvisorStateMutation);
-
-  const roast = data?.roast;
+  const detail = useRoastDetail(roastId);
+  const options = useRoastContext();
+  const review = useRoastReview(roastId);
+  const roast = detail.data;
+  const { loading, error } = detail;
+  const [saving, setSaving] = useState(false);
+  const [executionSaving, setExecutionSaving] = useState(false);
+  const [operationError, setOperationError] = useState<Error | null>(null);
 
   const [draft, setDraft] = useState<Partial<Record<FieldKey | "origin", string>>>({});
+  /**
+   * The digits behind each time field, held APART from what the box shows.
+   *
+   * The rendering pads: "4" shows as "4:00", whose digits are "400". Reading
+   * the display back would inflate a one-digit buffer to three, and the next
+   * keystroke would produce 40:05 where the roaster meant 4:50. So the buffer
+   * is the state and the m:ss text is only ever a view of it — which is also
+   * what keeps this clear of the mid-keystroke reformat HANDOFF.md §6 records.
+   *
+   * Undefined means untouched, and the digits then come from the saved value,
+   * which is canonical and reads back exactly.
+   */
+  const [timeDigits, setTimeDigits] = useState<Partial<Record<FieldKey, string>>>({});
   const [roasterId, setRoasterId] = useState<string | null>(null);
   const [status, setStatus] = useState<RoastStatusValue | null>(null);
   const [runSheetOpen, setRunSheetOpen] = useState(false);
@@ -109,7 +124,7 @@ export function RoastEditForm({
       </Modal>
     );
   }
-  if (loading && !data) {
+  if (loading && !roast) {
     return (
       <Modal onDismiss={onDismiss} width="max-w-[900px]">
         <RoutePending />
@@ -128,11 +143,23 @@ export function RoastEditForm({
   const shown = (key: FieldKey): string => {
     const local = draft[key];
     if (local !== undefined) return local;
-    const stored = roast[key];
+    const stored =
+      key === "firstCrackSeconds"
+        ? roast.timing.firstCrackSeconds
+        : key === "dropSeconds"
+          ? roast.timing.dropSeconds
+          : roast[key];
     if (stored == null) return "";
     const field = FIELDS.find((f) => f.key === key);
     return field?.kind === "clock" ? formatClock(stored) : String(stored);
   };
+
+  /**
+   * The digit buffer for a time field. Falls back to the saved value, which is
+   * canonical `m:ss` and so reads back exactly — unlike a half-typed one.
+   */
+  const digitsFor = (key: FieldKey): string =>
+    timeDigits[key] ?? coerceClockDigits(shown(key));
 
   const valueOf = (key: FieldKey): number | undefined => {
     const field = FIELDS.find((f) => f.key === key);
@@ -154,18 +181,63 @@ export function RoastEditForm({
 
   const currentStatus = status ?? (roast.status as RoastStatusValue);
   const currentRoasterId = roasterId ?? roast.roaster?.id ?? null;
-  const activeRoasters = (options.data?.roasters ?? []).filter(
+  const activeRoasters = (options.data?.machines ?? []).filter(
     (r) => r.active || r.id === roast.roaster?.id,
   );
 
-  const save = (nextStatus: RoastStatusValue) => {
-    const input: Record<string, unknown> = { id: roast.id, status: nextStatus };
-    for (const field of FIELDS) input[field.key] = valueOf(field.key) ?? null;
-    if (currentRoasterId) input["roasterId"] = currentRoasterId;
+  const occurrenceFor = (seconds: number): string => {
+    const charge = canonicalEventFor(review.events, "CHARGE");
+    if (!charge || charge.occurredAt === null)
+      throw new Error(
+        "This historical roast has no observed CHARGE. Its legacy offset may be removed, but a replacement needs a factual charge time.",
+      );
+    return new Date(Date.parse(charge.occurredAt) + seconds * 1000).toISOString();
+  };
 
-    onSaved(updateRoast({ variables: { input: input as never } }), () =>
-      onDismiss(),
-    );
+  const syncTiming = async (
+    key: "firstCrackSeconds" | "dropSeconds",
+    milestone: Extract<RoastMilestone, "FIRST_CRACK_START" | "DROP">,
+  ) => {
+    if (draft[key] === undefined) return;
+    const desired = valueOf(key) ?? null;
+    const existing = canonicalEventFor(review.events, milestone);
+    if (desired === existing?.atSeconds) return;
+    if (desired === null) {
+      if (existing) await api.retractRoastEvent(roast.id, existing.id);
+      return;
+    }
+    const occurredAt = occurrenceFor(desired);
+    if (!existing || existing.captureSource === "LEGACY_UNVERIFIED") {
+      await api.recordRoastEvent(roast.id, {
+        milestone,
+        occurredAt,
+        captureSource: "ENTERED_AFTERWARD",
+      });
+    } else {
+      await api.correctRoastEvent(roast.id, existing.id, { occurredAt });
+    }
+  };
+
+  const save = async (nextStatus: RoastStatusValue) => {
+    if (saving) return;
+    setSaving(true);
+    setOperationError(null);
+    try {
+      const input: PatchRoastRequest = { status: nextStatus };
+      for (const field of FIELDS) {
+        if (field.key === "firstCrackSeconds" || field.key === "dropSeconds") continue;
+        input[field.key] = valueOf(field.key) ?? null;
+      }
+      input.roasterId = currentRoasterId;
+      await syncTiming("firstCrackSeconds", "FIRST_CRACK_START");
+      await syncTiming("dropSeconds", "DROP");
+      await api.patchRoast(roast.id, input);
+      onDismiss();
+    } catch (reason) {
+      setOperationError(reason instanceof Error ? reason : new Error("Roast update failed."));
+    } finally {
+      setSaving(false);
+    }
   };
 
   // The strip runs against the PREVIEW, not the saved roast, so correcting a
@@ -189,13 +261,7 @@ export function RoastEditForm({
   // Null when the roast has neither a plan nor a recorded batch profile —
   // there is nothing to build a sheet from, and one built from nothing would
   // look exactly like one built from something.
-  const sheet = runSheetForRoast({ ...roast, batchProfile });
-
-  const advisor = advisorCard({
-    primaryOutcome: roast.cupping?.primaryOutcome,
-    stalled: roast.execution === "STALLED",
-    state: roast.advisor?.state ?? "PENDING",
-  });
+  const built = runSheetForRoast({ ...roast, batchProfile });
 
   const derived: { label: string; value: string }[] = [
     {
@@ -304,14 +370,63 @@ export function RoastEditForm({
             <span className="flex items-baseline gap-1.5 rule-b-soft focus-within:border-ink">
               <input
                 value={shown(field.key)}
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    [field.key]: event.target.value,
-                  }))
+                // A time is typed as DIGITS and rendered as m:ss — `452` is
+                // 4:52. Before this, `parseClock` rejected `452` outright and
+                // the roast saved a null with nothing said about it.
+                //
+                // Driven from keydown rather than from the changed value,
+                // because the box's own text cannot be read back reliably: the
+                // padding adds digits nobody typed.
+                onKeyDown={
+                  field.kind === "clock"
+                    ? (event) => {
+                        if (event.metaKey || event.ctrlKey || event.altKey) return;
+                        const isDigit = /^\d$/.test(event.key);
+                        const isDelete =
+                          event.key === "Backspace" || event.key === "Delete";
+                        // Any other printable character is swallowed, colon
+                        // included: someone typing "4:52" out of habit gets
+                        // 4:52, not 400:52. Navigation keys have longer names
+                        // and pass straight through.
+                        if (!isDigit && !isDelete) {
+                          if (event.key.length === 1) event.preventDefault();
+                          return;
+                        }
+                        event.preventDefault();
+                        const current = digitsFor(field.key);
+                        const next = isDigit
+                          ? appendClockDigit(current, event.key)
+                          : popClockDigit(current);
+                        setTimeDigits((state) => ({ ...state, [field.key]: next }));
+                        setDraft((state) => ({
+                          ...state,
+                          [field.key]: maskClock(next),
+                        }));
+                      }
+                    : undefined
                 }
+                onChange={(event) => {
+                  if (field.kind !== "clock") {
+                    setDraft((current) => ({
+                      ...current,
+                      [field.key]: event.target.value,
+                    }));
+                    return;
+                  }
+                  // Only a paste or a select-all-delete reaches here; ordinary
+                  // typing was handled above. Both arrive as a whole string,
+                  // which is exactly what coerce is for.
+                  const next = coerceClockDigits(event.target.value);
+                  setTimeDigits((state) => ({ ...state, [field.key]: next }));
+                  setDraft((state) => ({
+                    ...state,
+                    [field.key]: maskClock(next),
+                  }));
+                }}
                 placeholder={field.placeholder}
-                inputMode={field.kind === "clock" ? "text" : "numeric"}
+                // Numeric for a time too: the colon comes from the mask and is
+                // never typed, so a phone should offer the digit pad.
+                inputMode="numeric"
                 className="w-full min-w-0 bg-transparent py-2 font-mono text-15 outline-none"
               />
               <span className="text-10 text-muted">{field.unit}</span>
@@ -336,14 +451,22 @@ export function RoastEditForm({
         strip={strip}
         execution={roast.execution}
         onRunSheet={() => setRunSheetOpen(true)}
-        onExecution={(value) =>
-          onSaved(
-            setExecution({
-              variables: { input: { roastId: roast.id, execution: value } },
-            }),
-            () => undefined,
-          )
-        }
+        onExecution={(value) => {
+          if (executionSaving) return;
+          setExecutionSaving(true);
+          setOperationError(null);
+          void api
+            .setRoastExecution(roast.id, { execution: value })
+            .then(async () => {
+              await Promise.all([detail.reload(), review.reload()]);
+            })
+            .catch((reason: unknown) =>
+              setOperationError(
+                reason instanceof Error ? reason : new Error("Execution update failed."),
+              ),
+            )
+            .finally(() => setExecutionSaving(false));
+        }}
       />
 
       <div className="flex flex-col gap-3 rule-b-ink px-6 py-5 sm:px-8">
@@ -366,62 +489,37 @@ export function RoastEditForm({
         </div>
       </div>
 
-      {advisor ? (
-        <AdvisorPanel
-          advisor={advisor}
-          busy={advisorState.loading}
-          onAccept={() =>
-            onSaved(
-              setAdvisor({
-                variables: { input: { roastId: roast.id, state: "ACCEPTED" } },
-              }),
-              () => undefined,
-            )
-          }
-          onDismiss={() =>
-            onSaved(
-              setAdvisor({
-                variables: { input: { roastId: roast.id, state: "DISMISSED" } },
-              }),
-              () => undefined,
-            )
-          }
-        />
-      ) : null}
-
-      {saveState.error ?? executionState.error ?? advisorState.error ? (
+      {operationError ? (
         <p className="px-6 py-3 font-mono text-12 text-status-resting sm:px-8">
-          {
-            (saveState.error ?? executionState.error ?? advisorState.error)
-              ?.message
-          }
+          {operationError.message}
         </p>
       ) : null}
 
       <div className="flex flex-wrap justify-end gap-3 px-6 py-5 sm:px-8">
         <button
           type="button"
-          onClick={() => save("RESTING")}
-          disabled={saveState.loading}
+          onClick={() => void save("RESTING")}
+          disabled={saving}
           className="cursor-pointer rule-ink px-5 py-3.5 text-10 font-semibold tracking-label-lg uppercase disabled:opacity-50"
         >
           Save as resting
         </button>
         <button
           type="button"
-          onClick={() => save("READY")}
-          disabled={saveState.loading}
+          onClick={() => void save("READY")}
+          disabled={saving}
           className="cursor-pointer bg-ink px-5 py-3.5 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brass disabled:opacity-50"
         >
           Save as ready
         </button>
       </div>
 
-      {runSheetOpen && sheet ? (
+      {runSheetOpen && built ? (
         // Stays a sub-overlay rather than a link to the route: navigating away
         // from a half-filled form to read a document would discard the edits.
+        // No `onStart` — this roast is already over.
         <RunSheetView
-          sheet={sheet}
+          sheet={built.sheet}
           onDismiss={() => setRunSheetOpen(false)}
         />
       ) : null}

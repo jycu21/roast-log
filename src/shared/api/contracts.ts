@@ -12,6 +12,9 @@ import { z } from "zod";
  * the rules live in the domain modules and are not restated.
  */
 
+/** Where every route in this contract hangs. One string, one owner. */
+export const API_PATH_ROOT = "/api";
+
 export const BiasSchema = z.enum(["GENTLER", "STANDARD", "STRONGER"]);
 
 export const CupGoalSchema = z.enum([
@@ -179,6 +182,83 @@ const SequencePatchSchema = z.object({
   ),
 });
 
+const BatchPriorModelRefSchema = z.object({ id: z.string(), version: z.string() });
+const BatchPriorAuthoredTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("CHARGE_TARGET"), bias: BiasSchema, value: ChargeTargetSchema }),
+  z.object({
+    kind: z.literal("PROFILE_RANGE"),
+    field: z.enum(["dryingSeconds", "maillardSeconds"]),
+    value: RangeSchema,
+  }),
+  z.object({
+    kind: z.literal("PROFILE_SCALAR"),
+    field: z.enum([
+      "turningPointSeconds",
+      "turningPointTempC",
+      "dryEndTempC",
+      "firstCrackTempC",
+    ]),
+    value: z.number(),
+  }),
+  z.object({
+    kind: z.literal("BASE_SETPOINT"),
+    stepId: z.string(),
+    channelId: z.string(),
+    value: z.number().nullable(),
+  }),
+  z.object({
+    kind: z.literal("EARLY_ENERGY_SETPOINT"),
+    bias: BiasSchema,
+    stepId: z.string(),
+    channelId: z.string(),
+    value: z.number().nullable(),
+  }),
+  z.object({ kind: z.literal("BASE_TRIGGER"), stepId: z.string(), value: StepTriggerSchema }),
+  z.object({
+    kind: z.literal("EARLY_ENERGY_TRIGGER"),
+    bias: BiasSchema,
+    stepId: z.string(),
+    value: StepTriggerSchema,
+  }),
+]);
+const BatchPriorMaterializationSchema = z.object({
+  model: BatchPriorModelRefSchema,
+  machineId: z.string(),
+  machineBatchProfileId: z.string(),
+  profileRevisionAtMaterialization: z.number().int(),
+  nominalBatchSizeG: z.number().int(),
+  materializedAt: z.string(),
+  reasons: z.array(z.object({
+    reasonId: z.enum([
+      "M10_V1_CHARGE_BY_NOMINAL_LOAD",
+      "M10_V1_HEATER_BY_NOMINAL_LOAD",
+      "M10_V1_SOAK_BY_NOMINAL_LOAD",
+      "M10_V1_TP_BY_NOMINAL_LOAD",
+      "M10_V1_PHASES_BY_NOMINAL_LOAD",
+      "M10_V1_EARLY_ENERGY_ONE_INCREMENT",
+      "M10_V1_RETAIN_AUTHORED_TRIGGERS",
+      "M10_V1_RETAIN_AUTHORED_AIRFLOW",
+      "M10_V1_RETAIN_AUTHORED_DRUM",
+      "M10_V1_RETAIN_PROBE_EVENT_EXPECTATIONS",
+    ]),
+    reason: z.string(),
+    source: z.literal("STARTING_GUESS"),
+    targets: z.array(BatchPriorAuthoredTargetSchema),
+    inputFields: z.tuple([z.literal("machine"), z.literal("nominalBatchSizeG")]),
+  })).min(1),
+});
+
+const BatchPriorProfileStateSchema = z.object({
+  materialization: BatchPriorMaterializationSchema,
+  adoptionHistory: z.array(z.object({
+    from: BatchPriorModelRefSchema,
+    to: BatchPriorModelRefSchema,
+    nominalBatchSizeG: z.number().int(),
+    adoptedAt: z.string(),
+    kind: z.literal("FULL_REPLACEMENT"),
+  })),
+});
+
 /**
  * The complete mutable profile read by the planning UI.
  *
@@ -187,6 +267,8 @@ const SequencePatchSchema = z.object({
  * regenerate authored starting profiles and thereby hide calibration writes.
  */
 export const MachineBatchProfileSchema = MachineBatchProfileSummarySchema.extend({
+  /** Null for profiles materialised before versioned priors existed. */
+  batchPrior: BatchPriorProfileStateSchema.nullable(),
   charge: z.object({
     GENTLER: sourced(ChargeTargetSchema),
     STANDARD: sourced(ChargeTargetSchema),
@@ -309,6 +391,7 @@ const SelectionBasisSchema = z.discriminatedUnion("kind", [
 ]);
 
 const DecisionRecordSchema = z.object({
+  batchPrior: BatchPriorProfileStateSchema.nullable(),
   heuristicId: z.string().nullable(),
   heuristicVersion: z.string().nullable(),
   machineBatchProfileId: z.string().nullable(),
@@ -380,6 +463,12 @@ export const ResolvedPlanSchema = z.object({
   }),
   resolvedSources: z.array(ResolvedSourceSchema),
   resolvedCues: z.array(ResolvedCueSchema),
+  thermalExpectations: z.object({
+    turningPointSeconds: sourced(z.number()),
+    turningPointTempC: sourced(z.number()),
+    dryEndTempC: sourced(z.number()),
+    firstCrackTempC: sourced(z.number()),
+  }),
   machineSnapshot: z.object({
     name: z.string(),
     controlChannels: z.array(MachineControlChannelSchema),
@@ -452,6 +541,11 @@ const RelevantLotSchema = z.object({
   earlyEnergyVoteBlockedBecause: z.string().nullable(),
 });
 
+const EvidenceEligibilitySchema = z.object({
+  status: z.enum(["ELIGIBLE", "EXCLUDED", "NEEDS_REVIEW"]),
+  reasons: z.array(z.string()),
+});
+
 export const ResolvePlanResponseSchema = z.object({
   status: z.enum(["RESOLVED", "NEEDS_USER_CHOICE", "PLANNING_UNAVAILABLE"]),
   machineBatchProfileId: z.string(),
@@ -478,6 +572,7 @@ export const ResolvePlanResponseSchema = z.object({
     isReference: z.boolean(),
     usable: z.boolean(),
     unusableBecause: z.string().nullable(),
+    technicalEligibility: EvidenceEligibilitySchema,
   })),
   choices: z.array(z.object({ roastId: z.string(), batch: z.string() })).nullable(),
   actions: z.array(z.object({ kind: z.string(), label: z.string() })),
@@ -491,6 +586,991 @@ export const ResolvePlanResponseSchema = z.object({
   }).nullable(),
   resolvedPlan: ResolvedPlanSchema.nullable(),
   planningUnavailableBecause: z.string().nullable(),
+});
+
+/* -- Core roast REST read/write models ----------------------------------- */
+
+export const SourceClassificationSchema = z.enum([
+  "REAL_ARTIFACT",
+  "MANUALLY_ATTESTED_REAL",
+  "DEMO_FIXTURE",
+  "GENERATED_EXAMPLE",
+  "UNVERIFIED_HISTORICAL",
+]);
+
+export const EventCaptureSourceSchema = z.enum([
+  "CAPTURED_LIVE",
+  "ENTERED_AFTERWARD",
+  "IMPORTED_ARTIFACT",
+  /** Pre-event-schema timing whose observation semantics cannot be recovered. */
+  "LEGACY_UNVERIFIED",
+]);
+
+/** Sources accepted from ordinary callers. Legacy provenance is migration-only. */
+export const RecordableEventCaptureSourceSchema = z.enum([
+  "CAPTURED_LIVE",
+  "ENTERED_AFTERWARD",
+  "IMPORTED_ARTIFACT",
+]);
+
+const RoastStatusSchema = z.enum(["DRAFT", "RESTING", "READY", "CUPPED", "ABORTED"]);
+const CuppingVerdictSchema = z.enum(["NOT_YET_CUPPED", "APPROVED", "REJECTED"]);
+const RoastExecutionSchema = z.enum(["CLEAN", "STALLED"]);
+
+export const RoastLotSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  origin: z.string().nullable(),
+  process: z.string().nullable(),
+  processSlug: z.string().nullable(),
+});
+
+export const RoastMachineSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+
+const DerivedRoastMetricsSchema = z.object({
+  weightLossPct: z.number().nullable(),
+  developmentSeconds: z.number().int().nullable(),
+  totalSeconds: z.number().int().nullable(),
+  dtrPct: z.number().nullable(),
+  deltaBtC: z.number().nullable(),
+});
+
+const TimingProjectionSchema = z.object({
+  firstCrackSeconds: z.number().int().nonnegative().nullable(),
+  firstCrackSource: EventCaptureSourceSchema.nullable(),
+  dropSeconds: z.number().int().nonnegative().nullable(),
+  dropSource: EventCaptureSourceSchema.nullable(),
+});
+
+const RoastCupSummarySchema = z.object({ total: z.number() }).nullable();
+
+export const RoastListRowSchema = z.object({
+  id: z.string(),
+  batch: z.string(),
+  roastDate: z.string(),
+  status: RoastStatusSchema,
+  greenLot: RoastLotSummarySchema,
+  roaster: RoastMachineSummarySchema.nullable(),
+  machineBatchProfileId: z.string().nullable(),
+  greenInGrams: z.number().int().nullable(),
+  roastedOutGrams: z.number().int().nullable(),
+  turningPointSeconds: z.number().int().nullable(),
+  dryEndSeconds: z.number().int().nullable(),
+  chargeTempC: z.number().nullable(),
+  timing: TimingProjectionSchema,
+  metrics: DerivedRoastMetricsSchema,
+  sourceClassification: SourceClassificationSchema,
+  cupping: RoastCupSummarySchema,
+  cuppingVerdict: CuppingVerdictSchema,
+  isReference: z.boolean(),
+});
+
+/* -- Green lots ----------------------------------------------------------- */
+
+/**
+ * Aggregates over a lot's roasts. DERIVED ON READ, never stored.
+ *
+ * Same rule as every other derived number here (§6): a stored average goes
+ * stale the moment a cupping is corrected, and nothing tells you it has.
+ */
+export const GreenLotStatsSchema = z.object({
+  roastCount: z.number().int().nonnegative(),
+  scoredCount: z.number().int().nonnegative(),
+  /** Null until something is scored — not zero, which reads as a bad lot. */
+  averageScore: z.number().nullable(),
+  bestScore: z.number().nullable(),
+  bestBatch: z.string().nullable(),
+  /** Half the range of scored totals. Meaningless with one score, so null. */
+  spread: z.number().nullable(),
+  lastRoastedAt: z.string().nullable(),
+});
+
+/**
+ * A green lot, as the one authority holds it.
+ *
+ * `densityGramsPerLitre` and `moisturePct` are the load-bearing fields: the
+ * planner reads them, and until this contract existed the lots screen read a
+ * different copy of them. NULL MEANS UNMEASURED — never a mid band, never a
+ * value inferred from origin or process.
+ *
+ * It extends the roast list's lot summary rather than restating it, so lot
+ * identity has one definition wherever it appears.
+ */
+export const GreenLotSchema = RoastLotSummarySchema.extend({
+  producer: z.string().nullable(),
+  variety: z.string().nullable(),
+  altitude: z.string().nullable(),
+  arrivalDate: z.string().nullable(),
+  /** Authoritative remaining green weight. Roast creation adjusts it. */
+  remainingGrams: z.number().int().nonnegative(),
+  densityGramsPerLitre: z.number().int().nullable(),
+  moisturePct: z.number().nullable(),
+  stats: GreenLotStatsSchema,
+});
+
+export const GreenLotSortFieldSchema = z.enum([
+  "NAME",
+  "ORIGIN",
+  "PROCESS",
+  "ROAST_COUNT",
+  "SCORED_COUNT",
+  "SPREAD",
+  "AVERAGE_SCORE",
+]);
+
+export const GreenLotSortSchema = z.object({
+  field: GreenLotSortFieldSchema,
+  direction: z.enum(["ASC", "DESC"]),
+});
+
+/**
+ * The known processes, carried beside the lots.
+ *
+ * It travels with both reads because the sheet needs it in both states — the
+ * edit form has a lot to load, the create form has nothing — and a second
+ * round trip for six words is worse than a field.
+ */
+export const GreenLotListResponseSchema = z.object({
+  lots: z.array(GreenLotSchema),
+  processVocabulary: z.array(z.string()),
+});
+
+export const GreenLotDetailResponseSchema = z.object({
+  lot: GreenLotSchema,
+  processVocabulary: z.array(z.string()),
+});
+
+const optionalNullableText = z.string().nullable().optional();
+
+export const CreateGreenLotRequestSchema = z.object({
+  name: z.string().min(1),
+  origin: optionalNullableText,
+  producer: optionalNullableText,
+  variety: optionalNullableText,
+  altitude: optionalNullableText,
+  arrivalDate: optionalNullableText,
+  process: optionalNullableText,
+  densityGramsPerLitre: z.number().int().positive().nullable().optional(),
+  moisturePct: z.number().nonnegative().nullable().optional(),
+  remainingGrams: z.number().int().nonnegative().optional(),
+});
+
+/**
+ * Editing a lot. OMITTED AND NULL MEAN DIFFERENT THINGS, deliberately.
+ *
+ * Omitted is "leave what the server holds"; explicit null is "clear this
+ * reading". The distinction is what stops a form that does not show stock from
+ * zeroing it — `remainingGrams` cannot even be nulled here, because inventory
+ * is derived from roasts and a lot sheet is not where it gets corrected to
+ * nothing.
+ */
+export const PatchGreenLotRequestSchema = z.object({
+  name: z.string().min(1).optional(),
+  origin: optionalNullableText,
+  producer: optionalNullableText,
+  variety: optionalNullableText,
+  altitude: optionalNullableText,
+  arrivalDate: optionalNullableText,
+  process: optionalNullableText,
+  densityGramsPerLitre: z.number().int().positive().nullable().optional(),
+  moisturePct: z.number().nonnegative().nullable().optional(),
+  remainingGrams: z.number().int().nonnegative().optional(),
+}).strict();
+
+const FacetValueSchema = z.object({
+  value: z.string(),
+  label: z.string(),
+  count: z.number().int().nonnegative(),
+});
+
+export const RoastFacetsRestSchema = z.object({
+  lots: z.array(FacetValueSchema),
+  processes: z.array(FacetValueSchema),
+  roasters: z.array(FacetValueSchema),
+  origins: z.array(FacetValueSchema),
+  batchSizes: z.array(FacetValueSchema),
+  statuses: z.array(FacetValueSchema),
+});
+
+export const RoastListResponseSchema = z.object({
+  totalCount: z.number().int().nonnegative(),
+  unfilteredCount: z.number().int().nonnegative(),
+  pageInfo: z.object({
+    hasNextPage: z.boolean(),
+    endCursor: z.string().nullable(),
+  }),
+  rows: z.array(RoastListRowSchema),
+  facets: RoastFacetsRestSchema,
+});
+
+export const RoastListRequestSchema = z.object({
+  filter: z.object({
+    query: z.string().nullable().optional(),
+    status: z.array(RoastStatusSchema).nullable().optional(),
+    lotSlugs: z.array(z.string()).nullable().optional(),
+    processSlugs: z.array(z.string()).nullable().optional(),
+    roasterIds: z.array(z.string()).nullable().optional(),
+    origins: z.array(z.string()).nullable().optional(),
+    batchSizeGrams: z.array(z.number().int()).nullable().optional(),
+    roastedFrom: z.string().nullable().optional(),
+    roastedTo: z.string().nullable().optional(),
+  }).optional(),
+  sort: z.object({
+    field: z.enum(["ROAST_DATE", "BEAN", "DTR", "WEIGHT_LOSS", "SCORE"]),
+    direction: z.enum(["ASC", "DESC"]),
+  }).optional(),
+  first: z.number().int().positive().max(100).optional(),
+  after: z.string().optional(),
+});
+
+const PlanRangeViewSchema = z.object({
+  low: z.string(),
+  high: z.string(),
+  display: z.string(),
+});
+
+export const RoastPlanViewSchema = z.object({
+  chargeBias: BiasSchema,
+  cupGoal: CupGoalSchema,
+  chargeTempC: PlanRangeViewSchema,
+  drying: PlanRangeViewSchema,
+  maillard: PlanRangeViewSchema,
+  firstCrackProjected: PlanRangeViewSchema,
+  development: PlanRangeViewSchema,
+  deltaBtC: PlanRangeViewSchema,
+  referenceRoast: z.object({
+    id: z.string(),
+    batch: z.string(),
+    greenLot: RoastLotSummarySchema,
+    timing: TimingProjectionSchema,
+    turningPointSeconds: z.number().int().nullable(),
+    dryEndSeconds: z.number().int().nullable(),
+    chargeTempC: z.number().nullable(),
+    firstCrackTempC: z.number().nullable(),
+    dropTempC: z.number().nullable(),
+  }).nullable(),
+});
+
+export const AcceptedRoastPlanSnapshotSchema = z.object({
+  /** Full immutable response accepted by the operator; never re-resolved. */
+  resolution: ResolvePlanResponseSchema,
+  /** Exact editable/display fields shown when the response was accepted. */
+  display: z.object({
+    chargeBias: BiasSchema,
+    cupGoal: CupGoalSchema,
+    chargeTempC: z.object({ low: z.string(), high: z.string() }),
+    drying: z.object({ low: z.string(), high: z.string() }),
+    maillard: z.object({ low: z.string(), high: z.string() }),
+    development: z.object({ low: z.string(), high: z.string() }),
+    deltaBtC: z.object({ low: z.string(), high: z.string() }),
+    referenceRoastId: z.string().nullable(),
+  }),
+  acceptedAt: z.string(),
+}).superRefine((value, context) => {
+  if (value.resolution.status !== "RESOLVED" || value.resolution.resolvedPlan === null)
+    context.addIssue({
+      code: "custom",
+      message: "Only a fully resolved plan can be accepted and persisted.",
+      path: ["resolution"],
+    });
+});
+
+/** The eleven structured outcomes, in the domain's own order. */
+export const CuppingOutcomeSchema = z.enum([
+  "ASHY",
+  "BAKED",
+  "BITTER_FINISH",
+  "FLAT",
+  "GRASSY",
+  "HARSH_ACIDITY",
+  "MUTED_SWEETNESS",
+  "ROASTY",
+  "SWEET_AND_CLEAR",
+  "THIN_BODY",
+  "UNDERDEVELOPED",
+]);
+
+const RoastCuppingDetailSchema = z.object({
+  fragranceAroma: z.number(),
+  flavour: z.number(),
+  aftertaste: z.number(),
+  acidity: z.number(),
+  body: z.number(),
+  balance: z.number(),
+  overall: z.number(),
+  judgedTotal: z.number(),
+  baseScore: z.number(),
+  total: z.number(),
+  cuppedAt: z.string().nullable(),
+  // The domain's vocabulary, not free text: a picker wrote these, and typing
+  // them as strings is what let an outcome reach the UI it cannot render.
+  primaryOutcome: CuppingOutcomeSchema.nullable(),
+  secondaryOutcome: CuppingOutcomeSchema.nullable(),
+  versusPrevious: z.enum(["BETTER", "SAME", "WORSE"]).nullable(),
+}).nullable();
+
+export const RoastDetailRestSchema = RoastListRowSchema.extend({
+  turningPointTempC: z.number().nullable(),
+  dryEndTempC: z.number().nullable(),
+  firstCrackTempC: z.number().nullable(),
+  dropTempC: z.number().nullable(),
+  plannedGreenInGrams: z.number().int().nullable(),
+  execution: RoastExecutionSchema.nullable(),
+  savedPlan: AcceptedRoastPlanSnapshotSchema.nullable(),
+  plan: RoastPlanViewSchema.nullable(),
+  curvePhotoUrl: z.string().nullable(),
+  notes: z.string().nullable(),
+  tastingNotes: z.array(z.string()),
+  cupping: RoastCuppingDetailSchema,
+  siblings: z.array(RoastListRowSchema),
+});
+
+export const CreateRoastRequestSchema = z.object({
+  greenLotId: z.string().nullable(),
+  newLotName: z.string().nullable(),
+  roasterId: z.string().nullable(),
+  machineBatchProfileId: z.string().nullable(),
+  roastDate: z.string(),
+  greenInGrams: z.number().int().positive().nullable(),
+  curvePhotoUrl: z.string().nullable(),
+  plan: AcceptedRoastPlanSnapshotSchema.nullable().optional(),
+}).superRefine((value, context) => {
+  if ((value.greenLotId === null) === (value.newLotName === null))
+    context.addIssue({
+      code: "custom",
+      message: "Exactly one of greenLotId or newLotName is required.",
+      path: ["greenLotId"],
+    });
+  if (value.plan && value.plan.resolution.machineBatchProfileId !== value.machineBatchProfileId)
+    context.addIssue({
+      code: "custom",
+      message: "The accepted plan must name the selected batch profile.",
+      path: ["plan"],
+    });
+});
+
+export const CreateRoastResponseSchema = z.object({
+  roast: RoastDetailRestSchema,
+  affected: z.object({
+    greenLotRemainingGrams: z.number().int().nonnegative(),
+    machineLastUsedAt: z.string().nullable(),
+    removedWorkItemId: z.string().nullable(),
+    createdWorkItemId: z.string().nullable(),
+  }),
+});
+
+/** Explicit optional fields preserve omitted versus explicit null. */
+export const PatchRoastRequestSchema = z.object({
+  greenLotId: z.string().optional(),
+  roasterId: z.string().nullable().optional(),
+  machineBatchProfileId: z.string().nullable().optional(),
+  roastDate: z.string().optional(),
+  status: RoastStatusSchema.optional(),
+  greenInGrams: z.number().int().positive().nullable().optional(),
+  roastedOutGrams: z.number().int().positive().nullable().optional(),
+  chargeTempC: z.number().nullable().optional(),
+  turningPointSeconds: z.number().int().nonnegative().nullable().optional(),
+  turningPointTempC: z.number().nullable().optional(),
+  dryEndSeconds: z.number().int().nonnegative().nullable().optional(),
+  dryEndTempC: z.number().nullable().optional(),
+  firstCrackTempC: z.number().nullable().optional(),
+  dropTempC: z.number().nullable().optional(),
+  curvePhotoUrl: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+}).strict();
+
+export const RoastContextSchema = z.object({
+  nextBatch: z.string(),
+  lots: z.array(RoastLotSummarySchema.extend({ remainingGrams: z.number().int() })),
+  machines: z.array(RoastMachineSummarySchema.extend({ active: z.boolean() })),
+});
+
+/**
+ * A roast milestone — an ACTUAL OBSERVATION, timestamped when the operator saw
+ * it happen.
+ *
+ * `FIRST_CRACK_START` is SUSTAINED first crack, the name planning and
+ * development semantics already use. The isolated early pops are a separate
+ * milestone because they are a separate observation: one is "it has begun", the
+ * other is "it has settled", and development is measured from the second.
+ *
+ * Advancing the run sheet's guide cursor is NOT on this list and never will be.
+ * The guide is navigation; only these are evidence.
+ */
+export const RoastMilestoneSchema = z.enum([
+  "CHARGE",
+  "DRY_END",
+  "FIRST_ISOLATED_CRACK",
+  "FIRST_CRACK_START",
+  "DROP",
+  "ABORT",
+]);
+
+/**
+ * How the observation reached the record.
+ *
+ * Retrospective capture is NORMAL, not an error — the operator will sometimes
+ * be holding a drum lever when the crack starts. What must never happen is the
+ * two being indistinguishable afterwards.
+ */
+export const AbortReasonSchema = z.enum([
+  "MACHINE_PROBLEM",
+  "WRONG_COFFEE",
+  "EXECUTION_ISSUE",
+  "OPERATOR_CHOICE",
+  "OTHER",
+]);
+
+/**
+ * A reading off a named probe, in that probe's own unit.
+ *
+ * The same shape a charge target uses, and for the same reason: 196° on a bead
+ * probe is not 196° on an inlet probe. A bare `valueC` would bake one probe on
+ * one machine into the wire format.
+ *
+ * ONLY EVER PRESENT BECAUSE SOMEONE TYPED IT. Nothing here is inferred from
+ * elapsed time, and nothing is read out of an image.
+ */
+export const SensorObservationSchema = z.object({
+  sensorId: z.string(),
+  value: z.number(),
+  unit: ChannelUnitSchema,
+});
+
+/**
+ * One captured milestone.
+ *
+ * `occurredAt` is when it HAPPENED; `recordedAt` is when it was WRITTEN. They
+ * are equal for a live mark and differ for one entered afterwards, which is
+ * what lets the detail view say which it was instead of guessing.
+ */
+const RoastEventBaseSchema = z.object({
+  id: z.string(),
+  roastId: z.string(),
+  milestone: RoastMilestoneSchema,
+  /**
+   * Seconds from CHARGE. SERVER-DERIVED — the client sends a wall-clock time
+   * and never an offset. Null before a CHARGE exists to measure from, which
+   * only ABORT can be.
+   */
+  recordedAt: z.string(),
+  /** Last correction time. Null until PATCH changes the observation. */
+  correctedAt: z.string().nullable(),
+  /** Explicit retraction preserves the observation while removing it from projections. */
+  retractedAt: z.string().nullable().optional(),
+  /** Empty when nothing was read. Never populated by inference. */
+  observations: z.array(SensorObservationSchema),
+  abortReason: AbortReasonSchema.nullable(),
+  note: z.string().nullable(),
+});
+
+/**
+ * An ordinary observation. Its offset is owned by the server and is derived
+ * from the persisted CHARGE occurrence; callers never provide it directly.
+ */
+export const ObservedRoastEventSchema = RoastEventBaseSchema.extend({
+  atSeconds: z.number().int().nullable(),
+  occurredAt: z.string(),
+  captureSource: RecordableEventCaptureSourceSchema,
+  /** Immutable provenance of the original observation, retained after PATCH. */
+  initialCaptureSource: RecordableEventCaptureSourceSchema,
+});
+
+/**
+ * Migration-only elapsed-time evidence.
+ *
+ * Historical records knew an offset but not a wall-clock occurrence. Keeping
+ * those as a distinct shape prevents a date, cupping time or synthetic CHARGE
+ * from being mistaken for observed history.
+ */
+export const LegacyOffsetRoastEventSchema = RoastEventBaseSchema.extend({
+  milestone: z.enum(["FIRST_CRACK_START", "DROP"]),
+  atSeconds: z.number().int().nonnegative(),
+  occurredAt: z.null(),
+  captureSource: z.literal("LEGACY_UNVERIFIED"),
+  initialCaptureSource: z.literal("LEGACY_UNVERIFIED"),
+  correctedAt: z.null(),
+});
+
+export const RoastEventSchema = z.discriminatedUnion("captureSource", [
+  ObservedRoastEventSchema,
+  LegacyOffsetRoastEventSchema,
+]);
+
+export const RecordRoastEventRequestSchema = z.object({
+  milestone: RoastMilestoneSchema,
+  occurredAt: z.string(),
+  captureSource: RecordableEventCaptureSourceSchema,
+  observations: z.array(SensorObservationSchema).optional(),
+  abortReason: AbortReasonSchema.nullable().optional(),
+  note: z.string().nullable().optional(),
+}).strict();
+
+/**
+ * Correcting an already-captured event. Defined for the missed-event recovery
+ * work and deliberately unused by the active sheet: a control that has captured
+ * a live observation is inert, and correction is a later, deliberate act.
+ */
+export const CorrectRoastEventRequestSchema = z.object({
+  occurredAt: z.string().optional(),
+  observations: z.array(SensorObservationSchema).optional(),
+  abortReason: AbortReasonSchema.nullable().optional(),
+  note: z.string().nullable().optional(),
+}).strict();
+
+
+/* -- Empirical outcomes, deferred work and artifacts ----------------------- */
+
+/**
+ * How much a record can be trusted as evidence.
+ *
+ * A demo fixture and a real roast must never look alike in a list, and only the
+ * transport carrying this makes that possible. The eligibility RULE lives in
+ * `entities/roast/source-classification`; this only moves the value.
+ */
+export const DeferredWorkItemKindSchema = z.enum([
+  "ATTACH_CURVE_SCREENSHOT",
+  "MEASURE_ROAST_COLOUR",
+  "TASTE_ROAST",
+  "CONTROLLED_COMPARISON",
+  "CONCLUDE_EXPERIMENT",
+  "REVIEW_HISTORICAL_SOURCE_STATUS",
+]);
+
+export const DeferredWorkItemStatusSchema = z.enum([
+  "PENDING",
+  "COMPLETED",
+  "DISMISSED",
+]);
+
+/**
+ * Something worth doing later.
+ *
+ * `actionableAt` is the server's, and NULL means "whenever" rather than "now".
+ * A tasting task planned for six days after the drop must not read as urgent
+ * the moment the roast is logged, and the client has no business inventing a
+ * rest duration to decide that for itself.
+ */
+export const DeferredWorkItemSchema = z.object({
+  id: z.string(),
+  kind: DeferredWorkItemKindSchema,
+  status: DeferredWorkItemStatusSchema,
+  createdAt: z.string(),
+  actionableAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  roastId: z.string().nullable(),
+  lotId: z.string().nullable(),
+  experimentId: z.string().nullable(),
+  note: z.string().nullable(),
+});
+
+export const RoastColourMeasurementSchema = z.object({
+  id: z.string(),
+  roastId: z.string(),
+  value: z.number(),
+  /** A named scale. No manufacturer is assumed. */
+  scale: z.string(),
+  device: z.string().nullable(),
+  sampleForm: z.enum(["WHOLE_BEAN", "GROUND"]),
+  measuredAt: z.string(),
+  sourceClassification: SourceClassificationSchema,
+});
+
+export const ExperimentConclusionSchema = z.enum([
+  "SUPPORTS",
+  "CONTRADICTS",
+  "INCONCLUSIVE",
+]);
+
+export const RoastExperimentSchema = z.object({
+  id: z.string(),
+  hypothesis: z.string(),
+  baselineRoastId: z.string(),
+  intendedChange: z.string(),
+  roastId: z.string().nullable(),
+  status: z.enum(["PENDING_CONCLUSION", "CONCLUDED"]),
+  conclusion: ExperimentConclusionSchema.nullable(),
+  conclusionNote: z.string().nullable(),
+  createdAt: z.string(),
+  concludedAt: z.string().nullable(),
+  sourceClassification: SourceClassificationSchema,
+});
+
+/**
+ * Artifact METADATA. Deliberately no parsed curve, no samples, no rate of rise
+ * and no detected events — a screenshot is a reference, not a data source.
+ *
+ * `contentUrl` is a ROUTE, not a location: the storage key never crosses the
+ * wire, so no client can ask for a path and no UI can leak one. Null means the
+ * record has metadata but no stored bytes, which is what a historical import
+ * looks like.
+ */
+export const RoastAttachmentSchema = z.object({
+  id: z.string(),
+  roastId: z.string(),
+  kind: z.enum(["CURVE_SCREENSHOT", "ROAST_IMAGE", "OTHER"]),
+  fileName: z.string(),
+  mediaType: z.string(),
+  byteSize: z.number().int(),
+  contentHash: z.string().nullable(),
+  createdAt: z.string(),
+  importedAt: z.string().nullable(),
+  sourceClassification: SourceClassificationSchema,
+  contentUrl: z.string().nullable(),
+});
+
+/** Where an artifact's bytes are read from. One place builds this string. */
+export const attachmentContentPath = (attachmentId: string): string =>
+  `${API_PATH_ROOT}/attachments/${encodeURIComponent(attachmentId)}/content`;
+
+const TechnicalDefectObservationSchema = z.object({
+  type: z.enum(["SCORCHING", "TIPPING", "STALLED_EXECUTION", "OTHER"]),
+  observed: z.boolean(),
+  note: z.string().nullable(),
+});
+
+const ObservedPhaseMeasurementSchema = z.object({
+  event: z.enum([
+    "TURNING_POINT",
+    "DRY_END",
+    "FIRST_CRACK_START",
+    "SECOND_CRACK_START",
+    "DROP",
+  ]),
+  seconds: z.number().nullable(),
+  temperatureC: z.number().nullable(),
+  sensorId: z.string().nullable(),
+});
+
+/**
+ * Measured and observed technical facts. NOT a quality verdict.
+ *
+ * A plan target miss is deliberately absent from this shape: different from
+ * plan is not the same claim as bad roast, and giving the two one field is how
+ * they stop being distinguishable.
+ */
+export const TechnicalRoastAssessmentSchema = z.object({
+  assessmentState: z.enum(["NOT_ASSESSED", "PARTIAL", "COMPLETE"]),
+  mechanicalValidity: z.object({
+    state: z.enum(["UNKNOWN", "RECONSTRUCTABLE", "NOT_RECONSTRUCTABLE"]),
+    reachedDrop: z.boolean().nullable(),
+    corrections: z.enum(["NOT_RECORDED", "CONFIRMED_NONE", "RECORDED"]),
+    /** Null = not assessed. [] = assessed, nothing missing. */
+    missingRequiredEvents: z
+      .array(
+        z.enum([
+          "TURNING_POINT",
+          "DRY_END",
+          "FIRST_CRACK_START",
+          "SECOND_CRACK_START",
+          "DROP",
+        ]),
+      )
+      .nullable(),
+    reasons: z.array(z.string()),
+  }),
+  roastExecutionValidity: z.object({
+    state: z.enum(["UNKNOWN", "NO_CONCERN_RECORDED", "CONCERN_RECORDED"]),
+    reasons: z.array(z.string()),
+  }),
+  observedDefects: z.array(TechnicalDefectObservationSchema).nullable(),
+  measuredOutcomes: z.object({
+    weightLossPct: z.number().nullable(),
+    phaseEvents: z.array(ObservedPhaseMeasurementSchema),
+  }),
+  assessedAt: z.string().nullable(),
+});
+
+/** What the cup tasted of. Description, never preference. */
+export const DescriptiveSensoryResultSchema = z.object({
+  structuredOutcomes: z.array(z.string()),
+  flavourDescriptors: z.array(z.string()),
+  acidity: z.number().nullable(),
+  sweetness: z.number().nullable(),
+  bitterness: z.number().nullable(),
+  body: z.number().nullable(),
+  clarity: z.number().nullable(),
+  roastiness: z.number().nullable(),
+  aftertaste: z.number().nullable(),
+  notes: z.string().nullable(),
+});
+
+/** Whether it was liked and whether it hit the goal. Never a score. */
+export const SensoryPreferenceAssessmentSchema = z.object({
+  preference: z.enum(["LIKED", "NEUTRAL", "DISLIKED"]).nullable(),
+  targetFit: z.enum(["GOOD_FIT", "PARTIAL_FIT", "POOR_FIT"]).nullable(),
+  worksForBlack: z.boolean().nullable(),
+  worksForMilk: z.boolean().nullable(),
+  approvedForRepeat: z.boolean().nullable(),
+  preferredReference: z.boolean().nullable(),
+  notes: z.string().nullable(),
+});
+
+const RoastCorrectionSchema = z.object({
+  id: z.string(),
+  kind: z.enum([
+    "STEP_TIMING_CHANGE",
+    "CHANNEL_SETPOINT_CHANGE",
+    "DROP_TIMING_CHANGE",
+    "OTHER",
+  ]),
+  stepId: z.string().nullable(),
+  channelId: z.string().nullable(),
+  deltaSeconds: z.number().nullable(),
+  actualValue: z.number().nullable(),
+  note: z.string().nullable(),
+});
+
+/**
+ * THE THREE AXES ARE SIBLINGS, and there is deliberately no total, rank or
+ * blended quality field anywhere in this shape. Technical says what was
+ * measured, descriptive says what it tasted of, preference says whether it was
+ * wanted. Collapsing them is how "I liked it" starts meaning "it was
+ * technically correct".
+ */
+export const RoastEmpiricalOutcomeSchema = z.object({
+  roastId: z.string(),
+  sourceClassification: SourceClassificationSchema,
+  execution: z.enum(["CLEAN", "STALLED"]).nullable(),
+  corrections: z.array(RoastCorrectionSchema),
+  technical: TechnicalRoastAssessmentSchema.nullable(),
+  descriptive: DescriptiveSensoryResultSchema.nullable(),
+  preference: SensoryPreferenceAssessmentSchema.nullable(),
+});
+
+export const EvaluationMethodSchema = z.enum([
+  "CUPPING",
+  "BREWED",
+  "ESPRESSO",
+  "OTHER",
+]);
+export const ComparisonBlindingSchema = z.enum(["BLIND", "KNOWN"]);
+export const ComparisonResultSchema = z.enum([
+  "PREFERRED_A",
+  "PREFERRED_B",
+  "NO_DIFFERENCE",
+  "INCONCLUSIVE",
+]);
+
+/**
+ * A comparison, carried as two roast IDs and the human's own assessment.
+ *
+ * No measured fact from either roast appears in this shape. Rest age is absent
+ * for the same reason: it follows from the roast dates and `evaluatedAt`, all
+ * three of which are already on the wire.
+ */
+export const RoastComparisonSchema = z.object({
+  id: z.string(),
+  roastAId: z.string(),
+  roastBId: z.string(),
+  evaluationMethod: EvaluationMethodSchema,
+  blindVsKnown: ComparisonBlindingSchema,
+  evaluatedAt: z.string(),
+  result: ComparisonResultSchema,
+  note: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+/** Everything Roast Detail needs about a roast beyond its plan and events. */
+export const RoastReviewSchema = z.object({
+  outcome: RoastEmpiricalOutcomeSchema,
+  colours: z.array(RoastColourMeasurementSchema),
+  attachments: z.array(RoastAttachmentSchema),
+  /** The experiment this roast belongs to, if any. */
+  experiment: RoastExperimentSchema.nullable(),
+  workItems: z.array(DeferredWorkItemSchema),
+  /** Comparisons this roast took part in, on either side. */
+  comparisons: z.array(RoastComparisonSchema),
+});
+
+export const SetRoastExecutionRequestSchema = z.object({
+  execution: z.enum(["CLEAN", "STALLED"]),
+});
+
+export const RecordColourRequestSchema = z.object({
+  taskId: z.string(),
+  value: z.number(),
+  scale: z.string().min(1),
+  device: z.string().nullable().optional(),
+  sampleForm: z.enum(["WHOLE_BEAN", "GROUND"]),
+  measuredAt: z.string(),
+});
+
+export const SaveTasteRequestSchema = z.object({
+  taskId: z.string(),
+  descriptive: DescriptiveSensoryResultSchema,
+  preference: SensoryPreferenceAssessmentSchema,
+});
+
+export const ConcludeExperimentRequestSchema = z.object({
+  /** Present only when a deferred task prompted the conclusion. */
+  taskId: z.string().optional(),
+  conclusion: ExperimentConclusionSchema,
+  conclusionNote: z.string().nullable().optional(),
+});
+
+/**
+ * The non-file half of an upload.
+ *
+ * Size, media type and hash are DERIVED FROM THE BYTES the server received, not
+ * accepted from the caller — a client-declared length that disagrees with the
+ * file is exactly the sort of metadata that later reads as evidence.
+ */
+export const AttachRequestSchema = z.object({
+  taskId: z.string().optional(),
+  kind: z.enum(["CURVE_SCREENSHOT", "ROAST_IMAGE", "OTHER"]),
+});
+
+/**
+ * Defining an experiment.
+ *
+ * The accepted plan is authoritative and is NOT an input here: an experiment
+ * describes a test built around a plan that was already resolved and accepted,
+ * and describing it must never cause a re-resolution or edit a resolved value
+ * to match the prose.
+ *
+ * `conclusionTask` is how the caller says "I will answer this later". It is
+ * explicit for the same reason every other deferral is: the system does not get
+ * to decide that something is outstanding on the roaster's behalf.
+ */
+export const CreateExperimentRequestSchema = z.object({
+  hypothesis: z.string().min(1),
+  baselineRoastId: z.string().min(1),
+  intendedChange: z.string().min(1),
+  roastId: z.string().nullable().optional(),
+  conclusionTask: z
+    .object({
+      actionableAt: z.string().nullable().optional(),
+      note: z.string().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+
+/**
+ * A deliberate act of classification.
+ *
+ * Never a side effect of editing a roast, attaching a file or recording a
+ * tasting — those change what is known about a roast, not what kind of record
+ * it is. The audit row below is what makes the claim traceable afterwards.
+ */
+export const AttestRoastSourceRequestSchema = z.object({
+  classification: SourceClassificationSchema,
+  note: z.string().nullable().optional(),
+  /** Completes a REVIEW_HISTORICAL_SOURCE_STATUS task, when one prompted this. */
+  taskId: z.string().optional(),
+});
+
+export const RoastSourceAttestationSchema = z.object({
+  id: z.string(),
+  roastId: z.string(),
+  previousClassification: SourceClassificationSchema,
+  newClassification: SourceClassificationSchema,
+  changedAt: z.string(),
+  note: z.string().nullable(),
+});
+
+export const AttestRoastSourceResponseSchema = z.object({
+  outcome: RoastEmpiricalOutcomeSchema,
+  attestation: RoastSourceAttestationSchema,
+});
+
+/**
+ * Postponing something on purpose.
+ *
+ * Every field is one the durable work-item model already has. `actionableAt` is
+ * the caller's when they supplied one and null otherwise — the server invents
+ * no rest period, no tasting date and no review schedule.
+ */
+export const CreateWorkItemRequestSchema = z.object({
+  kind: DeferredWorkItemKindSchema,
+  actionableAt: z.string().nullable().optional(),
+  roastId: z.string().nullable().optional(),
+  lotId: z.string().nullable().optional(),
+  experimentId: z.string().nullable().optional(),
+  note: z.string().nullable().optional(),
+});
+
+export const CreateComparisonRequestSchema = z.object({
+  roastAId: z.string().min(1),
+  roastBId: z.string().min(1),
+  evaluationMethod: EvaluationMethodSchema,
+  blindVsKnown: ComparisonBlindingSchema,
+  evaluatedAt: z.string(),
+  result: ComparisonResultSchema,
+  note: z.string().nullable().optional(),
+  /** Completes the CONTROLLED_COMPARISON task this was started from. */
+  taskId: z.string().optional(),
+});
+
+/**
+ * Is the real local API up, and which data is it serving?
+ *
+ * The paths are the point. The one question that matters when a roast does not
+ * appear is "which database am I actually talking to" — and a health endpoint
+ * that answers "ok" without saying where is a health endpoint that cannot
+ * settle it. This is a single-operator local service; the location of its own
+ * data is not a secret from the person who owns it.
+ */
+export const HealthSchema = z.object({
+  status: z.literal("ok"),
+  dataDir: z.string(),
+  databasePath: z.string(),
+  artifactRoot: z.string(),
+  roasts: z.number().int().nonnegative(),
+});
+
+/* -- Recording a cupping -------------------------------------------------- */
+
+const CupValuesSchema = z.object({
+  fragranceAroma: z.number(),
+  flavour: z.number(),
+  aftertaste: z.number(),
+  acidity: z.number(),
+  body: z.number(),
+  balance: z.number(),
+  overall: z.number(),
+});
+
+/**
+ * Approving a roast, and choosing the reference for its coffee.
+ *
+ * PRESENT ONLY WHEN THE OPERATOR SAID SO. Nothing derives approval from a
+ * primary outcome, from a preference, or from a high score, and nothing
+ * promotes an approved roast to reference on its own — those are the three
+ * inferences that would quietly decide what every future plan of this coffee is
+ * copied from.
+ *
+ * Absent means the tasting is recorded and the planning state is untouched,
+ * which is the ordinary case.
+ */
+export const RoastApprovalSchema = z.object({
+  cuppingVerdict: z.enum(["APPROVED", "REJECTED"]),
+  /** True promotes this roast to THE reference for its lot. */
+  isReference: z.boolean(),
+});
+
+/**
+ * One tasting, written once.
+ *
+ * The SCA sheet is the operator's tasting surface, so this is the only route
+ * that records one: the score and its outcomes, the notes, and — when the
+ * operator explicitly says so — the approval and reference state that same-lot
+ * planning reads. Two routes writing a tasting would be two authorities for the
+ * same fact.
+ */
+export const RecordCuppingRequestSchema = z.object({
+  score: CupValuesSchema,
+  notes: z.string().nullable().optional(),
+  tastingNotes: z.array(z.string()).optional(),
+  primaryOutcome: CuppingOutcomeSchema,
+  secondaryOutcome: CuppingOutcomeSchema.nullable().optional(),
+  versusPrevious: z.enum(["BETTER", "SAME", "WORSE"]).nullable().optional(),
+  approval: RoastApprovalSchema.nullable().optional(),
 });
 
 /** What a handler returns when it refuses. Never a bare string. */
@@ -519,7 +1599,79 @@ export type ApproveCalibrationRequest = z.infer<
 export type ApproveCalibrationResponse = z.infer<
   typeof ApproveCalibrationResponseSchema
 >;
+export type RoastMilestone = z.infer<typeof RoastMilestoneSchema>;
+export type EventCaptureSource = z.infer<typeof EventCaptureSourceSchema>;
+export type AbortReason = z.infer<typeof AbortReasonSchema>;
+export type SensorObservation = z.infer<typeof SensorObservationSchema>;
+export type RoastEvent = z.infer<typeof RoastEventSchema>;
+export type ObservedRoastEvent = z.infer<typeof ObservedRoastEventSchema>;
+export type LegacyOffsetRoastEvent = z.infer<typeof LegacyOffsetRoastEventSchema>;
+export type RecordRoastEventRequest = z.infer<
+  typeof RecordRoastEventRequestSchema
+>;
+export type CorrectRoastEventRequest = z.infer<
+  typeof CorrectRoastEventRequestSchema
+>;
 export type ResolvePlanRequest = z.infer<typeof ResolvePlanRequestSchema>;
 export type ResolvePlanAction = z.infer<typeof ResolvePlanActionSchema>;
 export type ResolvePlanResponse = z.infer<typeof ResolvePlanResponseSchema>;
+export type RoastListRow = z.infer<typeof RoastListRowSchema>;
+export type RoastListResponse = z.infer<typeof RoastListResponseSchema>;
+export type RoastListRequest = z.infer<typeof RoastListRequestSchema>;
+export type RoastDetailRest = z.infer<typeof RoastDetailRestSchema>;
+export type AcceptedRoastPlanSnapshot = z.infer<
+  typeof AcceptedRoastPlanSnapshotSchema
+>;
+export type CreateRoastRequest = z.infer<typeof CreateRoastRequestSchema>;
+export type CreateRoastResponse = z.infer<typeof CreateRoastResponseSchema>;
+export type PatchRoastRequest = z.infer<typeof PatchRoastRequestSchema>;
+export type RoastContext = z.infer<typeof RoastContextSchema>;
+export type GreenLot = z.infer<typeof GreenLotSchema>;
+export type GreenLotStats = z.infer<typeof GreenLotStatsSchema>;
+export type GreenLotSort = z.infer<typeof GreenLotSortSchema>;
+export type GreenLotSortField = z.infer<typeof GreenLotSortFieldSchema>;
+export type GreenLotListResponse = z.infer<typeof GreenLotListResponseSchema>;
+export type GreenLotDetailResponse = z.infer<typeof GreenLotDetailResponseSchema>;
+export type CreateGreenLotRequest = z.infer<typeof CreateGreenLotRequestSchema>;
+export type PatchGreenLotRequest = z.infer<typeof PatchGreenLotRequestSchema>;
+export type SourceClassification = z.infer<typeof SourceClassificationSchema>;
+export type DeferredWorkItem = z.infer<typeof DeferredWorkItemSchema>;
+export type DeferredWorkItemKind = z.infer<typeof DeferredWorkItemKindSchema>;
+export type RoastColourMeasurement = z.infer<typeof RoastColourMeasurementSchema>;
+export type RoastExperiment = z.infer<typeof RoastExperimentSchema>;
+export type ExperimentConclusion = z.infer<typeof ExperimentConclusionSchema>;
+export type RoastAttachment = z.infer<typeof RoastAttachmentSchema>;
+export type RoastEmpiricalOutcome = z.infer<typeof RoastEmpiricalOutcomeSchema>;
+export type RoastReview = z.infer<typeof RoastReviewSchema>;
+export type SetRoastExecutionRequest = z.infer<
+  typeof SetRoastExecutionRequestSchema
+>;
+export type DescriptiveSensoryResult = z.infer<typeof DescriptiveSensoryResultSchema>;
+export type SensoryPreferenceAssessment = z.infer<
+  typeof SensoryPreferenceAssessmentSchema
+>;
+export type RecordColourRequest = z.infer<typeof RecordColourRequestSchema>;
+export type SaveTasteRequest = z.infer<typeof SaveTasteRequestSchema>;
+export type ConcludeExperimentRequest = z.infer<
+  typeof ConcludeExperimentRequestSchema
+>;
+export type AttachRequest = z.infer<typeof AttachRequestSchema>;
+export type CreateExperimentRequest = z.infer<typeof CreateExperimentRequestSchema>;
+export type AttestRoastSourceRequest = z.infer<
+  typeof AttestRoastSourceRequestSchema
+>;
+export type AttestRoastSourceResponse = z.infer<
+  typeof AttestRoastSourceResponseSchema
+>;
+export type RoastSourceAttestation = z.infer<typeof RoastSourceAttestationSchema>;
+export type CreateWorkItemRequest = z.infer<typeof CreateWorkItemRequestSchema>;
+export type RoastComparison = z.infer<typeof RoastComparisonSchema>;
+export type CreateComparisonRequest = z.infer<typeof CreateComparisonRequestSchema>;
+export type EvaluationMethod = z.infer<typeof EvaluationMethodSchema>;
+export type ComparisonBlinding = z.infer<typeof ComparisonBlindingSchema>;
+export type ComparisonResult = z.infer<typeof ComparisonResultSchema>;
 export type ApiError = z.infer<typeof ApiErrorSchema>;
+export type RecordCuppingRequest = z.infer<typeof RecordCuppingRequestSchema>;
+export type RoastApproval = z.infer<typeof RoastApprovalSchema>;
+export type CuppingOutcome = z.infer<typeof CuppingOutcomeSchema>;
+export type Health = z.infer<typeof HealthSchema>;

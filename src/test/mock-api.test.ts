@@ -4,7 +4,7 @@ import schemaSource from "../../schema.graphql?raw";
 import { roastResolvers } from "./handlers/roasts";
 import { greenLotResolvers } from "./handlers/green-lots";
 import { roasterResolvers } from "./handlers/roasters";
-import { logRoast, queryRoasts, resetDb } from "./db";
+import { logRoast, queryRoasts, resetDb, restLots } from "./db";
 
 /**
  * The mock API is the substrate every component test runs on. If it drifts from
@@ -93,7 +93,7 @@ describe("mock API", () => {
          roasts(filter: $filter, first: 50) {
            totalCount
            unfilteredCount
-           edges { node { greenLot { slug } } }
+           edges { node { greenLot { name } } }
          }
        }`,
       { filter: { lotSlugs: ["kenya-kiambu-aa"] } },
@@ -104,15 +104,18 @@ describe("mock API", () => {
         roasts: {
           totalCount: number;
           unfilteredCount: number;
-          edges: { node: { greenLot: { slug: string } } }[];
+          edges: { node: { greenLot: { name: string } } }[];
         };
       }
     ).roasts;
 
     expect(roasts.totalCount).toBe(3);
     expect(roasts.unfilteredCount).toBe(14);
+    // The FILTER still takes a slug; the roast's lot no longer publishes one
+    // over GraphQL, because lot identity is REST's — so this asserts on what
+    // the board can still see.
     expect(
-      roasts.edges.every((e) => e.node.greenLot.slug === "kenya-kiambu-aa"),
+      roasts.edges.every((e) => e.node.greenLot.name === "Kenya Kiambu AA"),
     ).toBe(true);
   });
 
@@ -131,11 +134,9 @@ describe("mock API", () => {
   it("returns every entity logRoast touched, with server-owned stock", async () => {
     resetDb();
     const before = queryRoasts({ first: 1 }).unfilteredCount;
-    const lot = (
-      await run(`query { greenLots { id name remainingGrams } }`)
-    ).data as { greenLots: { id: string; remainingGrams: number }[] };
-
-    const target = lot.greenLots[0];
+    // Stock comes from the lot authority — REST over the same store — rather
+    // than from GraphQL, which no longer carries inventory.
+    const target = restLots().lots[0];
     expect(target).toBeDefined();
     const openingStock = target!.remainingGrams;
 

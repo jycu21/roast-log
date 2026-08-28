@@ -20,17 +20,72 @@ import {
   resolvePlanOperation,
   type PlanningRepository,
 } from "../../features/roasts/lib/resolve-plan-operation";
+import { EmpiricalRefusal } from "../../../api/empirical/service";
+import {
+  readAttachment,
+  storeAttachment,
+} from "../../../api/empirical/attachment-upload";
+import { attachmentView } from "../../entities/roast/attachment-view";
 import {
   ApproveCalibrationRequestSchema,
+  AttachRequestSchema,
+  AttestRoastSourceRequestSchema,
+  AttestRoastSourceResponseSchema,
+  ConcludeExperimentRequestSchema,
+  CreateComparisonRequestSchema,
+  CreateExperimentRequestSchema,
+  CreateGreenLotRequestSchema,
+  CreateWorkItemRequestSchema,
+  DeferredWorkItemSchema,
+  GreenLotDetailResponseSchema,
+  GreenLotListResponseSchema,
+  GreenLotSortSchema,
+  PatchGreenLotRequestSchema,
+  RecordCuppingRequestSchema,
+  RoastComparisonSchema,
+  RecordColourRequestSchema,
+  RoastAttachmentSchema,
+  RoastColourMeasurementSchema,
+  RoastEmpiricalOutcomeSchema,
+  RoastExperimentSchema,
+  RoastReviewSchema,
+  SetRoastExecutionRequestSchema,
+  SaveTasteRequestSchema,
+  CorrectRoastEventRequestSchema,
+  RecordRoastEventRequestSchema,
   ResolvePlanRequestSchema,
   ResolvePlanResponseSchema,
+  RoastEventSchema,
+  RoastContextSchema,
+  RoastDetailRestSchema,
+  RoastListRequestSchema,
+  RoastListResponseSchema,
+  CreateRoastRequestSchema,
+  CreateRoastResponseSchema,
+  PatchRoastRequestSchema,
   type ApiError,
 } from "../../shared/api/contracts";
 import {
   db,
+  empiricalStore,
+  mockArtifactStore,
+  legacyTimingFor,
   planningHistoryStore,
   profileStore,
+  roastEventStore,
+  restCreateLot,
+  restCreateRoast,
+  restLot,
+  restLots,
+  restRecordCupping,
+  restTastingNotes,
+  restPatchLot,
+  restPatchRoast,
+  restRoastContext,
+  restRoastDetail,
+  restRoastList,
 } from "../db";
+import { RoastEventRefusal } from "../../entities/roast/roast-event";
 
 /**
  * REST handlers. Deliberately boring.
@@ -105,6 +160,51 @@ const shapeProfile = (profile: MachineBatchProfile, machineId: string) => ({
   machineId,
 });
 
+/**
+ * The empirical service refuses with one error type. The transport maps it to
+ * a code rather than letting a domain refusal surface as a 500.
+ */
+const runEmpirical = async (run: () => object | Promise<object>) => {
+  try {
+    return HttpResponse.json(await run());
+  } catch (error) {
+    if (error instanceof EmpiricalRefusal)
+      return fail(422, "INVALID_ACTION", error.message);
+    const message = error instanceof Error ? error.message : "Refused.";
+    return /^No /.test(message)
+      ? fail(404, "NOT_FOUND", message)
+      : fail(422, "INVALID_ACTION", message);
+  }
+};
+
+/**
+ * The uploaded artifact, read off the request itself.
+ *
+ * The bytes ARE the body: a browser multipart envelope buys nothing here and
+ * costs a parser. What travels beside them is small and typed — the kind and
+ * an optional task in the query string, the media type in `content-type`, and
+ * the original name in a header, percent-encoded so it can never split a
+ * header or arrive in an ambiguous encoding.
+ *
+ * The name is a LABEL. It is stored as metadata and never used to build a path.
+ */
+const readUpload = async (
+  request: Request,
+): Promise<{ bytes: Uint8Array; fileName: string; mediaType: string }> => {
+  const raw = request.headers.get("x-artifact-filename") ?? "";
+  let fileName = raw;
+  try {
+    fileName = decodeURIComponent(raw);
+  } catch {
+    // A malformed encoding is a bad label, not a reason to lose the artifact.
+  }
+  return {
+    bytes: new Uint8Array(await request.arrayBuffer()),
+    fileName,
+    mediaType: request.headers.get("content-type") ?? "",
+  };
+};
+
 const planningRepository: PlanningRepository = {
   profileById: profileStore.byId,
   machineForProfile: (profile) => {
@@ -143,16 +243,149 @@ const planningRepository: PlanningRepository = {
       machineBatchProfileId: roast.machineBatchProfileId,
       cuppingVerdict: roast.cuppingVerdict,
       isReference: roast.isReference,
-      reachedDrop: roast.dropSeconds != null,
+      reachedDrop: legacyTimingFor(roast).dropSeconds != null,
       corrections: history?.corrections ?? null,
       advisorState: roast.advisorState,
       acceptedChange: history?.acceptedChange ?? null,
       planSnapshot: history?.planSnapshot ?? null,
+      technicalAssessment: roast.outcomeLearning
+        ? roast.outcomeLearning.technical
+        : undefined,
     };
   }),
 };
 
 export const restHandlers = [
+  http.get("/api/roasts/context", () =>
+    HttpResponse.json(RoastContextSchema.parse(restRoastContext())),
+  ),
+
+  http.get("/api/roasts", ({ request }) => {
+    const url = new URL(request.url);
+    try {
+      const parsed = RoastListRequestSchema.parse({
+        ...(url.searchParams.has("filter")
+          ? { filter: JSON.parse(url.searchParams.get("filter")!) as unknown }
+          : {}),
+        ...(url.searchParams.has("sort")
+          ? { sort: JSON.parse(url.searchParams.get("sort")!) as unknown }
+          : {}),
+        ...(url.searchParams.has("first")
+          ? { first: Number(url.searchParams.get("first")) }
+          : {}),
+        ...(url.searchParams.has("after")
+          ? { after: url.searchParams.get("after")! }
+          : {}),
+      });
+      return HttpResponse.json(RoastListResponseSchema.parse(restRoastList(parsed)));
+    } catch (error) {
+      return fail(400, "INVALID_REQUEST", error instanceof Error ? error.message : "Malformed query.");
+    }
+  }),
+
+  http.post("/api/roasts", async ({ request }) => {
+    const parsed = CreateRoastRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    try {
+      return HttpResponse.json(
+        CreateRoastResponseSchema.parse(restCreateRoast(parsed.data)),
+        { status: 201 },
+      );
+    } catch (error) {
+      return fail(422, "INVALID_ACTION", error instanceof Error ? error.message : "Roast creation failed.");
+    }
+  }),
+
+  http.get("/api/roasts/:roastId", ({ params }) => {
+    const roast = restRoastDetail(String(params.roastId));
+    return roast
+      ? HttpResponse.json(RoastDetailRestSchema.parse(roast))
+      : fail(404, "NOT_FOUND", `No roast ${String(params.roastId)}.`);
+  }),
+
+  http.patch("/api/roasts/:roastId", async ({ params, request }) => {
+    const parsed = PatchRoastRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    try {
+      return HttpResponse.json(
+        RoastDetailRestSchema.parse(restPatchRoast(String(params.roastId), parsed.data)),
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Roast update failed.";
+      return fail(/No roast/.test(message) ? 404 : 422, /No roast/.test(message) ? "NOT_FOUND" : "INVALID_ACTION", message);
+    }
+  }),
+
+  /* -- Green lots: the same authority the planner reads ------------------- */
+
+  http.get("/api/lots", ({ request }) => {
+    const url = new URL(request.url);
+    try {
+      const sort = url.searchParams.has("sort")
+        ? GreenLotSortSchema.parse(JSON.parse(url.searchParams.get("sort")!))
+        : null;
+      return HttpResponse.json(GreenLotListResponseSchema.parse(restLots(sort)));
+    } catch (error) {
+      return fail(400, "INVALID_REQUEST", error instanceof Error ? error.message : "Malformed lot sort.");
+    }
+  }),
+
+  http.post("/api/lots", async ({ request }) => {
+    const parsed = CreateGreenLotRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    try {
+      return HttpResponse.json(
+        GreenLotDetailResponseSchema.parse(restCreateLot(parsed.data)),
+        { status: 201 },
+      );
+    } catch (error) {
+      return fail(422, "INVALID_ACTION", error instanceof Error ? error.message : "The lot could not be created.");
+    }
+  }),
+
+  http.get("/api/lots/:lotId", ({ params }) => {
+    const found = restLot(String(params.lotId));
+    return found
+      ? HttpResponse.json(GreenLotDetailResponseSchema.parse(found))
+      : fail(404, "NOT_FOUND", `No green lot ${String(params.lotId)}.`);
+  }),
+
+  http.patch("/api/lots/:lotId", async ({ params, request }) => {
+    const parsed = PatchGreenLotRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    try {
+      return HttpResponse.json(
+        GreenLotDetailResponseSchema.parse(restPatchLot(String(params.lotId), parsed.data)),
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The lot could not be saved.";
+      return fail(
+        /No green lot/.test(message) ? 404 : 422,
+        /No green lot/.test(message) ? "NOT_FOUND" : "INVALID_ACTION",
+        message,
+      );
+    }
+  }),
+
+  /* -- Tasting: one write, and the approval it may carry ------------------ */
+
+  http.get("/api/tasting-notes", () => HttpResponse.json(restTastingNotes())),
+
+  http.post("/api/roasts/:roastId/cupping", async ({ params, request }) => {
+    const parsed = RecordCuppingRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    return runEmpirical(() =>
+      RoastDetailRestSchema.parse(
+        restRecordCupping(String(params.roastId), parsed.data),
+      ),
+    );
+  }),
+
   http.get("/api/machines", () =>
     HttpResponse.json(db.roasters.map(shapeMachine)),
   ),
@@ -201,6 +434,318 @@ export const restHandlers = [
       if (error instanceof InvalidPlanningActionError)
         return fail(422, "INVALID_ACTION", error.message);
       throw error;
+    }
+  }),
+
+  http.get("/api/roasts/:roastId/events", ({ params }) => {
+    const roastId = String(params.roastId);
+    if (!db.roasts.some((roast) => roast.id === roastId))
+      return fail(404, "NOT_FOUND", `No roast ${roastId}.`);
+    return HttpResponse.json(roastEventStore.forRoast(roastId));
+  }),
+
+  /**
+   * Record one observed milestone.
+   *
+   * The route validates and stores. It computes NOTHING about roasting: the
+   * offset from charge is the store's, because it is derivation and derivation
+   * has one home (§6).
+   */
+  http.post("/api/roasts/:roastId/events", async ({ params, request }) => {
+    const roastId = String(params.roastId);
+    if (!db.roasts.some((roast) => roast.id === roastId))
+      return fail(404, "NOT_FOUND", `No roast ${roastId}.`);
+
+    const parsed = RecordRoastEventRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(
+        400,
+        "INVALID_REQUEST",
+        parsed.error.issues[0]?.message ?? "Malformed request.",
+      );
+
+    try {
+      return HttpResponse.json(
+        RoastEventSchema.parse(roastEventStore.record(roastId, parsed.data)),
+      );
+    } catch (error) {
+      if (error instanceof RoastEventRefusal)
+        return fail(error.code === "NOT_FOUND" ? 404 : 422, error.code, error.message);
+      throw error;
+    }
+  }),
+
+  http.patch("/api/roasts/:roastId/events/:eventId", async ({ params, request }) => {
+    const roastId = String(params.roastId);
+    const eventId = String(params.eventId);
+    if (!db.roasts.some((roast) => roast.id === roastId))
+      return fail(404, "NOT_FOUND", `No roast ${roastId}.`);
+    if (!roastEventStore.byId(roastId, eventId))
+      return fail(404, "NOT_FOUND", `No event ${eventId} on roast ${roastId}.`);
+
+    const parsed = CorrectRoastEventRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(
+        400,
+        "INVALID_REQUEST",
+        parsed.error.issues[0]?.message ?? "Malformed request.",
+      );
+
+    try {
+      return HttpResponse.json(
+        RoastEventSchema.parse(
+          roastEventStore.correct(roastId, eventId, parsed.data),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof RoastEventRefusal)
+        return fail(error.code === "NOT_FOUND" ? 404 : 422, error.code, error.message);
+      throw error;
+    }
+  }),
+
+  http.delete("/api/roasts/:roastId/events/:eventId", ({ params }) => {
+    try {
+      roastEventStore.retract(String(params.roastId), String(params.eventId));
+      return HttpResponse.json(null);
+    } catch (error) {
+      if (error instanceof RoastEventRefusal)
+        return fail(error.code === "NOT_FOUND" ? 404 : 422, error.code, error.message);
+      throw error;
+    }
+  }),
+
+  /* -- Empirical review, deferred work and artifacts ---------------------- */
+
+  http.get("/api/work-items", () =>
+    HttpResponse.json(
+      DeferredWorkItemSchema.array().parse(empiricalStore.workItems()),
+    ),
+  ),
+
+  http.get("/api/roasts/:roastId/review", ({ params }) => {
+    const roastId = String(params.roastId);
+    const review = empiricalStore.reviewFor(roastId);
+    return review.outcome
+      ? HttpResponse.json(RoastReviewSchema.parse(review))
+      : fail(404, "NOT_FOUND", `No roast ${roastId}.`);
+  }),
+
+  http.patch("/api/roasts/:roastId/review/execution", async ({ params, request }) => {
+    const parsed = SetRoastExecutionRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    return runEmpirical(() =>
+      RoastEmpiricalOutcomeSchema.parse(
+        empiricalStore.service.setExecution(String(params.roastId), parsed.data.execution),
+      ),
+    );
+  }),
+
+  http.post("/api/roasts/:roastId/colour", async ({ params, request }) => {
+    const parsed = RecordColourRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    return runEmpirical(() =>
+      RoastColourMeasurementSchema.parse(
+        empiricalStore.service.recordColour(parsed.data.taskId, {
+          roastId: String(params.roastId),
+          value: parsed.data.value,
+          scale: parsed.data.scale,
+          device: parsed.data.device ?? null,
+          sampleForm: parsed.data.sampleForm,
+          measuredAt: parsed.data.measuredAt,
+          // A measurement taken by hand on a real roast. Never inherited from
+          // whatever the roast record happens to be classified as.
+          sourceClassification: "REAL_ARTIFACT",
+        }),
+      ),
+    );
+  }),
+
+  http.post("/api/roasts/:roastId/taste", async ({ params, request }) => {
+    const parsed = SaveTasteRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    return runEmpirical(() =>
+      RoastEmpiricalOutcomeSchema.parse(
+        empiricalStore.service.saveTaste(
+          String(params.roastId),
+          {
+            descriptive: parsed.data.descriptive as never,
+            preference: parsed.data.preference,
+          },
+          parsed.data.taskId,
+        ),
+      ),
+    );
+  }),
+
+  /**
+   * Postponing something on purpose.
+   *
+   * The only way a deferred task is created from the product. Nothing else —
+   * logging a roast, marking DROP, leaving a field empty — puts work on this
+   * list on the roaster's behalf.
+   */
+  http.post("/api/work-items", async ({ request }) => {
+    const parsed = CreateWorkItemRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    return runEmpirical(() =>
+      DeferredWorkItemSchema.parse(empiricalStore.service.createWorkItem(parsed.data)),
+    );
+  }),
+
+  /**
+   * Defining an experiment around a plan that was already accepted.
+   *
+   * Creating one calibrates nothing, promotes nothing, approves nothing and
+   * changes no rule a future plan is resolved against.
+   */
+  http.post("/api/experiments", async ({ request }) => {
+    const parsed = CreateExperimentRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    return runEmpirical(() =>
+      RoastExperimentSchema.parse(
+        empiricalStore.service.createExperiment(
+          {
+            hypothesis: parsed.data.hypothesis,
+            baselineRoastId: parsed.data.baselineRoastId,
+            intendedChange: parsed.data.intendedChange,
+            roastId: parsed.data.roastId ?? null,
+            sourceClassification: "REAL_ARTIFACT",
+          },
+          parsed.data.conclusionTask ?? null,
+        ),
+      ),
+    );
+  }),
+
+  http.post("/api/experiments/:experimentId/conclusion", async ({ params, request }) => {
+    const parsed = ConcludeExperimentRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    return runEmpirical(() =>
+      RoastExperimentSchema.parse(
+        empiricalStore.service.concludeExperiment(
+          String(params.experimentId),
+          parsed.data.conclusion,
+          parsed.data.conclusionNote ?? null,
+          parsed.data.taskId,
+        ),
+      ),
+    );
+  }),
+
+  /**
+   * A controlled comparison: two roast REFERENCES and a human's assessment.
+   *
+   * No measured value is copied in, no winner is computed, and saving one
+   * promotes no reference and calibrates nothing.
+   */
+  http.post("/api/comparisons", async ({ request }) => {
+    const parsed = CreateComparisonRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    return runEmpirical(() =>
+      RoastComparisonSchema.parse(
+        empiricalStore.service.createComparison(
+          {
+            roastAId: parsed.data.roastAId,
+            roastBId: parsed.data.roastBId,
+            evaluationMethod: parsed.data.evaluationMethod,
+            blindVsKnown: parsed.data.blindVsKnown,
+            evaluatedAt: parsed.data.evaluatedAt,
+            result: parsed.data.result,
+            note: parsed.data.note ?? null,
+          },
+          parsed.data.taskId,
+        ),
+      ),
+    );
+  }),
+
+  /**
+   * Reclassifying a roast's evidence — a DELIBERATE act with its own route.
+   *
+   * Nothing else reaches it: editing a roast, uploading a curve, tasting or
+   * adding a note all leave the classification alone. And it touches no event,
+   * so confirming that an old roast really happened never turns its legacy
+   * timings into live captures.
+   */
+  http.post("/api/roasts/:roastId/source", async ({ params, request }) => {
+    const parsed = AttestRoastSourceRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    return runEmpirical(() =>
+      AttestRoastSourceResponseSchema.parse(
+        empiricalStore.service.attestSource(
+          String(params.roastId),
+          parsed.data.classification,
+          parsed.data.note ?? null,
+          parsed.data.taskId,
+        ),
+      ),
+    );
+  }),
+
+  /**
+   * Attaching an artifact — REAL BYTES, over multipart.
+   *
+   * The bytes are stored first and the row second, so a refusal can never leave
+   * metadata pointing at a file that is not there. Storage is all that changed:
+   * nothing reads a curve off the image, extracts a temperature, detects a
+   * crack or derives a rate of rise from it.
+   */
+  http.post("/api/roasts/:roastId/attachments", async ({ params, request }) => {
+    const url = new URL(request.url);
+    const taskId = url.searchParams.get("taskId");
+    const parsed = AttachRequestSchema.safeParse({
+      kind: url.searchParams.get("kind"),
+      ...(taskId ? { taskId } : {}),
+    });
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+
+    const upload = await readUpload(request);
+    return runEmpirical(async () =>
+      RoastAttachmentSchema.parse(
+        attachmentView(
+          await storeAttachment(
+            { service: empiricalStore.service, store: mockArtifactStore },
+            {
+              roastId: String(params.roastId),
+              kind: parsed.data.kind,
+              fileName: upload.fileName,
+              mediaType: upload.mediaType,
+              bytes: upload.bytes,
+              ...(parsed.data.taskId ? { taskId: parsed.data.taskId } : {}),
+            },
+          ),
+        ),
+      ),
+    );
+  }),
+
+  /** The stored bytes, handed back unchanged. Never a filesystem path. */
+  http.get("/api/attachments/:attachmentId/content", async ({ params }) => {
+    try {
+      const { attachment, bytes } = await readAttachment(
+        { service: { attachment: empiricalStore.attachment }, store: mockArtifactStore },
+        String(params.attachmentId),
+      );
+      return HttpResponse.arrayBuffer(
+        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+        { headers: { "content-type": attachment.mediaType } },
+      );
+    } catch (error) {
+      return fail(
+        404,
+        "NOT_FOUND",
+        error instanceof Error ? error.message : "No such attachment.",
+      );
     }
   }),
 

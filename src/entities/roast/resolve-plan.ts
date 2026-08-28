@@ -16,6 +16,10 @@ import {
 import type { CupGoalOffsets } from "./cup-goal";
 import { weakestSource, type NumberSourceValue, type Sourced } from "./number-source";
 import { resolvePhaseCue, type CueInput, type PhaseAnchors } from "./phase-progress";
+import {
+  roastTargetBaselineFromProfile,
+  type RoastTargetBaseline,
+} from "./roast-target";
 import { assertValidTrigger, type Range, type StepTrigger } from "./step-trigger";
 
 /** The executable sequence. Plain — nothing driving the machine carries a label. */
@@ -63,8 +67,6 @@ export interface PhaseTargets {
 export interface PhaseBearingProfile {
   dryingSeconds: Sourced<Range>;
   maillardSeconds: Sourced<Range>;
-  developmentSeconds: Sourced<Range>;
-  deltaBtC: Sourced<Range>;
 }
 
 
@@ -75,6 +77,17 @@ export interface MachineSnapshot {
   sensors: readonly MachineSensor[];
 }
 
+/**
+ * Machine/profile expectations snapshotted with the plan. These are planning
+ * inputs, never observations: a later roast measurement is stored separately.
+ */
+export interface ThermalExpectations {
+  turningPointSeconds: Sourced<number>;
+  turningPointTempC: Sourced<number>;
+  dryEndTempC: Sourced<number>;
+  firstCrackTempC: Sourced<number>;
+}
+
 export interface ResolvedPlan {
   resolvedSequence: readonly ResolvedStep[];
   resolvedCharge: ChargeTarget;
@@ -82,6 +95,7 @@ export interface ResolvedPlan {
   resolvedTargets: PhaseTargets;
   resolvedSources: readonly ResolvedSourceEntry[];
   resolvedCues: readonly ResolvedCue[];
+  thermalExpectations: ThermalExpectations;
   machineSnapshot: MachineSnapshot;
   profileRevision: number;
   heuristicId: string;
@@ -198,6 +212,7 @@ const applyPatch = (
  */
 export const applyGoalOffsets = (
   profile: PhaseBearingProfile,
+  roastTarget: RoastTargetBaseline,
   goal: CupGoalOffsets,
 ): PhaseTargets => {
   const shift = (base: Sourced<Range>, offset: Sourced<Range>): Range | null =>
@@ -213,13 +228,13 @@ export const applyGoalOffsets = (
     // keeps the profile's own label rather than becoming a composition.
     dryingSeconds: profile.dryingSeconds.value,
     maillardSeconds: shift(profile.maillardSeconds, goal.maillardSeconds),
-    developmentSeconds: shift(profile.developmentSeconds, goal.developmentSeconds),
-    deltaBtC: shift(profile.deltaBtC, goal.deltaBtC),
+    developmentSeconds: shift(roastTarget.developmentSeconds, goal.developmentSeconds),
+    deltaBtC: shift(roastTarget.deltaBtC, goal.deltaBtC),
     sources: {
       dryingSeconds: profile.dryingSeconds.source,
       maillardSeconds: from(profile.maillardSeconds, goal.maillardSeconds),
-      developmentSeconds: from(profile.developmentSeconds, goal.developmentSeconds),
-      deltaBtC: from(profile.deltaBtC, goal.deltaBtC),
+      developmentSeconds: from(roastTarget.developmentSeconds, goal.developmentSeconds),
+      deltaBtC: from(roastTarget.deltaBtC, goal.deltaBtC),
     },
   };
 };
@@ -261,7 +276,11 @@ export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
     earlyEnergyBias,
   );
 
-  const resolvedTargets = applyGoalOffsets(profile, cupGoal);
+  const resolvedTargets = applyGoalOffsets(
+    profile,
+    roastTargetBaselineFromProfile(profile),
+    cupGoal,
+  );
 
   const resolvedCharge = profile.charge[chargeBias].value;
   if (!resolvedCharge) throw new Error(`no ${chargeBias} charge target on ${profile.id}`);
@@ -275,7 +294,12 @@ export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
     chargeTempC: { value: resolvedCharge.value, source: profile.charge[chargeBias].source },
     dryEndTempC: profile.dryEndTempC,
     firstCrackTempC: profile.firstCrackTempC,
-    developmentSeconds: profile.developmentSeconds,
+    // Development cues follow the resolved roast target, including the cup
+    // goal. The goal still never changes a machine setpoint or trigger.
+    developmentSeconds: {
+      value: resolvedTargets.developmentSeconds,
+      source: resolvedTargets.sources.developmentSeconds,
+    },
     sensorId: resolvedCharge.sensorId,
   };
 
@@ -313,6 +337,12 @@ export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
     resolvedTargets,
     resolvedSources: Object.freeze(resolvedSources),
     resolvedCues: Object.freeze(resolvedCues),
+    thermalExpectations: {
+      turningPointSeconds: { ...profile.turningPointSeconds },
+      turningPointTempC: { ...profile.turningPointTempC },
+      dryEndTempC: { ...profile.dryEndTempC },
+      firstCrackTempC: { ...profile.firstCrackTempC },
+    },
     machineSnapshot: {
       name: machine.name,
       controlChannels: machine.controlChannels,

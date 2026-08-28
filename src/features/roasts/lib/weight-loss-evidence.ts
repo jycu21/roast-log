@@ -1,4 +1,5 @@
 import { extractorFor, selectComparable, type MeasurableRoast } from "./measurements";
+import { technicalEligibilityFor } from "../../../entities/roast/evidence-eligibility";
 
 /**
  * What this profile's own roasts lost, and nothing more.
@@ -20,6 +21,12 @@ export interface WeightLossEvidence {
   median: number | null;
   summary: string;
   caveat: string;
+  /** Informational; values remain visible until an approved rule says otherwise. */
+  technicalReviews: readonly {
+    roastId: string;
+    status: "EXCLUDED" | "NEEDS_REVIEW";
+    reasons: readonly string[];
+  }[];
 }
 
 const median = (values: readonly number[]): number | null => {
@@ -51,5 +58,15 @@ export const weightLossEvidence = (
     // measurement rather than on its own.
     caveat:
       "Weight loss moves with green moisture as well as roast degree — read it beside a colour measurement, not alone.",
+    technicalReviews: comparable.flatMap((roast) => {
+      if (roast.technicalAssessment === undefined) return [];
+      const eligibility = technicalEligibilityFor(
+        "MEASUREMENT_LEARNING",
+        roast.technicalAssessment,
+      );
+      return eligibility.status === "ELIGIBLE"
+        ? []
+        : [{ roastId: roast.id, status: eligibility.status, reasons: eligibility.reasons }];
+    }),
   };
 };

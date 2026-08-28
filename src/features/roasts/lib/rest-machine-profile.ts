@@ -158,6 +158,7 @@ export const profileFromApi = (
   machineId: profile.machineId,
   nominalBatchSizeG: profile.nominalBatchSizeG,
   revision: profile.revision,
+  batchPrior: profile.batchPrior ? structuredClone(profile.batchPrior) : null,
   firstRoastHeuristicId: profile.firstRoastHeuristicId,
   charge: {
     GENTLER: {

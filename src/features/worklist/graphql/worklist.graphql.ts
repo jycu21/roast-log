@@ -49,26 +49,13 @@ export const WorkListQuery = graphql(`
       }
     }
 
-    # The two panels under the board. Both answer "how is this going" rather
-    # than "what do I do next", which is why they sit below the board on this
-    # page instead of on the log.
-    roasts(filter: { status: [CUPPED] }, first: 6) {
-      edges {
-        node {
-          id
-          batch
-          dtrPct
-          greenLot {
-            id
-            name
-          }
-          cupping {
-            total
-          }
-        }
-      }
-    }
-
+    # Recently cupped is NOT here. It is a roast list, GET /api/roasts already
+    # projects one with the same fields, and asking a second transport for the
+    # same rows is how two surfaces start disagreeing about a roast.
+    #
+    # The board above stays on GraphQL: attention and workItems are the
+    # server's judgement about what needs attention, which the REST roast list
+    # does not answer and this task is not rewriting.
     greenLots {
       id
       name

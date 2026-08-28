@@ -1,7 +1,9 @@
 # Machines, batch profiles, and what may travel between them
 
-**Written:** 2026-08-24 · **Revised** the same day after machine verification
-**Governing principle:** **Coffee knowledge may be portable. Machine numbers are not.**
+**Written:** 2026-08-24 · **Revised:** 2026-08-27 for versioned batch priors
+**Governing principle:** **Empirical machine numbers never cross profiles. A
+labelled batch-prior hypothesis may use the selected profile's nominal batch
+size. Coffee features never materialise or mutate a shared batch profile.**
 
 Authoritative on machines, batch profiles, control channels, corrections and
 the portability boundary. `docs/first-roast-selection.md` owns the coffee
@@ -195,6 +197,7 @@ interface MachineBatchProfile {
   machineId: MachineId;
   nominalBatchSizeG: number;
   revision: number;               // bumped on every calibration write
+  batchPrior: BatchPriorProfileState | null; // null for legacy materialisations
 
   charge: Record<BiasValue, Sourced<ChargeTarget>>;
   /** Every NUMBER inside carries its own source — see below. */
@@ -204,8 +207,15 @@ interface MachineBatchProfile {
 
   dryingSeconds: Sourced<Range>;
   maillardSeconds: Sourced<Range>;
+
+  /**
+   * Compatibility storage for the roast-target baseline. These values are
+   * persisted with the profile today, but they are not machine-prior outputs.
+   * New domain code reads them through RoastTargetBaseline, never as machine
+   * controls. Moving the JSON keys would rewrite every historical fixture for
+   * no change in roast behaviour, so physical nesting is deferred.
+   */
   developmentSeconds: Sourced<Range>;
-  /** Base ΔBT that a cup goal's deltaBtOffsetC composes onto. */
   deltaBtC: Sourced<Range>;
 
   turningPointSeconds: Sourced<number>;
@@ -219,7 +229,81 @@ interface MachineBatchProfile {
    */
   firstRoastHeuristicId: HeuristicId | null;
 }
+
+interface RoastTargetBaseline {
+  developmentSeconds: Sourced<Range>;
+  deltaBtC: Sourced<Range>;
+}
 ```
+
+`developmentSeconds` and `deltaBtC` are therefore legacy-compatible storage,
+not batch-prior authorship. The roast-target adapter is the only new-code owner
+of them. A future persistence migration may nest them without changing a single
+resolved value; this revision deliberately does not reinterpret old snapshots.
+
+### Evidence isolation, batch-prior generation and coffee decisions are separate
+
+The previous revision made one safety rule do two jobs and therefore required
+all six M10 profiles to begin with identical values. That requirement is
+superseded.
+
+These are separate contracts:
+
+1. **Empirical evidence isolation is absolute.** A roast, calibration, measured
+   setpoint, phase time, probe reading, ΔBT or weight-loss result attached to one
+   `MachineBatchProfile.id` may not calibrate, average into, interpolate into or
+   otherwise alter another profile.
+2. **Batch-prior hypothesis generation may use nominal batch size.** A
+   machine-specific, versioned model may use an uninitialised profile's
+   `nominalBatchSizeG` to author different `STARTING_GUESS` values before that
+   profile has empirical support. This is policy generation, not evidence
+   transfer.
+3. **Coffee decisions never materialise or mutate a batch profile.** Density,
+   moisture, process, morphology, variety, origin and producer describe a lot,
+   not durable shared machine-plus-batch state. A coffee heuristic consumes the
+   persisted profile and returns plan decisions only.
+
+> **Cross-profile numeric evidence is forbidden. Batch size may be used to
+> generate a labelled cold-start hypothesis.**
+
+No profile is generated from another stored profile. A batch-prior
+implementation may use the selected profile's `nominalBatchSizeG` to select an
+explicitly authored rule or template, but may not derive values from another
+profile's stored values or roast evidence.
+
+For the M10 the profile-initialisation model is named
+**`m10-batch-prior-v1`**. Its numeric rules are
+proposed in `docs/m10-batch-prior-v1.md` but are not yet approved or
+implemented. Until they are reviewed, the existing equal-valued fixtures
+describe current implementation state only; they are not an architectural
+requirement and must not be presented as validated batch-size recipes.
+
+```text
+Machine snapshot + uninitialised profile identity/revision
+                 + profile.nominalBatchSizeG
+    → m10-batch-prior-v1
+    → machine/batch prior state, every generated numeric leaf STARTING_GUESS
+    → persist once
+
+persisted MachineBatchProfile + GreenCoffeeFeatures
+    → generic-v1 (or a later selected coffee heuristic)
+    → plan-specific biases and decision rows; profile unchanged
+```
+
+`m10-batch-prior-v1` runs only while initialising/materialising an uninitialised
+M10 profile. It must not regenerate on a profile read or when another coffee is
+planned. The persisted profile remains authoritative mutable state, so later
+calibration survives. The batch prior may not write `MACHINE_DEFAULT`; only the
+existing explicit calibration action may do that.
+
+There is no second independent size input. In today's configured-profile model,
+the prior reads `MachineBatchProfile.nominalBatchSizeG`. A future feature for
+arbitrary off-profile sizes requires a separate explicit design; it must not
+smuggle `plannedBatchSizeG` into this contract.
+
+The proposed non-numeric input/output contract is stated in §6. Numeric
+constants, adjustment sizes and process/morphology effects remain deliberately
+unapproved.
 
 ### The source belongs to the number, not to the sequence
 
@@ -437,8 +521,12 @@ not silently re-target a historical correction.
 interface GreenCoffeeFeatures {
   densityGramsPerLitre: number | null;
   moisturePct: number | null;
+  beanMorphology: BeanMorphology | null; // typed before any heuristic may read it
   baseProcess: BaseProcessValue;
   processingTraits: readonly ProcessingTrait[];
+  variety: string | null;
+  origin: string | null;
+  producer: string | null;
   extra: readonly GreenFeature[];        // escape hatch for future measurements
 }
 
@@ -450,7 +538,17 @@ interface ProcessingTrait {
 }
 ```
 
-`GreenLot.originalProcessText` is kept verbatim, always.
+`BeanMorphology` is intentionally a contract placeholder here, not an invented
+taxonomy. Its closed values and validation must be approved before
+`generic-v2` may treat morphology as an automatic input.
+
+`GreenLot.originalProcessText` is kept verbatim, always. Variety, origin and
+producer are recorded inputs but remain context/similarity until separately
+earned. `generic-v1` uses density for charge bias and moisture for early-energy
+bias; process and processing traits are context only. Bean size/morphology is a
+candidate `generic-v2` input, but must first earn a typed, validated
+representation and an approved rule; a free-text `extra` key may not move a
+plan.
 
 **`extra` is a bootstrap, not a permanent home.** A feature may live there while
 it is merely recorded. **The moment a heuristic reads it, it earns a typed,
@@ -459,10 +557,11 @@ whose spelling nothing enforces.
 
 ### `resolvePlan()` — one sequence, one order, no alternatives
 
-Everything above produces two biases and a cup goal. This turns them into one
-immutable executable plan. **There is exactly one interpretation of each step
-below.** Where two were previously possible, one is chosen here and the other
-is closed.
+The selected persisted profile supplies the complete labelled starting basis;
+the selected coffee heuristic supplies decisions, and the user supplies a cup
+goal. `resolvePlan()` turns them into one immutable executable plan.
+**There is exactly one interpretation of each step below.** Where two were
+previously possible, one is chosen here and the other is closed.
 
 #### Early energy is a patch, not an alternate sequence
 
@@ -553,8 +652,8 @@ to produce the windows the run sheet judges the roast against:
 resolvedTargets = {
   dryingSeconds:      profile.dryingSeconds,                              // unchanged by goal
   maillardSeconds:    offset(profile.maillardSeconds,    goal.maillardOffsetSeconds),
-  developmentSeconds: offset(profile.developmentSeconds, goal.developmentOffsetSeconds),
-  deltaBtC:           offset(profile.deltaBtC,           goal.deltaBtOffsetC),
+  developmentSeconds: offset(roastTarget.developmentSeconds, goal.developmentOffsetSeconds),
+  deltaBtC:           offset(roastTarget.deltaBtC,           goal.deltaBtOffsetC),
 }
 ```
 
@@ -697,6 +796,13 @@ that is the only thing matching consults.
 Never pooled across profiles: charge targets, any channel setpoint, phase
 times, turning point, dry-end and first-crack readings, ΔBT, weight loss.
 
+This forbids **cross-profile empirical transfer**, not the use of an
+uninitialised selected profile's authored `nominalBatchSizeG` as an input to
+`m10-batch-prior-v1`.
+`profile nominal batch size → labelled STARTING_GUESS` is allowed;
+`700 g roast result → 800 g profile value` is not. A batch-prior rule is
+versioned policy. A roast result is evidence. They must never be conflated.
+
 ### Roasts with no machine
 
 `Roast.roaster` is nullable. Such a roast:
@@ -789,10 +895,14 @@ the setpoints underneath.
 every roasting technology.**
 
 `Machine.firstRoastHeuristicId`, optionally overridden per profile, names the
-family. The M10 uses `generic-v1`. A future fluid-bed machine **may** reuse
-`generic-v1`, or point at something else. Either way **no numeric setting
+coffee-heuristic family. The live implementation currently uses `generic-v1`;
+`generic-v2` is reserved for later, separately approved coffee rules.
+`m10-batch-prior-v1` is not a first-roast heuristic: it initialises an
+uninitialised M10 batch profile once, before any coffee is planned. A future
+fluid-bed machine may select a different coffee heuristic and may have its own
+profile-initialisation policy. Either way **no empirical numeric setting
 transfers in either direction** — that is governed by §3 and is independent of
-which heuristic ran.
+which policy ran.
 
 No second family is built now. The domain only has to allow one.
 
@@ -825,7 +935,7 @@ The seeded fleet, stated exactly:
 
 | Machine | Profiles | Heuristic | Auto-planning |
 |---|---|---|---|
-| Kaleido M10 | six authored | `generic-v1` | **yes** |
+| Kaleido M10 | six authored; batch-prior revision pending | live `generic-v1`; proposed profile initialiser `m10-batch-prior-v1` | **yes, through `generic-v1`** |
 | Kaleido M2 | none authored | `null` | no |
 | Probat P12 | none authored | `null` | no |
 
@@ -943,12 +1053,101 @@ an adjustment, not a machine default.
 ## 6. Versioning — what a saved plan retains
 
 ```ts
+type RecordedFeatureValue = number | string | boolean | readonly string[] | null;
+
+interface HeuristicFeatureRecord {
+  name: string;
+  value: RecordedFeatureValue;       // exact value seen by this invocation
+  affects: readonly string[];         // empty for context/ignored
+  reason: string;
+}
+
+type M10BatchPriorReasonId =
+  | "M10_V1_CHARGE_BY_NOMINAL_LOAD"
+  | "M10_V1_HEATER_BY_NOMINAL_LOAD"
+  | "M10_V1_SOAK_BY_NOMINAL_LOAD"
+  | "M10_V1_TP_BY_NOMINAL_LOAD"
+  | "M10_V1_PHASES_BY_NOMINAL_LOAD"
+  | "M10_V1_EARLY_ENERGY_ONE_INCREMENT"
+  | "M10_V1_RETAIN_AUTHORED_TRIGGERS"
+  | "M10_V1_RETAIN_AUTHORED_AIRFLOW"
+  | "M10_V1_RETAIN_AUTHORED_DRUM"
+  | "M10_V1_RETAIN_PROBE_EVENT_EXPECTATIONS";
+
+type BatchPriorAuthoredTarget =
+  | {
+      kind: "CHARGE_TARGET";
+      bias: BiasValue;
+      value: ChargeTarget;
+    }
+  | {
+      kind: "PROFILE_RANGE";
+      field: "dryingSeconds" | "maillardSeconds";
+      value: Range;
+    }
+  | {
+      kind: "PROFILE_SCALAR";
+      field: "turningPointSeconds" | "turningPointTempC" | "dryEndTempC" | "firstCrackTempC";
+      value: number;
+    }
+  | {
+      kind: "BASE_SETPOINT";
+      stepId: string;
+      channelId: string;
+      value: number | null;
+    }
+  | {
+      kind: "EARLY_ENERGY_SETPOINT";
+      stepId: string;
+      channelId: string;
+      bias: BiasValue;
+      value: number | null;
+    }
+  | {
+      kind: "BASE_TRIGGER" | "EARLY_ENERGY_TRIGGER";
+      stepId: string;
+      bias?: BiasValue;
+      value: StepTrigger;
+    };
+
+interface BatchPriorAuthoredReason {
+  inputFields: readonly ["machine", "nominalBatchSizeG"];
+  reasonId: M10BatchPriorReasonId;
+  reason: string;
+  source: "STARTING_GUESS";
+  targets: readonly BatchPriorAuthoredTarget[];
+}
+
+interface M10BatchPriorInput {
+  machine: MachineSnapshot; // machine/config only; no other profile's numeric state
+  profile: {
+    machineBatchProfileId: ProfileId;
+    profileRevision: number;
+    nominalBatchSizeG: number; // sole size authority
+  };
+}
+
+interface M10BatchPriorMaterialization {
+  model: { id: "m10-batch-prior-v1"; version: string };
+  machineId: string;
+  machineBatchProfileId: ProfileId;
+  profileRevisionAtMaterialization: number;
+  nominalBatchSizeG: number;
+  materializedAt: string;
+  reasons: readonly BatchPriorAuthoredReason[];
+}
+
 interface RoastPlanDecisionRecord {
+  // Snapshotted from persisted profile state; null only for profiles that
+  // predate batch-prior metadata, never because a read regenerated it.
+  batchPrior: M10BatchPriorMaterialization | null;
+
   heuristicId: HeuristicId;
   heuristicVersion: string;
-
-  featuresUsed: GreenCoffeeFeatures;
-  featuresIgnored: readonly string[];      // present, not understood by this version
+  greenCoffeeFeatures: GreenCoffeeFeatures;
+  featuresUsed: readonly HeuristicFeatureRecord[];
+  featuresIgnored: readonly HeuristicFeatureRecord[];
+  contextFeatures: readonly HeuristicFeatureRecord[];
 
   initialChargeBias: BiasValue;
   initialEarlyEnergyBias: BiasValue;
@@ -964,6 +1163,7 @@ interface RoastPlanDecisionRecord {
   profileRevision: number;
   machineSnapshot: MachineSnapshot;        // channels and sensors as they were
   nominalBatchSizeG: number;
+  selectedProfileSnapshot: MachineBatchProfile; // persisted state, captured by value
 
   resolvedSequence: ControlSequence;       // after the early-energy patch
   resolvedCharge: ChargeTarget;
@@ -974,8 +1174,55 @@ interface RoastPlanDecisionRecord {
 }
 ```
 
+Before implementation, the runtime REST contract must express the closed batch
+prior authorship variants in Zod. They record independently authored values,
+not deltas from a shared baseline or another profile. Zod continues to own the
+wire shape independently of these domain interfaces; there is no manually
+maintained REST interface layer between them.
+
+`m10-batch-prior-v1` receives no green-coffee input. `generic-v1` receives the
+persisted profile plus the coffee features and uses density for charge bias and
+moisture for early-energy bias; process and processing traits are context only.
+A future `generic-v2` may add approved morphology or process rules. Variety,
+origin and producer remain context/similarity until separately earned. Every
+known coffee value is retained even when ignored, so a later heuristic review
+can reproduce what that version knew and chose not to use.
+
 A later profile edit or heuristic change **never alters an old plan**. The
 record is what happened, not a function to re-run.
+
+### Batch-prior version review and adoption
+
+A materialised prior is durable. Publishing `m10-batch-prior-v2` makes a review
+available; it does not rewrite any profile.
+
+The review distinguishes:
+
+- **pristine generated prior:** zero real roasts on the profile and zero
+  calibrated leaves. The user may explicitly adopt a complete v2 replacement
+  or keep the current version;
+- **used and/or calibrated profile:** actual roast usage or calibration exists.
+  Automatic rebasing is unavailable. Review may explain the new version, but a
+  future deliberate migration flow must preserve earned evidence.
+
+Adoption never merges leaves across versions, computes deltas between versions,
+or borrows values from another profile. It records the old and new model
+identity, the exact nominal size, the explicit action and the replacement
+history. `MACHINE_DEFAULT` leaves cannot be silently rebased. There is no
+automatic merge policy in this revision.
+
+### Outcome learning and evidence eligibility
+
+Technical assessment, descriptive sensory result and preference/goal fit are
+separate records. A technical assessment is a closed set of observations, not
+a universal score. Missing observations stay unknown; target misses stay plan
+differences and do not become defects.
+
+Eligibility is evaluated per use case. Narrative sensory history remains
+visible. Same-lot copy requires reconstructable execution under its existing
+rules. Machine calibration requires a stronger, explicit technical review. If
+an observation has no approved disqualifying rule, it is recorded and marked
+for review rather than silently included or automatically rejected.
 
 ---
 
@@ -1179,6 +1426,9 @@ because it recorded that its version ignored the trait.
 | 18 | Cup goals move targets, never control steps | §2 `resolvePlan()` step 3 |
 | 19 | A machine may log roasts without generating plans | §4; M2 and P12 |
 | 20 | Profile identity is never inferred from `greenInGrams` | §3; legacy migration |
+| 21 | Profile nominal batch size may shape a versioned batch-prior hypothesis | §2 batch-prior model |
+| 22 | Batch-prior output cannot become `MACHINE_DEFAULT` without approval | §2, §5 |
+| 23 | Batch-prior inputs/reasons and coffee-heuristic feature treatment are snapshotted separately | §6 |
 
 ---
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import { delay, graphql, HttpResponse } from "msw";
+import { delay, graphql, http, HttpResponse } from "msw";
 import { renderApp } from "./render";
 import { server } from "./server";
 
@@ -19,7 +19,7 @@ describe("application states", () => {
     server.use(
       // Returning nothing falls through to the default handler, so the
       // response is still the real one — just late.
-      graphql.query("RoastList", async () => {
+      http.get("/api/roasts", async () => {
         await delay(50);
       }),
     );
@@ -30,10 +30,13 @@ describe("application states", () => {
     await screen.findByText("14 / 14 roasts shown");
   });
 
-  it("renders a failure state instead of an empty table when a query fails", async () => {
+  it("renders a failure state instead of an empty table when a REST read fails", async () => {
     server.use(
-      graphql.query("RoastList", () =>
-        HttpResponse.json({ errors: [{ message: "Upstream is down." }] }),
+      http.get("/api/roasts", () =>
+        HttpResponse.json(
+          { error: { code: "INVALID_ACTION", message: "Upstream is down." } },
+          { status: 503 },
+        ),
       ),
     );
 

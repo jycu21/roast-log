@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
 
 import { CUP_GOAL_OFFSETS } from "../entities/roast/cup-goal";
+import type { MachineBatchProfile } from "../entities/roast/batch-profile";
 import { GENERIC_V1 } from "../entities/roast/generic-v1";
 import { M10_CONFIG } from "../entities/roast/machine";
 import { resolvePlan } from "../entities/roast/resolve-plan";
@@ -23,6 +24,18 @@ import { server } from "./server";
  * to be able to tell apart.
  */
 beforeEach(() => resetDb());
+
+const reviewOnlyPriorReasons = (profile: MachineBatchProfile) => [{
+  reasonId: "M10_V1_RETAIN_AUTHORED_TRIGGERS" as const,
+  reason: "REST persistence fixture only; no numeric prior is approved here.",
+  source: "STARTING_GUESS" as const,
+  targets: [{
+    kind: "BASE_TRIGGER" as const,
+    stepId: "s4",
+    value: profile.baseSequence.find((step) => step.stepId === "s4")!.trigger,
+  }],
+  inputFields: ["machine", "nominalBatchSizeG"] as const,
+}];
 
 describe("machines and profiles", () => {
   it("lists machines with their channels and planning capability", async () => {
@@ -80,6 +93,61 @@ describe("machines and profiles", () => {
     await expect(api.profile("Kaleido M10:600")).rejects.toThrow(
       /did not match its contract/i,
     );
+  });
+
+  it("reads persisted batch-prior metadata and never regenerates it", async () => {
+    const current = profileStore.byId("Kaleido M10:800")!;
+    profileStore.replace({
+      ...current,
+      batchPrior: {
+        materialization: {
+          model: { id: "m10-batch-prior-v1", version: "review-fixture" },
+          machineId: M10_CONFIG.name,
+          machineBatchProfileId: current.id,
+          profileRevisionAtMaterialization: current.revision,
+          nominalBatchSizeG: current.nominalBatchSizeG,
+          materializedAt: "2026-08-27T00:00:00.000Z",
+          reasons: reviewOnlyPriorReasons(current),
+        },
+        adoptionHistory: [],
+      },
+    });
+
+    const first = await api.profile(current.id);
+    await api.resolvePlan({
+      machineBatchProfileId: current.id,
+      greenLotId: "lot-kenya-kiambu-aa",
+      cupGoal: "OMNI",
+    });
+    const second = await api.profile(current.id);
+    expect(second.batchPrior).toEqual(first.batchPrior);
+    expect(second.batchPrior?.materialization.materializedAt)
+      .toBe("2026-08-27T00:00:00.000Z");
+  });
+
+  it("rejects batch-prior authorship that violates the REST Zod contract", async () => {
+    const current = profileStore.byId("Kaleido M10:800")!;
+    server.use(
+      http.get("/api/profiles/:profileId", () => HttpResponse.json({
+        ...current,
+        batchPrior: {
+          materialization: {
+            model: { id: "m10-batch-prior-v1", version: "bad-wire" },
+            machineId: M10_CONFIG.name,
+            machineBatchProfileId: current.id,
+            profileRevisionAtMaterialization: current.revision,
+            nominalBatchSizeG: current.nominalBatchSizeG,
+            materializedAt: "2026-08-27T00:00:00.000Z",
+            reasons: [{
+              ...reviewOnlyPriorReasons(current)[0],
+              source: "MACHINE_DEFAULT",
+            }],
+          },
+          adoptionHistory: [],
+        },
+      })),
+    );
+    await expect(api.profile(current.id)).rejects.toThrow(/did not match its contract/i);
   });
 });
 
@@ -237,6 +305,42 @@ describe("POST /api/plans/resolve", () => {
     // and does not stop a first plan on the explicitly selected 800 g profile.
     expect(result.sameLotHistory.length).toBeGreaterThan(0);
     expect(result.sameLotHistory.every((entry) => !entry.usable)).toBe(true);
+  });
+
+  it("snapshots prior metadata instead of reading a later profile version", async () => {
+    const current = profileStore.byId("Kaleido M10:800")!;
+    const withPrior = {
+      ...current,
+      batchPrior: {
+        materialization: {
+          model: { id: "m10-batch-prior-v1", version: "v1" },
+          machineId: M10_CONFIG.name,
+          machineBatchProfileId: current.id,
+          profileRevisionAtMaterialization: current.revision,
+          nominalBatchSizeG: current.nominalBatchSizeG,
+          materializedAt: "2026-08-27T00:00:00.000Z",
+          reasons: reviewOnlyPriorReasons(current),
+        },
+        adoptionHistory: [],
+      },
+    } as const;
+    profileStore.replace(withPrior);
+    const result = await api.resolvePlan({
+      machineBatchProfileId: current.id,
+      greenLotId: "lot-kenya-kiambu-aa",
+      cupGoal: "OMNI",
+    });
+    profileStore.replace({
+      ...withPrior,
+      batchPrior: {
+        ...withPrior.batchPrior,
+        materialization: {
+          ...withPrior.batchPrior.materialization,
+          model: { id: "m10-batch-prior-v2", version: "v2" },
+        },
+      },
+    });
+    expect(result.decision.batchPrior?.materialization.model.version).toBe("v1");
   });
 
   it("applies a positive history correction from two shortlisted lots", async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { graphql, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw";
 import { renderApp } from "../../../test/render";
 import { server } from "../../../test/server";
 import { queryRoasts } from "../../../test/db";
@@ -10,9 +10,8 @@ import { queryRoasts } from "../../../test/db";
  * §7 — the cache-consistency work, and the part of it that is easy to get wrong:
  * what happens when the mutation fails.
  *
- * Logging a roast writes an optimistic layer, then either replaces it with the
- * server's payload or rolls it back. A frontend that only tests the happy path
- * ships a table that keeps a phantom row after a failed save.
+ * Logging a roast waits for the authoritative REST response. A failed create
+ * keeps the modal input and must never add a phantom row.
  */
 
 /** Quick entry is local state on the log, so every test opens it the way a
@@ -88,12 +87,13 @@ describe("logging a roast", () => {
     expect((await screen.findAllByText("Rwanda Nyamasheke")).length).toBeGreaterThan(0);
   });
 
-  it("rolls the optimistic row back when the mutation fails", async () => {
+  it("does not add a row when the REST create fails", async () => {
     server.use(
-      graphql.mutation("LogRoast", () =>
-        HttpResponse.json({
-          errors: [{ message: "Green stock is short for that lot." }],
-        }),
+      http.post("/api/roasts", () =>
+        HttpResponse.json(
+          { error: { code: "INVALID_ACTION", message: "Green stock is short for that lot." } },
+          { status: 422 },
+        ),
       ),
     );
 
@@ -109,8 +109,7 @@ describe("logging a roast", () => {
       await screen.findByText("Green stock is short for that lot."),
     ).toBeInTheDocument();
 
-    // The modal stays open so the entry is not lost, and the optimistic layer
-    // is gone: no phantom row, no inflated count.
+    // The modal stays open so the entry is not lost, with no phantom row.
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(
       screen.getByDisplayValue("Kenya Kiambu AA"),

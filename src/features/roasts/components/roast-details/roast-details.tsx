@@ -1,10 +1,7 @@
 import { useState } from "react";
-import { useQuery } from "@apollo/client/react";
 import { Link } from "@tanstack/react-router";
-import {
-  RoastDetailQuery,
-  RoastSiblingsQuery,
-} from "../../graphql/roasts.graphql";
+import { useRoastDetail } from "../../hooks/use-roast-api";
+import { ApiRequestError } from "../../../../shared/api/client";
 import {
   formatDevelopmentTime,
   formatDtr,
@@ -17,12 +14,20 @@ import {
   formatDayMonth,
   formatScore,
 } from "../../../../shared/lib/format";
-import {
-  formatCelsius,
-  formatClock,
-  formatGrams,
-} from "../../../../entities/measurement";
+import { formatGrams } from "../../../../entities/measurement";
 import { KEEP_THRESHOLD, MISS_THRESHOLD } from "../../../../entities/roast/score";
+import { useRoastReview } from "../../hooks/use-roast-review";
+import { WhatHappened } from "./what-happened";
+import { CupSection } from "./cup-section";
+import { NextSection } from "./next-section";
+import { PlanSection } from "./plan-section";
+import { api } from "../../../../shared/api/client";
+import type {
+  DeferredWorkItemKind,
+  ExperimentConclusion,
+  RoastMilestone,
+} from "../../../../shared/api/contracts";
+import type { SourceClassification } from "../../../../entities/roast/source-classification";
 
 /**
  * The selected-roast pane, ported from the design's right-hand column.
@@ -45,21 +50,113 @@ type DetailTab = "roast" | "notes";
 
 export function RoastDetails({ roastId }: { roastId: string }) {
   const [tab, setTab] = useState<DetailTab>("roast");
-  const { data, loading, error } = useQuery(RoastDetailQuery, {
-    variables: { id: roastId },
-  });
+  const record = useRoastReview(roastId);
+  const detail = useRoastDetail(roastId);
+  const [busy, setBusy] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
 
-  const roast = data?.roast;
+  /**
+   * Every deferred write goes through here.
+   *
+   * A failure must leave the roast exactly as it was: nothing is written
+   * optimistically, the error is reported in place, and the roaster can try
+   * again or walk away without losing what was already saved.
+   */
+  const write = (run: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    setWriteError(null);
+    void run()
+      // Both, because these writes cross the two reads: an attestation changes
+      // the roast's own classification, and an artifact changes its review.
+      .then(() => Promise.all([record.reload(), detail.reload()]))
+      .catch((reason: unknown) => {
+        setWriteError(
+          reason instanceof Error ? reason.message : "That could not be saved.",
+        );
+      })
+      .finally(() => setBusy(false));
+  };
 
-  // Siblings drive both the comparison list and the rank line. Skipped until
-  // the roast is loaded, since the lot slug is what identifies them.
-  const siblings = useQuery(RoastSiblingsQuery, {
-    variables: { lotSlug: roast?.greenLot.slug ?? "" },
-    skip: !roast,
-  });
+  /**
+   * A milestone nobody marked at the time.
+   *
+   * Posted as ENTERED_AFTERWARD, always. Recovering a forgotten crack is
+   * normal and expected, but the record must never imply somebody watched it
+   * happen — `occurredAt` is reconstructed from the charge, and the capture
+   * source says where the number came from.
+   */
+  const addMissing = (milestone: RoastMilestone, atSeconds: number) =>
+    write(async () => {
+      const charge = record.events.find((event) => event.milestone === "CHARGE");
+      if (!charge || charge.occurredAt === null)
+        throw new Error("This roast has no observed charge to measure from.");
+      const occurredAt = new Date(
+        Date.parse(charge.occurredAt) + atSeconds * 1000,
+      ).toISOString();
+      return api.recordRoastEvent(roastId, {
+        milestone,
+        occurredAt,
+        captureSource: "ENTERED_AFTERWARD",
+      });
+    });
 
+  /** Correcting a time. The service re-derives every dependent offset. */
+  const correctEvent = (eventId: string, atSeconds: number) =>
+    write(async () => {
+      const charge = record.events.find((event) => event.milestone === "CHARGE");
+      if (!charge || charge.occurredAt === null)
+        throw new Error("This roast has no observed charge to measure from.");
+      const occurredAt = new Date(
+        Date.parse(charge.occurredAt) + atSeconds * 1000,
+      ).toISOString();
+      return api.correctRoastEvent(roastId, eventId, { occurredAt });
+    });
+
+  const concludeExperiment = (
+    conclusion: ExperimentConclusion,
+    taskId: string | null,
+  ) =>
+    write(() => {
+      const experiment = record.review?.experiment;
+      if (!experiment) throw new Error("This roast has no experiment.");
+      return api.concludeExperiment(experiment.id, {
+        conclusion,
+        ...(taskId ? { taskId } : {}),
+      });
+    });
+
+  /**
+   * The curve screenshot, uploaded for real.
+   *
+   * Nothing is shown as attached until the server says it is stored: an
+   * optimistic row here would be a roaster believing they had a picture of a
+   * roast they cannot re-photograph.
+   */
+  const attachCurve = (file: File) =>
+    write(() => api.attach(roastId, file, { kind: "CURVE_SCREENSHOT" }));
+
+  /** Saying what this record IS. Never a side effect of any other save. */
+  const attestSource = (
+    classification: SourceClassification,
+    note: string | null,
+  ) => write(() => api.attestRoastSource(roastId, { classification, note }));
+
+  /** Postponing something because the roaster said so, with their own date. */
+  const defer = (kind: DeferredWorkItemKind, actionableAt: string | null) =>
+    write(() => api.createWorkItem({ kind, roastId, actionableAt }));
+
+  const { data: roast, loading, error } = detail;
+
+  if (error instanceof ApiRequestError && error.status === 404)
+    return (
+      <RouteNotFound
+        title="No such roast."
+        detail={`Batch ${roastId} is not in the log. It may have been deleted.`}
+      />
+    );
   if (error) return <AppErrorBoundary error={error} />;
-  if (loading && !data) return <RoutePending />;
+  if (loading && !roast) return <RoutePending />;
 
   // An explicit id that resolves to nothing is a 404, not an empty pane. The
   // "nothing selected" state belongs to FirstRoastPane, which has no id to
@@ -73,8 +170,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
     );
   }
 
-  const scored = (siblings.data?.roasts.edges ?? [])
-    .map((edge) => edge.node)
+  const scored = [roast, ...roast.siblings]
     .filter(
       (node): node is typeof node & { cupping: { total: number } } =>
         node.cupping != null,
@@ -111,6 +207,15 @@ export function RoastDetails({ roastId }: { roastId: string }) {
           .filter(Boolean)
           .join(" · ");
 
+  const baselineRoastId = record.review?.experiment?.baselineRoastId ?? null;
+  const baselineLabel =
+    baselineRoastId === null
+      ? null
+      : (() => {
+          const found = roast.siblings.find((node) => node.id === baselineRoastId);
+          return found ? `batch ${found.batch}` : null;
+        })();
+
   /**
    * The roast as it happened, left to right.
    *
@@ -123,52 +228,13 @@ export function RoastDetails({ roastId }: { roastId: string }) {
    * crack at 8:31 and 196°C" is one fact rather than two cells that happen to
    * be adjacent.
    */
-  const timeline: { label: string; value: string; sub?: string }[] = [
-    {
-      label: "Charge",
-      // Charge has no clock — it IS the clock's zero.
-      value: roast.chargeTempC != null ? formatCelsius(roast.chargeTempC) : EMPTY,
-    },
-    {
-      label: "Turn pt",
-      value:
-        roast.turningPointSeconds != null
-          ? formatClock(roast.turningPointSeconds)
-          : EMPTY,
-      sub:
-        roast.turningPointTempC != null
-          ? formatCelsius(roast.turningPointTempC)
-          : undefined,
-    },
-    {
-      label: "Dry end",
-      value: roast.dryEndSeconds != null ? formatClock(roast.dryEndSeconds) : EMPTY,
-    },
-    {
-      label: "First crack",
-      value:
-        roast.firstCrackSeconds != null
-          ? formatClock(roast.firstCrackSeconds)
-          : EMPTY,
-      sub:
-        roast.firstCrackTempC != null
-          ? formatCelsius(roast.firstCrackTempC)
-          : undefined,
-    },
-    {
-      label: "Drop",
-      value: roast.dropSeconds != null ? formatClock(roast.dropSeconds) : EMPTY,
-      sub: roast.dropTempC != null ? formatCelsius(roast.dropTempC) : undefined,
-    },
-  ];
-
   /** What the roast produced, rather than when it happened. */
   const outcome: { label: string; value: string }[] = [
-    { label: "Dev time", value: formatDevelopmentTime(roast.developmentSeconds) },
-    { label: "DTR", value: formatDtr(roast.dtrPct) },
+    { label: "Dev time", value: formatDevelopmentTime(roast.metrics.developmentSeconds) },
+    { label: "DTR", value: formatDtr(roast.metrics.dtrPct) },
     { label: "Green in", value: roast.greenInGrams != null ? formatGrams(roast.greenInGrams) : EMPTY },
     { label: "Roasted out", value: roast.roastedOutGrams != null ? formatGrams(roast.roastedOutGrams) : EMPTY },
-    { label: "Weight loss", value: formatWeightLoss(roast.weightLossPct) },
+    { label: "Weight loss", value: formatWeightLoss(roast.metrics.weightLossPct) },
   ];
 
   return (
@@ -240,25 +306,6 @@ export function RoastDetails({ roastId }: { roastId: string }) {
         ) : null}
       </div>
 
-      <div className="rule-b-ink px-6 py-5 lg:pr-10 lg:pl-6.5">
-        <div className="relative flex aspect-16/10 items-end rule-ink curve-hatch p-2.5">
-          <span className="absolute top-0 left-0 bg-ink px-2 py-1 text-9 font-semibold tracking-caps uppercase text-paper">
-            Roast curve
-          </span>
-          {roast.curvePhotoUrl ? (
-            <img
-              src={roast.curvePhotoUrl}
-              alt={`Roast curve for batch ${roast.batch}`}
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-          ) : (
-            <span className="font-mono text-10 text-muted">
-              IMG_{roast.batch}_CURVE.JPG
-            </span>
-          )}
-        </div>
-      </div>
-
       <div
         role="tablist"
         aria-label="Roast detail"
@@ -286,23 +333,14 @@ export function RoastDetails({ roastId }: { roastId: string }) {
       </div>
 
       <div className={`${tab === "roast" ? "block" : "hidden"} lg:block`}>
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 rule-b px-6 pt-4 pb-4 @[440px]:grid-cols-3 @[660px]:grid-cols-5 lg:pr-10 lg:pl-6.5">
-          {timeline.map((phase) => (
-            <div key={phase.label} className="flex flex-col gap-0.5">
-              <dt className="text-8 font-semibold tracking-caps uppercase text-muted">
-                {phase.label}
-              </dt>
-              <dd className="font-mono text-14">{phase.value}</dd>
-              {/* The bead temperature belongs to the phase above it, not to a
-                  cell of its own three columns away. */}
-              {phase.sub ? (
-                <dd className="font-mono text-11 text-muted">{phase.sub}</dd>
-              ) : null}
-            </div>
-          ))}
-        </dl>
+        <PlanSection
+          plan={roast.plan ?? null}
+          machineName={roast.roaster?.name ?? null}
+          profileLabel={roast.machineBatchProfileId}
+          experiment={record.review?.experiment ?? null}
+        />
 
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 rule-b-ink px-6 pt-3.5 pb-4.5 @[440px]:grid-cols-3 @[660px]:grid-cols-5 lg:pr-10 lg:pl-6.5">
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-3.5 rule-t-hair px-6 pt-3.5 pb-4.5 @[440px]:grid-cols-3 @[660px]:grid-cols-5 lg:pr-10 lg:pl-6.5">
           {outcome.map((metric) => (
             <div key={metric.label} className="flex flex-col gap-0.5">
               <dt className="text-8 font-semibold tracking-caps uppercase text-muted">
@@ -312,14 +350,34 @@ export function RoastDetails({ roastId }: { roastId: string }) {
             </div>
           ))}
         </dl>
+
+        <WhatHappened
+          events={record.events}
+          plan={roast.plan ?? null}
+          attachments={record.review?.attachments ?? []}
+          curvePhotoUrl={roast.curvePhotoUrl ?? null}
+          source={record.review?.outcome.sourceClassification ?? null}
+          onAddMissing={addMissing}
+          onCorrect={correctEvent}
+          onAttach={attachCurve}
+          onAttest={attestSource}
+          busy={busy}
+          error={writeError ?? record.error}
+        />
       </div>
 
-      {roast.cupping ? (
-        <div className="flex flex-col">
-          {/* The score itself now lives in the header; this section is just
-              the batch comparison it belongs beside. */}
-          <div className="flex flex-col gap-3 px-6 pt-5 pb-4 lg:pr-10 lg:pl-6.5">
-            <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
+      <div className={`${tab === "notes" ? "block" : "hidden"} lg:block`}>
+        <CupSection
+          outcome={record.review?.outcome ?? null}
+          colours={record.review?.colours ?? []}
+          comparisons={record.review?.comparisons ?? []}
+          roastId={roast.id}
+          cuppingTotal={roast.cupping?.total ?? null}
+        />
+
+        {scored.length > 0 ? (
+          <div className="flex flex-col gap-3 rule-t-hair px-6 pt-4 pb-4 lg:pr-10 lg:pl-6.5">
+            <span className="text-9 font-semibold tracking-caps uppercase text-muted">
               Same bean, other batches
             </span>
             {scored.map((node) => (
@@ -344,57 +402,28 @@ export function RoastDetails({ roastId }: { roastId: string }) {
                     }}
                   />
                 </span>
-                <span className="text-right">{formatDtr(node.dtrPct)}</span>
+                <span className="text-right">{formatDtr(node.metrics.dtrPct)}</span>
                 <span className="text-right font-semibold">
                   {formatScore(node.cupping.total)}
                 </span>
               </Link>
             ))}
           </div>
+        ) : null}
 
-          <div
-            className={`flex-col gap-3 px-6 pt-5 pb-7 lg:flex lg:pr-10 lg:pl-6.5 ${
-              tab === "notes" ? "flex" : "hidden"
-            }`}
-          >
-            {roast.notes ? (
-              <span className="text-13 leading-[1.5] text-pretty">
-                {roast.notes}
-              </span>
-            ) : null}
-            <div className="flex flex-wrap gap-1.5">
-              {roast.tastingNotes.map((note) => (
-                <span
-                  key={note}
-                  className="rule-ink px-2 py-1 text-9 font-semibold tracking-label-md uppercase"
-                >
-                  {note}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-1 flex-col items-start justify-center gap-3.5 px-6 py-7.5 lg:pr-10 lg:pl-6.5">
-          <span className="text-22 font-bold tracking-snug text-brass">
-            Not cupped yet.
-          </span>
-          {roast.notes ? (
-            <span className="max-w-[300px] text-13 leading-[1.5] text-pretty">
-              {roast.notes}
-            </span>
-          ) : null}
-          <Link
-            to="/roasts/$roastId/cupping"
-            params={{ roastId: roast.id }}
-            search={true}
-            resetScroll={false}
-            className="cursor-pointer bg-signal px-5.5 py-3.5 text-11 font-semibold tracking-label-lg uppercase"
-          >
-            Record cupping score
-          </Link>
-        </div>
-      )}
+        <NextSection
+          roastId={roast.id}
+          workItems={record.review?.workItems ?? []}
+          experiment={record.review?.experiment ?? null}
+          // Named from the roasts already in hand rather than fetched: this is
+          // a label, and one more request for a batch number is not worth it.
+          baselineLabel={baselineLabel}
+          onConclude={concludeExperiment}
+          onDefer={defer}
+          concluding={busy}
+          error={writeError}
+        />
+      </div>
     </div>
   );
 }

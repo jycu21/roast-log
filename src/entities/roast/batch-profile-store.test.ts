@@ -29,6 +29,12 @@ describe("persistence round-trips the RELATIONSHIP, not its rendered result", ()
     expect(roundTrip()).toEqual(profileAt(800));
   });
 
+  it("loads pre-versioning profiles as legacy metadata without regenerating a prior", () => {
+    const legacy = { ...profileAt(800) } as Partial<ReturnType<typeof profileAt>>;
+    delete legacy.batchPrior;
+    expect(deserializeProfile(JSON.stringify(legacy)).batchPrior).toBeNull();
+  });
+
   it("keeps a phase fraction a fraction, never a resolved temperature", () => {
     // 0.45 must survive as 0.45. Storing 177.6 would detach the row from the
     // anchors it was interpolated from, and calibrating dry end would then

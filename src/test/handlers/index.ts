@@ -30,10 +30,13 @@ const rootValue = {
   ...roasterResolvers,
 };
 
-export const handlers = [
-  // REST first: MSW matches in order, and these are specific paths.
-  ...restHandlers,
-  mswGraphQL.operation(async ({ query, variables, operationName }) => {
+/**
+ * Exported on its own so the browser can register the GraphQL mock WITHOUT the
+ * REST mock. In normal development `/api` is the real local service, and the
+ * only way to guarantee that is to never install a handler that could answer it.
+ */
+export const graphqlHandler = mswGraphQL.operation(
+  async ({ query, variables, operationName }) => {
     const result = await executeGraphQL({
       schema,
       source: query,
@@ -43,5 +46,11 @@ export const handlers = [
     });
 
     return HttpResponse.json(result);
-  }),
+  },
+);
+
+export const handlers = [
+  // REST first: MSW matches in order, and these are specific paths.
+  ...restHandlers,
+  graphqlHandler,
 ];

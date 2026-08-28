@@ -36,21 +36,26 @@ What has *not* changed, and is not up for redesign:
 
 ### The mechanism that makes this safe
 
-**Decisions are discrete, and the numbers live elsewhere.** The green rule and
-the history correction return a *bias*:
+**Coffee and history decisions remain discrete.** The green-feature and history
+layers return biases:
 
 ```
   chargeBias     GENTLER | STANDARD | STRONGER
   earlyEnergyBias  GENTLER | STANDARD | STRONGER
 ```
 
-They **never** return `213 °C` or `heat 80`. The selected batch line resolves a
-bias into real machine settings.
+They **never** infer `213 °C` or `heat 80` from another roast. Before any
+coffee is planned, the selected M10 profile may have been initialised once by
+`m10-batch-prior-v1` from its own `nominalBatchSizeG`. The persisted batch
+profile then resolves coffee and history biases against that labelled starting
+basis without being mutated by either decision layer.
 
-This is what lets the same coffee decision be correct at 600 g and at 1000 g
-with no interpolation between them: the *choice* transfers, the *numbers* do
-not. Nothing is averaged across batch sizes, because nothing numeric crosses a
-batch size at all.
+This is what lets the same coffee decision be correct at 600 g and at 1000 g:
+the *choice* may be the same while independently materialised profiles hold
+different batch-specific starting numbers. **No empirical number transfers
+between the profiles.** Using a profile's nominal size in a versioned batch
+prior is not averaging, interpolating or calibrating from another profile's
+roast history.
 
 **These are decision categories, not measured bean properties.** There is no
 "heat tolerance" score behind them, and they are not two names for one axis —
@@ -160,6 +165,13 @@ decides early energy, so a lot earns a vote on each axis separately, judged on
 the measurement that axis reads. §4 states the rule.
 
 ### 2.1 The same-lot branch — controlled iteration, not averaging
+
+Technical validity and cup preference are independent here. A roast remains
+visible as narrative same-lot history regardless of technical eligibility.
+Copyability requires the existing mechanically reconstructable execution facts
+and may also carry an explicit technical review result; a target miss alone is
+not a technical defect. An unapproved defect criterion is recorded for review,
+not invented in this selector.
 
 This branch is the one that makes the system get better at a specific coffee.
 **It must change the plan.** But it changes it by copying one roast, never by
@@ -360,9 +372,14 @@ unsupported weighting. Until then, `rankNeighbours()` is not to be built.
 A brand-new coffee does **not** get the STANDARD profile plan. The green
 information we hold picks both biases.
 
-> **Authored cold-start policy, not validated physics.** Every band edge below
+> **Authored coffee-heuristic policy, not validated physics.** Every band edge below
 > is chosen. The v1 rules are deliberately conservative: only the two
 > measurements we actually trust drive a decision automatically.
+
+This section describes the live `generic-v1` coffee policy. It consumes the
+persisted batch-specific profile and never mutates it. It is separate from the
+M10-specific `m10-batch-prior-v1` profile initialiser. No numeric batch-size
+rule is approved by this revision.
 
 ### v1 is deliberately narrow
 
@@ -370,8 +387,11 @@ information we hold picks both biases.
 |---|---|
 | **Density** | may influence **charge bias** |
 | **Moisture** | may influence **early-energy bias** |
-| Base process | **displayed as context. No automatic step in v1.** |
-| Processing traits | **displayed as context. No automatic step in v1.** |
+| Bean size / morphology | recorded when typed; candidate `generic-v2` input only after an explicit authored rule |
+| Base process | recorded; **context only in `generic-v1`** |
+| Processing traits | recorded; **context only in `generic-v1`** |
+| Variety | recorded as context/similarity; no variety-specific thermal constants |
+| Origin / producer | context only |
 | Missing values | contribute nothing — never treated as mid-band |
 
 An earlier draft had process stepping charge down with the rationale *"a
@@ -393,7 +413,7 @@ authored hypothesis, carry its own version, and be evaluable against outcomes.
 
 ### The bands
 
-Cold-start policy. Placed near the middle of the common specialty range
+Coffee-heuristic policy. Placed near the middle of the common specialty range
 (roughly 650–900 g/L, 9–12.5%) and **explicitly replaceable from observed
 data** — they are the first thing real roasts should overturn.
 
@@ -470,6 +490,13 @@ measurement is never given a band: `densityBand(null)` is `null`, not `MID`.
 ---
 
 ## 4. History correction — one vote per lot
+
+An approval/reference flag is a preference decision, not proof of technical
+validity. History correction therefore accepts technical-eligibility context as
+a separate input. This revision does not invent a new automatic defect cutoff:
+unknown or explicitly observed concerns remain visible and require review for
+uses that demand technical validity. They do not overwrite the roast's
+descriptive sensory record.
 
 After the green-only choice, look at what worked on **this exact
 `MachineBatchProfile`**.
@@ -674,12 +701,13 @@ comparable *for the decision being made*.
 ## 4a. The order, end to end
 
 ```
-Machine
-    ↓ MachineBatchProfile          machine + nominal batch size
-    ↓ green-property rule           chargeBias + earlyEnergyBias
+M10 + selected profile.nominalBatchSizeG
+    ↓ m10-batch-prior-v1           initialise and persist profile once
+persisted MachineBatchProfile + GreenCoffeeFeatures
+    ↓ generic-v1/v2                coffee biases; profile remains unchanged
     ↓ same-profile history          one vote per lot, may correct either bias
     ↓ cup-goal adjustment           later-roast intentions only
-    → profile resolves biases into executable controls
+    → immutable resolved profile/plan snapshot
 ```
 
 **Same-lot history outranks all of it.** Once this coffee has a usable roast on
@@ -979,7 +1007,7 @@ future similarity adjustment requires the measurement work to land first:
 ```
 
 **The v1 heuristic's narrowness is what makes this survivable.** Density and
-moisture drive the two biases through cold-start bands that need no historical
+moisture drive the two biases through authored bands that need no historical
 evidence to state — and the shortlist plus lot-voting correction needs only
 `machineBatchProfileId` and the bias each roast used, both of which the plan
 records from day one. Nothing here waits on the missing measurement columns;
@@ -988,44 +1016,57 @@ decide.
 
 ---
 
-## 7. Line seeding — settled by the evidence test
+## 7. Batch-prior generation — revised 2026-08-27
 
-The instruction was: privilege 600 g and 1000 g **only if** there is actual
-written evidence of heat/air/drum sequences genuinely used at those sizes.
+The former decision to seed all six M10 profiles identically is superseded. It
+correctly protected empirical evidence but incorrectly treated that protection
+as a ban on using a profile's nominal batch size in an authored hypothesis.
 
-**There is none.** Checked across all TypeScript, markdown, GraphQL and HTML
-outside `node_modules`:
+The replacement rule is:
 
-- The only heat/air/drum sequence in the repository is the hardcoded `rows`
-  array in `src/features/roasts/lib/run-sheet.ts`.
-- It is mirrored from the design canvas, which states in its own footer:
-  *"Heat, air and drum are fixed for the M10."* — `docs/design/roast-log.dc.html`
-  lines **864** and **2006**, a static footer and a template string, both of
-  which render.
-- **No batch size is attached to it anywhere.** The design's position was that
-  one sequence covers the machine.
-- No roast record stores any control setting — there is no field.
+> **Cross-profile numeric evidence is forbidden; using the selected profile's
+> `nominalBatchSizeG` to generate a labelled, versioned batch-prior hypothesis
+> is allowed.**
 
-So there is no 600 g practice and no 1000 g practice to seed from. What exists
-is one generic sequence with no batch size, whose origin is a design mock.
+`m10-batch-prior-v1` may independently author different machine/batch prior
+state inside the durable profiles for 500, 600, 700, 800, 900 and 1000 g. It
+does not author the roast-target compatibility leaves. Every generated numeric
+leaf remains `STARTING_GUESS`, including charge ladders, setpoints, trigger
+inputs, phase expectations and temperature anchors. The model ID/version,
+machine snapshot, profile identity/revision, nominal size and each typed
+authored value/reason are persisted with the generated profile.
 
-**Decision: seed all six lines with that generic sequence**, each independently
-editable, each labelled:
+It runs only to initialise/materialise an uninitialised M10 profile. Profile
+reads and planning another coffee must return that durable state, never run the
+prior again. Calibration subsequently owns changes. `plannedBatchSizeG` is not
+a second size authority: today's configured-profile model uses only the
+selected profile's `nominalBatchSizeG`. Arbitrary off-profile sizes require a
+future explicit design.
 
-> **Starting guess · never tested at this batch size**
+Coffee-specific inputs are a separate responsibility. `generic-v1` consumes
+the persisted profile, maps density to charge bias and moisture to early-energy
+bias, and records process/traits as context only. It never mutates the profile.
+A later `generic-v2` may add separately approved morphology/process rules;
+variety, origin and producer remain context/similarity until separately earned.
 
-No line is privileged. **No line becomes a machine default by being seeded.**
-Each diverges from its own evidence as roasts accumulate.
+This permission does **not** allow any of the following:
 
-This resolves the earlier contradiction between "author six from real practice"
-and "don't manufacture differences you can't support" — on the roaster's own
-test. Real practice was the deciding criterion, and it is not written down
-anywhere.
+- fitting one profile from roast outcomes on another profile;
+- interpolating a missing 800 g empirical value from 700 g and 900 g roasts;
+- inferring the selected profile from `greenInGrams`;
+- promoting a generated value to `MACHINE_DEFAULT`;
+- giving the batch prior any density, moisture, morphology, process, variety,
+  origin or producer input;
+- letting a coffee heuristic mutate the persisted batch profile;
+- inventing morphology, process or variety effects without an explicit
+  coffee-heuristic rule.
 
-### A conflict this creates
+Same-lot same-profile history bypasses the coffee heuristic entirely; it neither
+reruns nor changes the already persisted batch prior. For a new lot, eligible
+history correction still consults only the selected
+`MachineBatchProfile.id`.
 
-The design canvas asserts heat, air and drum are **fixed for the M10**. The
-six-line architecture holds the opposite: they vary by batch size, and a 600 g
-sequence is not evidence for the 700 g line. `SYSTEM.md` treats the design
-markup as authoritative, so that claim needs retiring in the same change —
-alongside the "heat tolerance" entry in `SYSTEM.md` §2.
+No numeric constant is approved here. The current equal-valued profiles are
+legacy fixtures until the proposed `m10-batch-prior-v1` templates in
+`docs/m10-batch-prior-v1.md` and their tests are reviewed; they are no longer
+the required architecture.
