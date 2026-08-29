@@ -21,12 +21,13 @@ import {
   SetRoastExecutionRequestSchema,
 } from "../../src/shared/api/contracts";
 import { readAttachment, storeAttachment } from "./attachment-upload";
-import { ArtifactStoreError, type ArtifactStore } from "./artifact-store";
+import { ArtifactStoreError, type ArtifactStore } from "./artifact-store-boundary";
 import {
   EmpiricalRefusal,
   type EmpiricalRepository,
   type createEmpiricalService,
 } from "./service";
+import { ConcurrentWriteConflict, type AwaitableMethods } from "../awaitable";
 
 type EmpiricalService = ReturnType<typeof createEmpiricalService>;
 
@@ -47,7 +48,7 @@ type EmpiricalService = ReturnType<typeof createEmpiricalService>;
 const json = (body: unknown, status = 200): Response =>
   Response.json(body, { status, headers: { "content-type": "application/json" } });
 
-type Code = "NOT_FOUND" | "INVALID_ACTION" | "INVALID_REQUEST";
+type Code = "NOT_FOUND" | "INVALID_ACTION" | "INVALID_REQUEST" | "STALE_REVISION";
 
 const refuse = (status: number, code: Code, message: string) =>
   json(ApiErrorSchema.parse({ error: { code, message } }), status);
@@ -73,6 +74,8 @@ const run = async (action: () => unknown | Promise<unknown>): Promise<Response> 
   try {
     return json(await action());
   } catch (error) {
+    if (error instanceof ConcurrentWriteConflict)
+      return refuse(409, "STALE_REVISION", error.message);
     if (error instanceof ArtifactStoreError)
       return refuse(422, "INVALID_ACTION", error.message);
     if (!(error instanceof EmpiricalRefusal)) throw error;
@@ -114,8 +117,8 @@ const wire = (attachment: RoastAttachment) =>
   RoastAttachmentSchema.parse(attachmentView(attachment));
 
 export const createEmpiricalRestHandler = (
-  service: EmpiricalService,
-  repository: EmpiricalRepository,
+  service: AwaitableMethods<EmpiricalService>,
+  repository: AwaitableMethods<EmpiricalRepository>,
   store: ArtifactStore,
 ) =>
   async (request: Request): Promise<Response> => {
@@ -124,22 +127,22 @@ export const createEmpiricalRestHandler = (
     const method = request.method;
 
     if (path === "/api/work-items" && method === "GET")
-      return json(DeferredWorkItemSchema.array().parse(repository.workItems()));
+      return json(DeferredWorkItemSchema.array().parse(await repository.workItems()));
 
     if (path === "/api/work-items" && method === "POST") {
       const parsed = CreateWorkItemRequestSchema.safeParse(await parseBody(request));
       if (!parsed.success) return malformed(parsed.error.issues[0]?.message);
-      return run(() =>
-        DeferredWorkItemSchema.parse(service.createWorkItem(parsed.data)),
+      return run(async () =>
+        DeferredWorkItemSchema.parse(await service.createWorkItem(parsed.data)),
       );
     }
 
     if (path === "/api/experiments" && method === "POST") {
       const parsed = CreateExperimentRequestSchema.safeParse(await parseBody(request));
       if (!parsed.success) return malformed(parsed.error.issues[0]?.message);
-      return run(() =>
+      return run(async () =>
         RoastExperimentSchema.parse(
-          service.createExperiment(
+          await service.createExperiment(
             {
               hypothesis: parsed.data.hypothesis,
               baselineRoastId: parsed.data.baselineRoastId,
@@ -159,9 +162,9 @@ export const createEmpiricalRestHandler = (
     if (conclusion && method === "POST") {
       const parsed = ConcludeExperimentRequestSchema.safeParse(await parseBody(request));
       if (!parsed.success) return malformed(parsed.error.issues[0]?.message);
-      return run(() =>
+      return run(async () =>
         RoastExperimentSchema.parse(
-          service.concludeExperiment(
+          await service.concludeExperiment(
             decodeURIComponent(conclusion[1]!),
             parsed.data.conclusion,
             parsed.data.conclusionNote ?? null,
@@ -174,9 +177,9 @@ export const createEmpiricalRestHandler = (
     if (path === "/api/comparisons" && method === "POST") {
       const parsed = CreateComparisonRequestSchema.safeParse(await parseBody(request));
       if (!parsed.success) return malformed(parsed.error.issues[0]?.message);
-      return run(() =>
+      return run(async () =>
         RoastComparisonSchema.parse(
-          service.createComparison(
+          await service.createComparison(
             {
               roastAId: parsed.data.roastAId,
               roastBId: parsed.data.roastBId,
@@ -229,16 +232,16 @@ export const createEmpiricalRestHandler = (
     const resource = roast[2]!;
 
     if (resource === "review" && method === "GET") {
-      const outcome = repository.roast(roastId);
+      const outcome = await repository.roast(roastId);
       if (!outcome) return refuse(404, "NOT_FOUND", `No roast ${roastId}.`);
       return json(
         RoastReviewSchema.parse({
           outcome,
-          colours: repository.coloursForRoast(roastId),
-          attachments: repository.attachmentsForRoast(roastId).map(attachmentView),
-          experiment: repository.experimentForRoast(roastId),
-          workItems: repository.workItemsForRoast(roastId),
-          comparisons: repository.comparisonsForRoast(roastId),
+          colours: await repository.coloursForRoast(roastId),
+          attachments: (await repository.attachmentsForRoast(roastId)).map(attachmentView),
+          experiment: await repository.experimentForRoast(roastId),
+          workItems: await repository.workItemsForRoast(roastId),
+          comparisons: await repository.comparisonsForRoast(roastId),
         }),
       );
     }
@@ -246,9 +249,9 @@ export const createEmpiricalRestHandler = (
     if (resource === "review/execution" && method === "PATCH") {
       const parsed = SetRoastExecutionRequestSchema.safeParse(await parseBody(request));
       if (!parsed.success) return malformed(parsed.error.issues[0]?.message);
-      return run(() =>
+      return run(async () =>
         RoastEmpiricalOutcomeSchema.parse(
-          service.setExecution(roastId, parsed.data.execution),
+          await service.setExecution(roastId, parsed.data.execution),
         ),
       );
     }
@@ -256,9 +259,9 @@ export const createEmpiricalRestHandler = (
     if (resource === "colour" && method === "POST") {
       const parsed = RecordColourRequestSchema.safeParse(await parseBody(request));
       if (!parsed.success) return malformed(parsed.error.issues[0]?.message);
-      return run(() =>
+      return run(async () =>
         RoastColourMeasurementSchema.parse(
-          service.recordColour(parsed.data.taskId, {
+          await service.recordColour(parsed.data.taskId, {
             roastId,
             value: parsed.data.value,
             scale: parsed.data.scale,
@@ -276,9 +279,9 @@ export const createEmpiricalRestHandler = (
     if (resource === "taste" && method === "POST") {
       const parsed = SaveTasteRequestSchema.safeParse(await parseBody(request));
       if (!parsed.success) return malformed(parsed.error.issues[0]?.message);
-      return run(() =>
+      return run(async () =>
         RoastEmpiricalOutcomeSchema.parse(
-          service.saveTaste(
+          await service.saveTaste(
             roastId,
             {
               // The contract validates the shape; the domain owns the closed
@@ -303,9 +306,9 @@ export const createEmpiricalRestHandler = (
     if (resource === "source" && method === "POST") {
       const parsed = AttestRoastSourceRequestSchema.safeParse(await parseBody(request));
       if (!parsed.success) return malformed(parsed.error.issues[0]?.message);
-      return run(() =>
+      return run(async () =>
         AttestRoastSourceResponseSchema.parse(
-          service.attestSource(
+          await service.attestSource(
             roastId,
             parsed.data.classification,
             parsed.data.note ?? null,

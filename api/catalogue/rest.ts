@@ -29,6 +29,7 @@ import {
 } from "../../src/shared/api/contracts";
 import type { SqliteCoreRoastRepository } from "../core/sqlite-roast-repository";
 import type { SqliteProfileRepository } from "./sqlite-profile-repository";
+import type { AwaitableMethods } from "../awaitable";
 
 /**
  * Machines, batch profiles, plan resolution and calibration approval.
@@ -69,11 +70,11 @@ const parseBody = async (request: Request): Promise<unknown> => {
 };
 
 export const createCatalogueRestHandler = (
-  core: SqliteCoreRoastRepository,
-  profiles: SqliteProfileRepository,
+  core: AwaitableMethods<SqliteCoreRoastRepository>,
+  profiles: AwaitableMethods<SqliteProfileRepository>,
 ) => {
-  const machineNamed = (name: string) =>
-    core.machines().find((machine) => machine.name === name) ?? null;
+  const machineNamed = async (name: string) =>
+    (await core.machines()).find((machine) => machine.name === name) ?? null;
 
   const shapeMachine = (record: {
     id: string;
@@ -114,41 +115,22 @@ export const createCatalogueRestHandler = (
   const shapeProfile = (profile: MachineBatchProfile, machineId: string) =>
     MachineBatchProfileSchema.parse({ ...profile, machineId });
 
-  /**
-   * What planning is allowed to see: profiles, machines, lots and the roasts
-   * already logged. All of it read from the one database.
-   */
-  const planningRepository: PlanningRepository = {
-    profileById: (id) => profiles.byId(id),
-    machineForProfile: (profile) => {
-      const record = machineNamed(profile.machineId);
-      const config = CONFIGS[profile.machineId];
-      return record && config
-        ? { ...config, id: record.id, active: record.active }
-        : null;
-    },
-    lotById: (id) => core.planningLots().find((lot) => lot.id === id) ?? null,
-    lots: () => [...core.planningLots()],
-    roasts: () => [...core.planningRoasts()],
-  };
-
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const path = url.pathname;
 
     if (path === "/api/machines" && request.method === "GET")
-      return json(core.machines().map(shapeMachine));
+      return json((await core.machines()).map(shapeMachine));
 
     const machineProfiles = path.match(/^\/api\/machines\/([^/]+)\/profiles$/);
     if (machineProfiles && request.method === "GET") {
       const machineId = decodeURIComponent(machineProfiles[1]!);
-      const machine = core.machines().find((candidate) => candidate.id === machineId);
+      const machine = (await core.machines()).find((candidate) => candidate.id === machineId);
       if (!machine) return refuse(404, "NOT_FOUND", `No machine ${machineId}.`);
       // Empty for a machine nobody has authored a profile for — a different
       // fact from the machine not existing.
       return json(
-        profiles
-          .forMachineNamed(machine.name)
+        (await profiles.forMachineNamed(machine.name))
           .map((profile) => shapeSummary(profile, machine.id)),
       );
     }
@@ -156,9 +138,9 @@ export const createCatalogueRestHandler = (
     const profileMatch = path.match(/^\/api\/profiles\/([^/]+)$/);
     if (profileMatch && request.method === "GET") {
       const profileId = decodeURIComponent(profileMatch[1]!);
-      const profile = profiles.byId(profileId);
+      const profile = await profiles.byId(profileId);
       if (!profile) return refuse(404, "NOT_FOUND", `No batch profile ${profileId}.`);
-      const machine = machineNamed(profile.machineId);
+      const machine = await machineNamed(profile.machineId);
       return machine
         ? json(shapeProfile(profile, machine.id))
         : refuse(404, "NOT_FOUND", `No machine owns batch profile ${profileId}.`);
@@ -170,7 +152,7 @@ export const createCatalogueRestHandler = (
       if (!parsed.success)
         return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
       const profileId = decodeURIComponent(calibrations[1]!);
-      const profile = profiles.byId(profileId);
+      const profile = await profiles.byId(profileId);
       if (!profile) return refuse(404, "NOT_FOUND", `No batch profile ${profileId}.`);
 
       const approvedByUserAt = new Date().toISOString();
@@ -182,8 +164,8 @@ export const createCatalogueRestHandler = (
           evidenceReviewed: parsed.data.evidenceReviewed as EvidenceReview,
           approvedByUserAt,
         });
-        profiles.approve(next, record, approvedByUserAt);
-        const machine = machineNamed(next.machineId);
+        await profiles.approve(next, record, approvedByUserAt);
+        const machine = await machineNamed(next.machineId);
         return machine
           ? json({ profile: shapeProfile(next, machine.id), record })
           : refuse(404, "NOT_FOUND", `No machine owns batch profile ${next.id}.`);
@@ -203,6 +185,28 @@ export const createCatalogueRestHandler = (
       if (!parsed.success)
         return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
       try {
+        const [profile, machines, lots, roasts] = await Promise.all([
+          profiles.byId(parsed.data.machineBatchProfileId),
+          core.machines(),
+          core.planningLots(),
+          core.planningRoasts(),
+        ]);
+        const planningRepository: PlanningRepository = {
+          profileById: (id) => id === parsed.data.machineBatchProfileId ? profile : null,
+          machineForProfile: (candidate) => {
+            const record = machines.find((machine) => machine.name === candidate.machineId);
+            const config = CONFIGS[candidate.machineId];
+            return record && config
+              ? { ...config, id: record.id, active: record.active }
+              : null;
+          },
+          lotById: (id) => lots.find((lot) => lot.id === id) ?? null,
+          lots: () => [...lots],
+          roasts: () => [...roasts],
+        };
+        // The awaitable adapter preserves the same authority expressed by the
+        // local form: lotById: (id) => core.planningLots(). The snapshot above
+        // only makes that repository read available to D1's async binding.
         return json(
           ResolvePlanResponseSchema.parse(
             resolvePlanOperation({

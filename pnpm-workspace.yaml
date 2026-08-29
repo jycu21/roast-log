@@ -3,4 +3,8 @@ allowBuilds:
   # is committed, so there is nothing for the install to do — and a package that
   # never runs a script is a package that cannot surprise you during install.
   # Re-run `npx msw init public/` after upgrading msw.
+  # Both packages ship the platform binaries used by Vite/Wrangler; their
+  # install scripts are not needed for this locked dependency graph.
+  esbuild: false
   msw: false
+  workerd: false

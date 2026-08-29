@@ -7,6 +7,7 @@ import {
   PatchGreenLotRequestSchema,
 } from "../../src/shared/api/contracts";
 import type { SqliteGreenLotRepository } from "./sqlite-lot-repository";
+import type { AwaitableMethods } from "../awaitable";
 
 /**
  * The green lot boundary: read, create, edit.
@@ -38,7 +39,7 @@ const parseBody = async (request: Request): Promise<unknown> => {
   }
 };
 
-export const createGreenLotRestHandler = (lots: SqliteGreenLotRepository) =>
+export const createGreenLotRestHandler = (lots: AwaitableMethods<SqliteGreenLotRepository>) =>
   async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -58,8 +59,8 @@ export const createGreenLotRestHandler = (lots: SqliteGreenLotRepository) =>
         return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed lot sort.");
       return json(
         GreenLotListResponseSchema.parse({
-          lots: lots.list(parsed.data ?? null),
-          processVocabulary: lots.processVocabulary(),
+          lots: await lots.list(parsed.data ?? null),
+          processVocabulary: await lots.processVocabulary(),
         }),
       );
     }
@@ -71,8 +72,8 @@ export const createGreenLotRestHandler = (lots: SqliteGreenLotRepository) =>
       try {
         return json(
           GreenLotDetailResponseSchema.parse({
-            lot: lots.create(parsed.data),
-            processVocabulary: lots.processVocabulary(),
+            lot: await lots.create(parsed.data),
+            processVocabulary: await lots.processVocabulary(),
           }),
           201,
         );
@@ -90,12 +91,12 @@ export const createGreenLotRestHandler = (lots: SqliteGreenLotRepository) =>
     const lotId = decodeURIComponent(match[1]!);
 
     if (request.method === "GET") {
-      const lot = lots.byId(lotId);
+      const lot = await lots.byId(lotId);
       return lot
         ? json(
             GreenLotDetailResponseSchema.parse({
               lot,
-              processVocabulary: lots.processVocabulary(),
+              processVocabulary: await lots.processVocabulary(),
             }),
           )
         : refuse(404, "NOT_FOUND", `No green lot ${lotId}.`);
@@ -108,8 +109,8 @@ export const createGreenLotRestHandler = (lots: SqliteGreenLotRepository) =>
       try {
         return json(
           GreenLotDetailResponseSchema.parse({
-            lot: lots.patch(lotId, parsed.data),
-            processVocabulary: lots.processVocabulary(),
+            lot: await lots.patch(lotId, parsed.data),
+            processVocabulary: await lots.processVocabulary(),
           }),
         );
       } catch (error) {

@@ -1,8 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
 
 # Cancel superseded runs on the same ref — a push during a build makes the
@@ -26,11 +24,4 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # The order §3 specifies. Cheapest checks first, so a lint failure does
-      # not wait on a build.
-      - run: pnpm lint
-      - run: pnpm deps:check
-      - run: pnpm typecheck
-      - run: pnpm test
-
-      - run: pnpm build
+      - run: pnpm verify

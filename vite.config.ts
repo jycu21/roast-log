@@ -25,6 +25,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  build: { outDir: "dist/client" },
   server: {
     proxy: {
       "/api": {
@@ -36,6 +37,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    exclude: ["worker/test/**", "node_modules/**", "dist/**"],
     restoreMocks: true,
     clearMocks: true,
   },

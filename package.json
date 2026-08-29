@@ -11,10 +11,15 @@
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run",
     "deps:check": "depcruise src --config .dependency-cruiser.cjs",
-    "verify": "pnpm lint && pnpm deps:check && pnpm typecheck && pnpm test && pnpm build",
+    "verify": "pnpm lint && pnpm deps:check && pnpm typecheck && pnpm test && pnpm build && pnpm verify:cloudflare",
     "api": "pnpm build:api && node dist/api/main.js",
     "build:api": "vite build --config vite.config.api.ts",
-    "dev:client": "vite"
+    "dev:client": "vite",
+    "dev:worker": "WRANGLER_LOG_PATH=.wrangler/logs WRANGLER_SEND_METRICS=false wrangler dev --local --x-provision=false --x-auto-create=false",
+    "d1:migrate:local": "WRANGLER_LOG_PATH=.wrangler/logs WRANGLER_SEND_METRICS=false wrangler d1 migrations apply roast-log-production --local --x-provision=false --x-auto-create=false",
+    "test:worker": "vitest run --config vitest.worker.config.ts",
+    "build:worker": "WRANGLER_LOG_PATH=.wrangler/logs WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir dist/worker --x-provision=false --x-auto-create=false",
+    "verify:cloudflare": "pnpm test:worker && pnpm build:worker"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.7.1",
@@ -27,6 +32,8 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.1.1",
+    "@cloudflare/workers-types": "^5.20260827.1",
     "@tanstack/react-router-devtools": "^1.167.0",
     "@tanstack/router-plugin": "^1.168.23",
     "@testing-library/jest-dom": "^7.0.0",
@@ -42,7 +49,8 @@
     "oxlint": "^1.75.0",
     "typescript": "~6.0.2",
     "vite": "^8.2.0",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "wrangler": "^4.127.0"
   },
   "msw": {
     "workerDirectory": [

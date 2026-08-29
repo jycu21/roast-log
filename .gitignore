@@ -33,3 +33,5 @@ dist-ssr
 
 # Router plugin scratch dir.
 .tanstack/
+.wrangler/
+.pnpm-store/

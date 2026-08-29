@@ -1,0 +1,332 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+
+import worker from "../index";
+import { ConcurrentWriteConflict } from "../../api/awaitable";
+import { storeAttachment } from "../../api/empirical/attachment-upload";
+import type { ArtifactStore } from "../../api/empirical/artifact-store-boundary";
+import type { PersistedRoastEmpiricalOutcome } from "../../src/entities/roast/empirical-outcome";
+import { emptyTechnicalAssessment } from "../../src/entities/roast/technical-assessment";
+import { D1EmpiricalRepository, createD1EmpiricalService } from "../d1-empirical-repository";
+import { D1RoastEventRepository } from "../d1-roast-event-repository";
+import { R2ArtifactStore } from "../r2-artifact-store";
+import type {
+  AcceptedRoastPlanSnapshot,
+  Machine,
+  MachineBatchProfileSummary,
+  ResolvePlanResponse,
+  RoastDetailRest,
+} from "../../src/shared/api/contracts";
+
+const call = async (method: string, path: string, body?: unknown) => {
+  const response = await worker.fetch(new Request(`https://worker.test${path}`, {
+    method,
+    ...(body === undefined ? {} : {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  }), env);
+  return { response, body: await response.clone().json() as unknown };
+};
+
+describe("Cloudflare runtime roasting loop", () => {
+  it("preserves the complete D1/R2 production path and its invariants", async () => {
+    const createdLot = await call("POST", "/api/lots", {
+      name: "Cloud Kenya Kiambu AA", origin: "Kenya", process: "Washed",
+      remainingGrams: 5000, densityGramsPerLitre: 705, moisturePct: 10.7,
+    });
+    expect(createdLot.response.status).toBe(201);
+    const lotId = (createdLot.body as { lot: { id: string } }).lot.id;
+
+    const machines = (await call("GET", "/api/machines")).body as Machine[];
+    const machine = machines.find((candidate) => candidate.name === "Kaleido M10")!;
+    const profiles = (await call("GET", `/api/machines/${machine.id}/profiles`))
+      .body as MachineBatchProfileSummary[];
+    const profileId = profiles.find((candidate) => candidate.nominalBatchSizeG === 800)!.id;
+
+    const resolved = (await call("POST", "/api/plans/resolve", {
+      machineBatchProfileId: profileId, greenLotId: lotId, cupGoal: "OMNI",
+    })).body as ResolvePlanResponse;
+    expect(resolved.status).toBe("RESOLVED");
+    if (resolved.status !== "RESOLVED") throw new Error("Plan did not resolve.");
+    const accepted: AcceptedRoastPlanSnapshot = {
+      resolution: resolved,
+      display: {
+        chargeBias: resolved.decision.finalChargeBias ?? "STANDARD", cupGoal: "OMNI",
+        chargeTempC: { low: "198", high: "202" }, drying: { low: "255", high: "275" },
+        maillard: { low: "190", high: "215" }, development: { low: "65", high: "80" },
+        deltaBtC: { low: "7", high: "10" }, referenceRoastId: null,
+      },
+      acceptedAt: "2026-08-29T09:55:00.000Z",
+    };
+
+    const created = await call("POST", "/api/roasts", {
+      greenLotId: lotId, newLotName: null, roasterId: machine.id,
+      machineBatchProfileId: profileId, roastDate: "2026-08-29",
+      greenInGrams: 1000, curvePhotoUrl: null, plan: accepted,
+    });
+    expect(created.response.status).toBe(201);
+    const roastId = (created.body as { roast: RoastDetailRest }).roast.id;
+    expect((created.body as { affected: { greenLotRemainingGrams: number } }).affected.greenLotRemainingGrams)
+      .toBe(4000);
+
+    const refusedCreate = await call("POST", "/api/roasts", {
+      greenLotId: lotId, newLotName: null, roasterId: "missing-machine",
+      machineBatchProfileId: profileId, roastDate: "2026-08-29",
+      greenInGrams: 700, curvePhotoUrl: null, plan: accepted,
+    });
+    expect(refusedCreate.response.status).toBe(422);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM roast_core").first<{ n: number }>())!.n)
+      .toBe(1);
+    expect((await env.DB.prepare("SELECT remaining_grams FROM green_lots WHERE id = ?")
+      .bind(lotId).first<{ remaining_grams: number }>())!.remaining_grams).toBe(4000);
+
+    // This create queues a new-lot INSERT before the missing-machine guard.
+    // The absent row proves a false guard rolls back the complete D1 batch,
+    // including statements that ran before the guard itself.
+    const failedAfterWrite = await call("POST", "/api/roasts", {
+      greenLotId: null, newLotName: "Guard Rollback Sentinel",
+      roasterId: "missing-machine", machineBatchProfileId: profileId,
+      roastDate: "2026-08-29", greenInGrams: 700, curvePhotoUrl: null,
+      plan: accepted,
+    });
+    expect(failedAfterWrite.response.status).toBe(422);
+    expect(await env.DB.prepare("SELECT id FROM green_lots WHERE name = ?")
+      .bind("Guard Rollback Sentinel").first()).toBeNull();
+
+    // Two deliberately stale empirical snapshots update independent axes.
+    // Field-scoped D1 writes must preserve every successful update.
+    const empirical = new D1EmpiricalRepository(env.DB);
+    const staleExecution = (await empirical.roast(roastId))!;
+    const staleDescriptive = structuredClone(staleExecution);
+    const staleTechnical = structuredClone(staleExecution);
+    const stalePreference = structuredClone(staleExecution);
+    const descriptive: NonNullable<PersistedRoastEmpiricalOutcome["descriptive"]> = {
+      structuredOutcomes: ["SWEET_AND_CLEAR"], flavourDescriptors: ["Blackcurrant"],
+      sweetness: 8, acidity: 8, bitterness: 1, body: 7, clarity: 8,
+      roastiness: 1, aftertaste: 8, notes: "Independent descriptive write.",
+    };
+    const preference: NonNullable<PersistedRoastEmpiricalOutcome["preference"]> = {
+      preference: "LIKED", targetFit: "GOOD_FIT", worksForBlack: true,
+      worksForMilk: false, approvedForRepeat: true, preferredReference: false,
+      notes: "Independent preference write.",
+    };
+    const technical = {
+      ...emptyTechnicalAssessment(),
+      assessedAt: "2026-08-29T09:58:00.000Z",
+    };
+    await empirical.saveRoast({ ...staleExecution, execution: "CLEAN" }, ["execution"]);
+    await empirical.saveRoast({ ...staleDescriptive, descriptive }, ["descriptive"]);
+    await empirical.saveRoast({ ...staleTechnical, technical }, ["technical"]);
+    await empirical.saveRoast({ ...stalePreference, preference }, ["preference"]);
+    expect(await empirical.roast(roastId)).toMatchObject({
+      execution: "CLEAN", descriptive, technical, preference,
+    });
+
+    const beforeSourceChange = (await empirical.roast(roastId))!;
+    await empirical.attestSource({
+      id: "attestation-concurrency", roastId,
+      previousClassification: "REAL_ARTIFACT",
+      newClassification: "MANUALLY_ATTESTED_REAL",
+      changedAt: "2026-08-29T09:59:00.000Z", note: "Concurrency regression.",
+    }, null);
+    await expect(empirical.saveRoast({
+      ...beforeSourceChange,
+      preference: { ...preference, notes: "Stale source write." },
+    }, ["preference"])).rejects.toBeInstanceOf(ConcurrentWriteConflict);
+    expect(await empirical.roast(roastId)).toMatchObject({
+      sourceClassification: "MANUALLY_ATTESTED_REAL",
+      execution: "CLEAN", descriptive, technical, preference,
+    });
+
+    for (const [milestone, occurredAt] of [
+      ["CHARGE", "2026-08-29T10:00:00.000Z"],
+      ["DRY_END", "2026-08-29T10:04:15.000Z"],
+      ["FIRST_CRACK_START", "2026-08-29T10:08:30.000Z"],
+      ["DROP", "2026-08-29T10:09:50.000Z"],
+    ] as const)
+      expect((await call("POST", `/api/roasts/${roastId}/events`, {
+        milestone, occurredAt, captureSource: "CAPTURED_LIVE",
+      })).response.status).toBe(200);
+
+    const duplicateDrop = await call("POST", `/api/roasts/${roastId}/events`, {
+      milestone: "DROP", occurredAt: "2026-08-29T10:10:00.000Z", captureSource: "CAPTURED_LIVE",
+    });
+    expect(duplicateDrop.response.status).toBe(422);
+    expect((await call("GET", `/api/roasts/${roastId}/events`)).body).toHaveLength(4);
+
+    // Force two loads at the same durable revision. A terminal save wins; B's
+    // stale non-terminal replacement must conflict without deleting A's DROP
+    // or regressing RESTING back to DRAFT.
+    const secondRoast = await call("POST", "/api/roasts", {
+      greenLotId: lotId, newLotName: null, roasterId: machine.id,
+      machineBatchProfileId: profileId, roastDate: "2026-08-29",
+      greenInGrams: 500, curvePhotoUrl: null, plan: accepted,
+    });
+    const concurrentRoastId = (secondRoast.body as { roast: RoastDetailRest }).roast.id;
+    await call("POST", `/api/roasts/${concurrentRoastId}/events`, {
+      milestone: "CHARGE", occurredAt: "2026-08-29T11:00:00.000Z",
+      captureSource: "CAPTURED_LIVE",
+    });
+    const eventRepository = new D1RoastEventRepository(env.DB);
+    const eventA = (await eventRepository.load(concurrentRoastId))!;
+    const eventB = (await eventRepository.load(concurrentRoastId))!;
+    expect(eventA.revision).toBe(eventB.revision);
+    const eventBase = {
+      roastId: concurrentRoastId, recordedAt: "2026-08-29T11:10:00.000Z",
+      captureSource: "CAPTURED_LIVE" as const,
+      initialCaptureSource: "CAPTURED_LIVE" as const,
+      correctedAt: null, retractedAt: null, observations: [], abortReason: null, note: null,
+    };
+    await eventRepository.save({
+      ...eventA.aggregate, status: "RESTING",
+      events: [...eventA.aggregate.events, {
+        ...eventBase, id: "event-concurrent-drop", milestone: "DROP",
+        atSeconds: 600, occurredAt: "2026-08-29T11:10:00.000Z",
+      }],
+    }, eventA.revision);
+    await expect(eventRepository.save({
+      ...eventB.aggregate, status: "DRAFT",
+      events: [...eventB.aggregate.events, {
+        ...eventBase, id: "event-stale-dry", milestone: "DRY_END",
+        atSeconds: 240, occurredAt: "2026-08-29T11:04:00.000Z",
+      }],
+    }, eventB.revision)).rejects.toBeInstanceOf(ConcurrentWriteConflict);
+    const afterStaleEvent = (await eventRepository.load(concurrentRoastId))!;
+    expect(afterStaleEvent.aggregate.status).toBe("RESTING");
+    expect(afterStaleEvent.aggregate.events.map((event) => event.id))
+      .toContain("event-concurrent-drop");
+    expect(afterStaleEvent.aggregate.events.map((event) => event.id))
+      .not.toContain("event-stale-dry");
+
+    const cupped = await call("POST", `/api/roasts/${roastId}/cupping`, {
+      score: { fragranceAroma: 8, flavour: 8.5, aftertaste: 8, acidity: 8.25,
+        body: 7.5, balance: 8, overall: 8.5 },
+      notes: "Blackcurrant and hard candy.", tastingNotes: ["Blackcurrant"],
+      primaryOutcome: "SWEET_AND_CLEAR",
+      approval: { cuppingVerdict: "APPROVED", isReference: true },
+    });
+    expect(cupped.response.status).toBe(200);
+    expect(cupped.body).toMatchObject({ cuppingVerdict: "APPROVED", isReference: true });
+
+    const next = (await call("POST", "/api/plans/resolve", {
+      machineBatchProfileId: profileId, greenLotId: lotId, cupGoal: "OMNI",
+    })).body as ResolvePlanResponse;
+    expect(next.status).toBe("RESOLVED");
+    expect(next.basis.kind).toBe("COPIED_FROM_REFERENCE");
+    expect(next.sameLotPlanBasis?.sourceRoastId).toBe(roastId);
+
+    const bytes = new TextEncoder().encode("private-r2-curve");
+    const upload = await worker.fetch(new Request(
+      `https://worker.test/api/roasts/${roastId}/attachments?kind=CURVE_SCREENSHOT`,
+      { method: "POST", headers: { "content-type": "image/png",
+        "x-artifact-filename": encodeURIComponent("curve.png") }, body: bytes },
+    ), env);
+    expect(upload.status).toBe(200);
+    const uploadBody = (await upload.json()) as { id: string; contentHash: string };
+    expect(uploadBody).not.toHaveProperty("storageKey");
+    const attachmentId = uploadBody.id;
+    const content = await worker.fetch(
+      new Request(`https://worker.test/api/attachments/${attachmentId}/content`), env,
+    );
+    expect(content.status).toBe(200);
+    expect(new Uint8Array(await content.arrayBuffer())).toEqual(bytes);
+
+    const secondUpload = await worker.fetch(new Request(
+      `https://worker.test/api/roasts/${roastId}/attachments?kind=CURVE_SCREENSHOT`,
+      { method: "POST", headers: { "content-type": "image/png",
+        "x-artifact-filename": encodeURIComponent("same-curve.png") }, body: bytes },
+    ), env);
+    expect(secondUpload.status).toBe(200);
+    const objects = await env.ARTIFACTS.list();
+    expect(objects.objects).toHaveLength(1);
+
+    const differentBytes = new TextEncoder().encode("different-private-r2-curve");
+    const differentUpload = await worker.fetch(new Request(
+      `https://worker.test/api/roasts/${roastId}/attachments?kind=CURVE_SCREENSHOT`,
+      { method: "POST", headers: { "content-type": "image/png",
+        "x-artifact-filename": encodeURIComponent("curve.png") }, body: differentBytes },
+    ), env);
+    const differentBody = await differentUpload.json() as { contentHash: string };
+    expect(differentUpload.status).toBe(200);
+    expect(differentBody.contentHash).not.toBe(uploadBody.contentHash);
+    expect((await env.ARTIFACTS.list()).objects).toHaveLength(2);
+
+    const sharedFailure = await worker.fetch(new Request(
+      "https://worker.test/api/roasts/missing-roast/attachments?kind=CURVE_SCREENSHOT",
+      { method: "POST", headers: { "content-type": "image/png",
+        "x-artifact-filename": encodeURIComponent("shared.png") }, body: bytes },
+    ), env);
+    expect(sharedFailure.status).toBe(404);
+    expect((await env.ARTIFACTS.list()).objects).toHaveLength(2);
+
+    const uniqueFailure = await worker.fetch(new Request(
+      "https://worker.test/api/roasts/missing-roast/attachments?kind=CURVE_SCREENSHOT",
+      { method: "POST", headers: { "content-type": "image/png",
+        "x-artifact-filename": encodeURIComponent("unique.png") },
+      body: new TextEncoder().encode("newly-created-then-refused") },
+    ), env);
+    expect(uniqueFailure.status).toBe(404);
+    expect(await env.DB.prepare("SELECT id FROM roast_attachments WHERE file_name = 'unique.png'")
+      .first()).toBeNull();
+    // Distributed rollback retains this harmless orphan: deleting it eagerly
+    // could race with another request adopting the same content hash.
+    expect((await env.ARTIFACTS.list()).objects).toHaveLength(3);
+
+    // Exact interleaving: A creates bytes, B adopts and commits metadata, then
+    // A's metadata write fails and executes its rollback decision.
+    const raceBytes = new TextEncoder().encode("concurrently-adopted-r2-object");
+    const r2 = new R2ArtifactStore(env.ARTIFACTS);
+    const createdByA = await r2.put(raceBytes);
+    expect(createdByA).toMatchObject({ created: true, rollbackDeletionSafe: false });
+    const adoptedByB = await worker.fetch(new Request(
+      `https://worker.test/api/roasts/${roastId}/attachments?kind=CURVE_SCREENSHOT`,
+      { method: "POST", headers: { "content-type": "application/octet-stream",
+        "x-artifact-filename": encodeURIComponent("adopted.bin") }, body: raceBytes },
+    ), env);
+    expect(adoptedByB.status).toBe(200);
+    const adoptedId = (await adoptedByB.json() as { id: string }).id;
+    let rollbackDeletes = 0;
+    const aStore: ArtifactStore = {
+      put: async () => createdByA,
+      read: (key) => r2.read(key),
+      remove: async (key) => { rollbackDeletes += 1; await r2.remove(key); },
+    };
+    await expect(storeAttachment(
+      { service: createD1EmpiricalService(empirical), store: aStore },
+      { roastId: "missing-roast", kind: "OTHER", fileName: "a.bin",
+        mediaType: "application/octet-stream", bytes: raceBytes },
+    )).rejects.toThrow(/No empirical roast/);
+    expect(rollbackDeletes).toBe(0);
+    const adoptedContent = await worker.fetch(
+      new Request(`https://worker.test/api/attachments/${adoptedId}/content`), env,
+    );
+    expect(new Uint8Array(await adoptedContent.arrayBuffer())).toEqual(raceBytes);
+
+    const attachmentCountBeforeFailedPut = (await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM roast_attachments",
+    ).first<{ n: number }>())!.n;
+    const failedPutStore: ArtifactStore = {
+      put: async () => { throw new Error("Injected R2 PUT failure."); },
+      read: (key) => r2.read(key), remove: (key) => r2.remove(key),
+    };
+    await expect(storeAttachment(
+      { service: createD1EmpiricalService(empirical), store: failedPutStore },
+      { roastId, kind: "OTHER", fileName: "never-stored.bin",
+        mediaType: "application/octet-stream", bytes: new Uint8Array([1, 2, 3]) },
+    )).rejects.toThrow(/Injected R2 PUT failure/);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM roast_attachments")
+      .first<{ n: number }>())!.n).toBe(attachmentCountBeforeFailedPut);
+
+    const review = await call("GET", `/api/roasts/${roastId}/review`);
+    for (const attachment of (review.body as { attachments: unknown[] }).attachments)
+      expect(attachment).not.toHaveProperty("storageKey");
+
+    const immutable = await env.DB.prepare(
+      "UPDATE roast_attachments SET file_name = 'changed' WHERE id = ?",
+    ).bind(attachmentId).run().then(() => false, () => true);
+    expect(immutable).toBe(true);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM atomic_guards").first<{ n: number }>())!.n)
+      .toBe(0);
+  });
+});

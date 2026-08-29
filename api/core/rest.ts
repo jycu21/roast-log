@@ -8,6 +8,7 @@ import {
   RoastListResponseSchema,
 } from "../../src/shared/api/contracts";
 import type { SqliteCoreRoastRepository } from "./sqlite-roast-repository";
+import type { AwaitableMethods } from "../awaitable";
 
 const json = (body: unknown, status = 200): Response =>
   Response.json(body, { status, headers: { "content-type": "application/json" } });
@@ -24,11 +25,11 @@ const body = async (request: Request): Promise<unknown> => {
 };
 
 /** Framework-neutral core-roast REST boundary. Event and review routes stay separate. */
-export const createCoreRoastRestHandler = (repository: SqliteCoreRoastRepository) =>
+export const createCoreRoastRestHandler = (repository: AwaitableMethods<SqliteCoreRoastRepository>) =>
   async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (url.pathname === "/api/roasts/context" && request.method === "GET")
-      return json(RoastContextSchema.parse(repository.context()));
+      return json(RoastContextSchema.parse(await repository.context()));
 
     if (url.pathname === "/api/roasts" && request.method === "GET") {
       let filter: unknown;
@@ -50,7 +51,7 @@ export const createCoreRoastRestHandler = (repository: SqliteCoreRoastRepository
       });
       if (!parsed.success)
         return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
-      return json(RoastListResponseSchema.parse(repository.list(parsed.data)));
+      return json(RoastListResponseSchema.parse(await repository.list(parsed.data)));
     }
 
     if (url.pathname === "/api/roasts" && request.method === "POST") {
@@ -58,7 +59,7 @@ export const createCoreRoastRestHandler = (repository: SqliteCoreRoastRepository
       if (!parsed.success)
         return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
       try {
-        return json(repository.create(parsed.data), 201);
+        return json(await repository.create(parsed.data), 201);
       } catch (error) {
         return refuse(422, "INVALID_REQUEST", error instanceof Error ? error.message : "Roast creation failed.");
       }
@@ -68,7 +69,7 @@ export const createCoreRoastRestHandler = (repository: SqliteCoreRoastRepository
     if (!match) return refuse(404, "NOT_FOUND", "No such REST route.");
     const roastId = decodeURIComponent(match[1]!);
     if (request.method === "GET") {
-      const detail = repository.detail(roastId);
+      const detail = await repository.detail(roastId);
       return detail
         ? json(RoastDetailRestSchema.parse(detail))
         : refuse(404, "NOT_FOUND", `No roast ${roastId}.`);
@@ -78,7 +79,7 @@ export const createCoreRoastRestHandler = (repository: SqliteCoreRoastRepository
       if (!parsed.success)
         return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
       try {
-        return json(RoastDetailRestSchema.parse(repository.patch(roastId, parsed.data)));
+        return json(RoastDetailRestSchema.parse(await repository.patch(roastId, parsed.data)));
       } catch (error) {
         const message = error instanceof Error ? error.message : "Roast update failed.";
         return message.startsWith("No roast")

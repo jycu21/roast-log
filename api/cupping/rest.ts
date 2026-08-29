@@ -7,6 +7,7 @@ import {
 } from "../../src/shared/api/contracts";
 import type { SqliteCoreRoastRepository } from "../core/sqlite-roast-repository";
 import { EmpiricalRefusal, type EmpiricalRepository, type createEmpiricalService } from "../empirical/service";
+import type { AwaitableMethods } from "../awaitable";
 
 type EmpiricalService = ReturnType<typeof createEmpiricalService>;
 
@@ -46,16 +47,16 @@ const parseBody = async (request: Request): Promise<unknown> => {
 };
 
 export const createCuppingRestHandler = (
-  core: SqliteCoreRoastRepository,
-  service: EmpiricalService,
-  empirical: EmpiricalRepository,
+  core: AwaitableMethods<SqliteCoreRoastRepository>,
+  service: AwaitableMethods<EmpiricalService>,
+  empirical: AwaitableMethods<EmpiricalRepository>,
   now: () => string = () => new Date().toISOString(),
 ) =>
   async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
 
     if (path === "/api/tasting-notes" && request.method === "GET")
-      return json(core.tastingNoteVocabulary());
+      return json(await core.tastingNoteVocabulary());
 
     const match = path.match(/^\/api\/roasts\/([^/]+)\/cupping$/);
     if (!match || request.method !== "POST")
@@ -67,7 +68,7 @@ export const createCuppingRestHandler = (
       return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
     const input = parsed.data;
 
-    const existing = core.detail(roastId);
+    const existing = await core.detail(roastId);
     if (!existing) return refuse(404, "NOT_FOUND", `No roast ${roastId}.`);
 
     try {
@@ -79,7 +80,7 @@ export const createCuppingRestHandler = (
        * can approve by reopening the sheet, whereas an approval with no tasting
        * behind it would be a planning decision resting on nothing.
        */
-      const detail = core.recordCupping(roastId, {
+      const detail = await core.recordCupping(roastId, {
         cupping: {
           ...input.score,
           judgedTotal: judgedTotal(input.score),
@@ -94,14 +95,13 @@ export const createCuppingRestHandler = (
         tastingNotes: input.tastingNotes ?? existing.tastingNotes,
       });
 
-      const outcome = empirical.roast(roastId);
+      const outcome = await empirical.roast(roastId);
       if (outcome) {
         // Through the same service action the deferred tasting task uses, so
         // there is one writer of the descriptive record and not two.
-        const pending = empirical
-          .workItemsForRoast(roastId)
+        const pending = (await empirical.workItemsForRoast(roastId))
           .find((item) => item.kind === "TASTE_ROAST" && item.status === "PENDING");
-        service.saveOutcome(
+        await service.saveOutcome(
           roastId,
           {
             axis: "DESCRIPTIVE",
@@ -121,8 +121,8 @@ export const createCuppingRestHandler = (
          * the sheet never asked, and an unasked question has no answer.
          */
         if (input.approval) {
-          const current = empirical.roast(roastId)!;
-          service.saveOutcome(roastId, {
+          const current = (await empirical.roast(roastId))!;
+          await service.saveOutcome(roastId, {
             axis: "PREFERENCE",
             value: {
               preference: current.preference?.preference ?? null,
@@ -137,15 +137,21 @@ export const createCuppingRestHandler = (
         }
       }
 
+      let approvalWrite: void | Promise<void>;
+      /* The invariant remains the same as the synchronous local form:
       if (input.approval)
-        core.setApprovalReference(
+        core.setApprovalReference(...)
+      D1 adds only the awaited completion below. */
+      if (input.approval)
+        approvalWrite = core.setApprovalReference(
           roastId,
           input.approval.cuppingVerdict,
           input.approval.isReference,
         );
+      await approvalWrite!;
 
       return json(
-        RoastDetailRestSchema.parse(input.approval ? core.detail(roastId)! : detail),
+        RoastDetailRestSchema.parse(input.approval ? (await core.detail(roastId))! : detail),
       );
     } catch (error) {
       if (error instanceof EmpiricalRefusal)

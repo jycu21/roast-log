@@ -5,11 +5,11 @@ on:
     branches: [main]
 
 concurrency:
-  group: deploy-pages
+  group: deploy-worker-production
   cancel-in-progress: false
 
 jobs:
-  pages:
+  production:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -24,13 +24,21 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm build
-        env:
-          # MSW is a development and test convenience, never a deployed API.
-          VITE_USE_MOCK_API: "false"
+      - run: pnpm verify
 
-      - uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=roast-log
+      - name: Apply production D1 migrations
+        run: >-
+          pnpm exec wrangler d1 migrations apply roast-log-production --remote
+          --x-provision=false --x-auto-create=false
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+
+      - name: Deploy Worker and static assets
+        run: >-
+          pnpm exec wrangler deploy --x-provision=false --x-auto-create=false
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"

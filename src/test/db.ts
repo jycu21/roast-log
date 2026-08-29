@@ -408,6 +408,7 @@ export const mockArtifactStore: ArtifactStore = {
       contentHash,
       byteSize: bytes.byteLength,
       created,
+      rollbackDeletionSafe: true,
     } satisfies StoredArtifact);
   },
   read: (storageKey) => {

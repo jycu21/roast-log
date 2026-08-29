@@ -3,7 +3,26 @@
 A roast log for one roastery: plan a roast against a machine batch profile, run
 it, record what actually happened, taste it, compare it, and keep the evidence.
 
-Everything runs locally. There is no cloud service, no account and no telemetry.
+The verified development runtime remains local. Production is a separate
+Cloudflare deployment adapter; there is no local/cloud synchronization and no
+telemetry.
+
+## Architecture
+
+Local and test:
+
+```text
+React → Node HTTP API → SQLite → FilesystemArtifactStore
+```
+
+Production:
+
+```text
+React static assets + Worker (one Workers deployment) → D1 + private R2
+```
+
+SQLite is development/test authority. D1 is production authority. Neither
+copies into, merges with, or falls back to the other.
 
 ## Run it
 
@@ -102,12 +121,16 @@ pointing something else at the log.
 ## Tests
 
 ```sh
-pnpm verify     # lint, boundaries, types, tests, client build, API build
+pnpm verify     # local verification plus Workers/D1/R2 runtime test and dry-run
 pnpm test       # tests only
+pnpm test:worker # real local Workers runtime with isolated local D1 and R2
 ```
 
 Tests never touch `~/.roast-log`: every one that needs persistence creates a
 temporary directory and deletes it afterwards.
+
+Cloudflare setup, deployment, migrations, local Worker development, and
+backup/export are documented in [docs/cloudflare-deployment.md](docs/cloudflare-deployment.md).
 
 ## Layout
 
@@ -125,5 +148,7 @@ api/            the local service
   catalogue/    machines, batch profiles, plan resolution, calibration
   worklist/     current work and attention read model
 scripts/dev.mjs both processes, one command
+worker/         Cloudflare-only composition root and D1/R2 adapters
+migrations/     forward-only D1 SQL migrations
 docs/           the decisions behind all of it
 ```

@@ -2,6 +2,22 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, rmSync, statSync, writeFileSync, readFileSync } from "node:fs";
 import { isAbsolute, join, resolve, sep } from "node:path";
 
+import {
+  ArtifactStoreError,
+  isValidStorageKey,
+  storageKeyFor,
+  type ArtifactStore,
+  type StoredArtifact,
+} from "./artifact-store-boundary";
+
+export {
+  ArtifactStoreError,
+  isValidStorageKey,
+  storageKeyFor,
+  type ArtifactStore,
+  type StoredArtifact,
+} from "./artifact-store-boundary";
+
 /**
  * Immutable bytes on the local filesystem, addressed by their own content.
  *
@@ -23,28 +39,6 @@ import { isAbsolute, join, resolve, sep } from "node:path";
  * another one, and the record it replaces stays readable.
  */
 
-export interface StoredArtifact {
-  storageKey: string;
-  contentHash: string;
-  byteSize: number;
-  /** False when these exact bytes were already stored. Rollback must not delete those. */
-  created: boolean;
-}
-
-export interface ArtifactStore {
-  put(bytes: Uint8Array): Promise<StoredArtifact>;
-  read(storageKey: string): Promise<Uint8Array>;
-  /** Undo of a `put` that created the file. Never a way to delete evidence. */
-  remove(storageKey: string): Promise<void>;
-}
-
-export class ArtifactStoreError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ArtifactStoreError";
-  }
-}
-
 export const sha256Hex = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
 
@@ -52,11 +46,6 @@ export const sha256Hex = (bytes: Uint8Array): string =>
  * Two nesting levels so one directory never holds a hundred thousand entries.
  * Both come from the hash, so the whole key is 64 hex characters and slashes.
  */
-export const storageKeyFor = (contentHash: string): string =>
-  `${contentHash.slice(0, 2)}/${contentHash.slice(2, 4)}/${contentHash}`;
-
-const KEY_PATTERN = /^[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{64}$/;
-
 /**
  * The only gate between a stored key and a filesystem path.
  *
@@ -64,9 +53,6 @@ const KEY_PATTERN = /^[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{64}$/;
  * is a key, so `..`, an absolute path, a URL-encoded separator and a symlink
  * name all fail the same way — by not being 64 hex characters.
  */
-export const isValidStorageKey = (key: string): boolean =>
-  KEY_PATTERN.test(key) && !isAbsolute(key);
-
 export class FilesystemArtifactStore implements ArtifactStore {
   readonly #root: string;
   readonly #temporary: string;
@@ -96,6 +82,7 @@ export class FilesystemArtifactStore implements ArtifactStore {
         contentHash,
         byteSize: bytes.byteLength,
         created: false,
+        rollbackDeletionSafe: true,
       });
 
     const staging = join(this.#temporary, randomUUID());
@@ -112,6 +99,7 @@ export class FilesystemArtifactStore implements ArtifactStore {
       contentHash,
       byteSize: bytes.byteLength,
       created: true,
+      rollbackDeletionSafe: true,
     });
   }
 
@@ -135,7 +123,7 @@ export class FilesystemArtifactStore implements ArtifactStore {
    * the failure they guard against is somebody loosening the pattern later.
    */
   #resolveKey(storageKey: string): string {
-    if (!isValidStorageKey(storageKey))
+    if (!isValidStorageKey(storageKey) || isAbsolute(storageKey))
       throw new ArtifactStoreError(`Refusing an artifact locator: ${storageKey}`);
     const path = resolve(this.#root, storageKey);
     if (!path.startsWith(this.#root + sep))

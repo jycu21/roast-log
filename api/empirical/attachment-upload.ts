@@ -1,6 +1,7 @@
 import type { AttachmentKind, RoastAttachment } from "../../src/entities/roast/empirical-outcome";
-import type { ArtifactStore } from "./artifact-store";
+import type { ArtifactStore } from "./artifact-store-boundary";
 import { EmpiricalRefusal, type createEmpiricalService } from "./service";
+import type { AwaitableMethods } from "../awaitable";
 
 type EmpiricalService = ReturnType<typeof createEmpiricalService>;
 
@@ -27,16 +28,19 @@ export interface AttachmentUpload {
  *   bytes → metadata   a crash between them leaves an unreferenced file. That
  *                      is invisible, harmless, and cleaned up below anyway.
  *
- * So this writes the file, inserts the row, and deletes the file if the insert
- * refuses. The delete is skipped when the store reports the bytes were already
- * there: those belong to an earlier attachment and are not ours to remove.
+ * So this writes the file, then inserts the row. Local storage can delete a
+ * newly-created file if the insert refuses. Distributed content-addressed
+ * storage may retain the object: another request can adopt the hash between
+ * PUT and refusal, and a harmless orphan is safer than deleting referenced
+ * evidence. The store reports whether immediate rollback deletion is safe.
  *
- * This is a local filesystem beside a local SQLite file. It does not need, and
- * deliberately does not get, a distributed transaction.
+ * There is deliberately no pretend distributed transaction between metadata
+ * and bytes; each store chooses the rollback action its concurrency model can
+ * actually guarantee.
  */
 export const storeAttachment = async (
   dependencies: {
-    service: EmpiricalService;
+    service: AwaitableMethods<EmpiricalService>;
     store: ArtifactStore;
     now?: () => string;
   },
@@ -53,7 +57,7 @@ export const storeAttachment = async (
 
   const stored = await dependencies.store.put(upload.bytes);
   try {
-    return dependencies.service.attach(
+    return await dependencies.service.attach(
       {
         roastId: upload.roastId,
         kind: upload.kind,
@@ -75,7 +79,8 @@ export const storeAttachment = async (
       upload.taskId,
     );
   } catch (error) {
-    if (stored.created) await dependencies.store.remove(stored.storageKey);
+    if (stored.created && stored.rollbackDeletionSafe)
+      await dependencies.store.remove(stored.storageKey);
     throw error;
   }
 };
@@ -87,10 +92,13 @@ export const storeAttachment = async (
  * file. Saying so is better than a 404 that reads as "this artifact is lost".
  */
 export const readAttachment = async (
-  dependencies: { service: { attachment(id: string): RoastAttachment | null }; store: ArtifactStore },
+  dependencies: {
+    service: { attachment(id: string): RoastAttachment | null | Promise<RoastAttachment | null> };
+    store: ArtifactStore;
+  },
   attachmentId: string,
 ): Promise<{ attachment: RoastAttachment; bytes: Uint8Array }> => {
-  const attachment = dependencies.service.attachment(attachmentId);
+  const attachment = await dependencies.service.attachment(attachmentId);
   if (!attachment) throw new EmpiricalRefusal(`No attachment ${attachmentId}.`);
   if (attachment.storageKey === null)
     throw new EmpiricalRefusal(
