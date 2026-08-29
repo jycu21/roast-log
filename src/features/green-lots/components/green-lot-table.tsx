@@ -109,14 +109,17 @@ export function GreenLotTable() {
           className="flex cursor-pointer items-center gap-3 bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass"
         >
           {/* Two boxes, because the glyph has two different centres to satisfy.
-              The OUTER span carries no offset at all, so `items-center` leaves
-              equal space above and below it — it is centred as a box. The INNER
-              one is translated, because a `+` is drawn about 0.1em below the
-              middle of its own line box and would otherwise read low against
-              the caps beside it. A transform does not affect layout, so nudging
-              the glyph cannot pull the box off centre again — which is exactly
-              what the design's `margin: -2px` did. */}
-          <span className="block text-19 leading-normal font-normal tracking-normal">
+              The OUTER span has a ZERO line box, so the 19px `+` adds width to
+              the button without adding height: the label's own line box is the
+              only thing setting it, exactly as on the Log roast button, and the
+              two primary actions come out the same height on every page. The
+              glyph overflows that empty box symmetrically and `items-center`
+              centres it against the caps. The INNER span is translated, because
+              a `+` is drawn about 0.1em below the middle of its own line box and
+              would otherwise read low. A transform does not affect layout, so
+              nudging the glyph cannot pull the box off centre again — which is
+              exactly what the design's `margin: -2px` did. */}
+          <span className="block text-19 leading-[0] font-normal tracking-normal">
             <span className="block -translate-y-[0.1em]">+</span>
           </span>
           <span className="-mr-[0.12em] block">Add green lot</span>

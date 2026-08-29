@@ -8,6 +8,7 @@ import { ShellStats } from "../features/roasts/components/shell-stats";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
 import { QuickEntryIntentProvider } from "../shared/nav/quick-entry-intent-provider";
 import { RouteNotFound } from "../shared/ui/route-states";
+import { RouteTransition } from "../shared/ui/route-transition";
 
 /**
  * The persistent shell. Four tabs, four top-level routes — the design's own
@@ -79,8 +80,14 @@ function RootShell() {
           </div>
         </nav>
 
-        {/* The bar is fixed, so the page needs room to scroll clear of it. */}
-        <div className={showTabs ? "pb-[76px] lg:pb-0" : undefined}>
+        {/* The bar is fixed, so the page needs room to scroll clear of it.
+            `relative` is the transition panel's containing block: the curtain
+            covers the routed page and nothing else, so both navs stay visible
+            and clickable while a section loads. */}
+        <div
+          className={`relative ${showTabs ? "pb-[76px] lg:pb-0" : ""}`.trim()}
+        >
+          <RouteTransition />
           <Outlet />
         </div>
 
