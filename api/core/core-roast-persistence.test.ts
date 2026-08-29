@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { authoredStartingProfiles } from "../../src/entities/roast/batch-profile";
 import { M10_CONFIG } from "../../src/entities/roast/machine";
-import { createRoastEventService } from "../../src/entities/roast/roast-event";
+import {
+  createRoastEventService,
+  migrateLegacyRoastTiming,
+} from "../../src/entities/roast/roast-event";
 import {
   resolvePlanOperation,
   type PlanningRepository,
@@ -249,6 +252,55 @@ describe("durable core roast REST cutover", () => {
     expect(() => core.patch(roast.id, {
       firstCrackSeconds: 1,
     } as never)).toThrow();
+    core.close();
+  });
+
+  it("patches status and notes without rewriting historical event timing", () => {
+    const directory = mkdtempSync(join(tmpdir(), "core-roast-legacy-status-"));
+    directories.push(directory);
+    const path = join(directory, "roast-log.sqlite");
+    const core = new SqliteCoreRoastRepository(path);
+    core.putLot({ ...lot, remainingGrams: 5000 });
+    core.putMachine(machine);
+    const roastId = core.create(createInput()).roast.id;
+    core.patch(roastId, { status: "RESTING" });
+
+    const eventRepository = new SqliteRoastEventRepository(path);
+    migrateLegacyRoastTiming(
+      eventRepository,
+      roastId,
+      { firstCrackSeconds: 510, dropSeconds: 590 },
+      "2026-08-01T10:10:00.000Z",
+    );
+    const eventService = createRoastEventService(eventRepository);
+    const before = eventService.list(roastId);
+    expect(before).toEqual([
+      expect.objectContaining({
+        milestone: "FIRST_CRACK_START",
+        atSeconds: 510,
+        occurredAt: null,
+        captureSource: "LEGACY_UNVERIFIED",
+      }),
+      expect.objectContaining({
+        milestone: "DROP",
+        atSeconds: 590,
+        occurredAt: null,
+        captureSource: "LEGACY_UNVERIFIED",
+      }),
+    ]);
+
+    expect(core.patch(roastId, { status: "READY" }).status).toBe("READY");
+    expect(eventService.list(roastId)).toEqual(before);
+    expect(eventService.list(roastId).some((event) => event.milestone === "CHARGE"))
+      .toBe(false);
+
+    expect(core.patch(roastId, {
+      status: "RESTING",
+      notes: "Status and notes only.",
+    })).toMatchObject({ status: "RESTING", notes: "Status and notes only." });
+    expect(eventService.list(roastId)).toEqual(before);
+
+    eventRepository.close();
     core.close();
   });
 

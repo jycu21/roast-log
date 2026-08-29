@@ -30,6 +30,121 @@ const call = async (method: string, path: string, body?: unknown) => {
 };
 
 describe("Cloudflare runtime roasting loop", () => {
+  it("patches historical status and notes without touching legacy D1 events", async () => {
+    const createdLot = await call("POST", "/api/lots", {
+      name: "D1 Historical Status Lot",
+      origin: "Malaysia",
+      process: "Washed",
+      remainingGrams: 2000,
+      densityGramsPerLitre: null,
+      moisturePct: null,
+    });
+    expect(createdLot.response.status).toBe(201);
+    const lotId = (createdLot.body as { lot: { id: string } }).lot.id;
+    const machines = (await call("GET", "/api/machines")).body as Machine[];
+    const machine = machines.find((candidate) => candidate.name === "Kaleido M10")!;
+    const created = await call("POST", "/api/roasts", {
+      greenLotId: lotId,
+      newLotName: null,
+      roasterId: machine.id,
+      machineBatchProfileId: null,
+      roastDate: "2026-08-01",
+      greenInGrams: 600,
+      curvePhotoUrl: null,
+    });
+    expect(created.response.status).toBe(201);
+    const roastId = (created.body as { roast: RoastDetailRest }).roast.id;
+    expect((await call("PATCH", `/api/roasts/${roastId}`, {
+      status: "RESTING",
+    })).response.status).toBe(200);
+
+    const legacy = (id: string, milestone: string, atSeconds: number) =>
+      env.DB.prepare(`INSERT INTO roast_events (
+        id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
+        capture_source, initial_capture_source, corrected_at, retracted_at,
+        observations_json, abort_reason, note
+      ) VALUES (?, ?, ?, ?, NULL, ?, 'LEGACY_UNVERIFIED',
+        'LEGACY_UNVERIFIED', NULL, NULL, '[]', NULL, NULL)`)
+        .bind(id, roastId, milestone, atSeconds, "2026-08-01T10:10:00.000Z");
+    await env.DB.batch([
+      legacy("legacy-fc", "FIRST_CRACK_START", 510),
+      legacy("legacy-drop", "DROP", 590),
+    ]);
+    const eventRows = () => env.DB.prepare(
+      "SELECT * FROM roast_events WHERE roast_id = ? ORDER BY id",
+    ).bind(roastId).all().then((result) => result.results);
+    const before = await eventRows();
+    expect(before).toEqual([
+      expect.objectContaining({
+        id: "legacy-drop",
+        milestone: "DROP",
+        at_seconds: 590,
+        occurred_at: null,
+        capture_source: "LEGACY_UNVERIFIED",
+      }),
+      expect.objectContaining({
+        id: "legacy-fc",
+        milestone: "FIRST_CRACK_START",
+        at_seconds: 510,
+        occurred_at: null,
+        capture_source: "LEGACY_UNVERIFIED",
+      }),
+    ]);
+
+    const ready = await call("PATCH", `/api/roasts/${roastId}`, { status: "READY" });
+    expect(ready.response.status).toBe(200);
+    expect(ready.body).toMatchObject({ status: "READY" });
+    expect(await eventRows()).toEqual(before);
+
+    const withNotes = await call("PATCH", `/api/roasts/${roastId}`, {
+      status: "RESTING",
+      notes: "Status and notes only.",
+    });
+    expect(withNotes.response.status).toBe(200);
+    expect(withNotes.body).toMatchObject({
+      status: "RESTING",
+      notes: "Status and notes only.",
+    });
+    expect(await eventRows()).toEqual(before);
+    expect((await call("GET", `/api/roasts/${roastId}/events`)).body).toEqual([
+      expect.objectContaining({
+        id: "legacy-fc",
+        captureSource: "LEGACY_UNVERIFIED",
+        occurredAt: null,
+      }),
+      expect.objectContaining({
+        id: "legacy-drop",
+        captureSource: "LEGACY_UNVERIFIED",
+        occurredAt: null,
+      }),
+    ]);
+
+    const replacement = await call("POST", `/api/roasts/${roastId}/events`, {
+      milestone: "FIRST_CRACK_START",
+      occurredAt: "2026-08-01T10:09:00.000Z",
+      captureSource: "ENTERED_AFTERWARD",
+    });
+    expect(replacement.response.status).toBe(422);
+    expect(replacement.body).toMatchObject({
+      error: {
+        code: "INVALID_ACTION",
+        message: "This roast has not been charged, so there is nothing to measure from.",
+      },
+    });
+    expect(await eventRows()).toEqual(before);
+
+    const timingInPatch = await call("PATCH", `/api/roasts/${roastId}`, {
+      firstCrackSeconds: 540,
+    });
+    expect(timingInPatch.response.status).toBe(400);
+    expect(await eventRows()).toEqual(before);
+
+    // This Worker suite shares one Miniflare storage instance across its tests.
+    // Remove only this test's fixture so the full-loop test still starts empty.
+    await env.DB.prepare("DELETE FROM roasts WHERE id = ?").bind(roastId).run();
+    await env.DB.prepare("DELETE FROM green_lots WHERE id = ?").bind(lotId).run();
+  });
+
   it("preserves the complete D1/R2 production path and its invariants", async () => {
     const createdLot = await call("POST", "/api/lots", {
       name: "Cloud Kenya Kiambu AA", origin: "Kenya", process: "Washed",

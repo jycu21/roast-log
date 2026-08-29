@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../../test/render";
-import { empiricalStore } from "../../../../test/db";
+import {
+  db,
+  empiricalStore,
+  roastEventStore,
+} from "../../../../test/db";
 
 /**
  * The comparison strip and execution assessment, against seeded state.
@@ -15,6 +19,218 @@ const openEdit = async (roastId: string) => {
   renderApp(`/roasts/${roastId}/edit`);
   return screen.findByRole("dialog");
 };
+
+describe("historical timing stays untouched by unrelated edits", () => {
+  const captureRequests = () => {
+    const requests: Array<{ method: string; path: string; body: unknown }> = [];
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" || input instanceof URL
+          ? new URL(String(input), window.location.href)
+          : new URL(input.url, window.location.href);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      requests.push({
+        method,
+        path: url.pathname,
+        body:
+          method === "PATCH" && typeof init?.body === "string"
+            ? JSON.parse(init.body)
+            : null,
+      });
+      return realFetch(input, init);
+    });
+    return requests;
+  };
+
+  it("moves a resting legacy roast to ready without synchronizing its events", async () => {
+    const user = userEvent.setup();
+    const requests = captureRequests();
+    const before = structuredClone(roastEventStore.forRoast("roast-13"));
+    expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("RESTING");
+    expect(before).toEqual([
+      expect.objectContaining({
+        milestone: "FIRST_CRACK_START",
+        atSeconds: 532,
+        occurredAt: null,
+        captureSource: "LEGACY_UNVERIFIED",
+      }),
+      expect.objectContaining({
+        milestone: "DROP",
+        atSeconds: 614,
+        occurredAt: null,
+        captureSource: "LEGACY_UNVERIFIED",
+      }),
+    ]);
+
+    const dialog = await openEdit("roast-13");
+    await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
+
+    await waitFor(() =>
+      expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("READY"),
+    );
+    expect(roastEventStore.forRoast("roast-13")).toEqual(before);
+    expect(requests.filter(
+      (request) => request.path.includes("/events") && request.method !== "GET",
+    )).toEqual([]);
+    expect(requests.filter((request) => request.method === "PATCH")).toEqual([
+      {
+        method: "PATCH",
+        path: "/api/roasts/roast-13",
+        body: { status: "READY" },
+      },
+    ]);
+    expect(roastEventStore.forRoast("roast-13").some(
+      (event) => event.milestone === "CHARGE",
+    )).toBe(false);
+  });
+
+  it("allows a harmless save as resting without timing validation", async () => {
+    const user = userEvent.setup();
+    const requests = captureRequests();
+    const before = structuredClone(roastEventStore.forRoast("roast-13"));
+    const dialog = await openEdit("roast-13");
+
+    await user.click(within(dialog).getByRole("button", { name: "Save as resting" }));
+
+    await waitFor(() =>
+      expect(requests.filter((request) => request.method === "PATCH")).toEqual([
+        {
+          method: "PATCH",
+          path: "/api/roasts/roast-13",
+          body: { status: "RESTING" },
+        },
+      ]),
+    );
+    expect(roastEventStore.forRoast("roast-13")).toEqual(before);
+    expect(screen.queryByText(/no observed CHARGE/)).not.toBeInTheDocument();
+  });
+
+  it("saves another roast field without treating loaded timing as dirty", async () => {
+    const user = userEvent.setup();
+    const requests = captureRequests();
+    const before = structuredClone(roastEventStore.forRoast("roast-13"));
+    const dialog = await openEdit("roast-13");
+
+    const roastedOut = within(dialog).getByLabelText(/^Roasted out/);
+    await user.clear(roastedOut);
+    await user.type(roastedOut, "500");
+    await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
+
+    await waitFor(() =>
+      expect(db.roasts.find((roast) => roast.id === "roast-13")).toMatchObject({
+        status: "READY",
+        roastedOutGrams: 500,
+      }),
+    );
+    expect(roastEventStore.forRoast("roast-13")).toEqual(before);
+    expect(requests.filter(
+      (request) => request.path.includes("/events") && request.method !== "GET",
+    )).toEqual([]);
+    expect(requests.filter((request) => request.method === "PATCH")).toEqual([
+      {
+        method: "PATCH",
+        path: "/api/roasts/roast-13",
+        body: { status: "READY", roastedOutGrams: 500 },
+      },
+    ]);
+  });
+
+  it("does not validate timing re-entered to its stored value while events load", async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ method: string; path: string; body: unknown }> = [];
+    const realFetch = globalThis.fetch;
+    let releaseEvents: () => void = () => {};
+    const eventsGate = new Promise<void>((resolve) => {
+      releaseEvents = resolve;
+    });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" || input instanceof URL
+          ? new URL(String(input), window.location.href)
+          : new URL(input.url, window.location.href);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      requests.push({
+        method,
+        path: url.pathname,
+        body:
+          method === "PATCH" && typeof init?.body === "string"
+            ? JSON.parse(init.body)
+            : null,
+      });
+      if (method === "GET" && url.pathname.endsWith("/events")) await eventsGate;
+      return realFetch(input, init);
+    });
+    const before = structuredClone(roastEventStore.forRoast("roast-13"));
+    const dialog = await openEdit("roast-13");
+    const firstCrack = within(dialog).getByLabelText(/^First crack\s*min$/);
+
+    await user.clear(firstCrack);
+    await user.type(firstCrack, "8:52");
+    await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
+
+    await waitFor(() =>
+      expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("READY"),
+    );
+    expect(roastEventStore.forRoast("roast-13")).toEqual(before);
+    expect(requests.filter((request) => request.method !== "GET")).toEqual([
+      {
+        method: "PATCH",
+        path: "/api/roasts/roast-13",
+        body: { status: "READY" },
+      },
+    ]);
+    expect(screen.queryByText(/no observed CHARGE/)).not.toBeInTheDocument();
+    releaseEvents();
+  });
+
+  it("allows a legacy timing value to be removed without a charge", async () => {
+    const user = userEvent.setup();
+    const requests = captureRequests();
+    const before = structuredClone(roastEventStore.forRoast("roast-13"));
+    const dropBefore = before.find((event) => event.milestone === "DROP")!;
+    const dialog = await openEdit("roast-13");
+    const firstCrack = within(dialog).getByLabelText(/^First crack\s*min$/);
+
+    await user.clear(firstCrack);
+    await user.click(within(dialog).getByRole("button", { name: "Save as resting" }));
+
+    await waitFor(() =>
+      expect(roastEventStore.forRoast("roast-13")).toEqual([dropBefore]),
+    );
+    expect(requests.filter((request) => request.method === "DELETE")).toEqual([
+      expect.objectContaining({
+        path: `/api/roasts/roast-13/events/${before[0]!.id}`,
+      }),
+    ]);
+    expect(requests.filter((request) => request.method === "POST")).toEqual([]);
+    expect(screen.queryByText(/no observed CHARGE/)).not.toBeInTheDocument();
+  });
+
+  it("still refuses a legacy timing replacement without a factual charge", async () => {
+    const user = userEvent.setup();
+    const requests = captureRequests();
+    const before = structuredClone(roastEventStore.forRoast("roast-13"));
+    const dialog = await openEdit("roast-13");
+    await waitFor(() =>
+      expect(requests.some(
+        (request) => request.method === "GET" && request.path.endsWith("/events"),
+      )).toBe(true),
+    );
+
+    const firstCrack = within(dialog).getByLabelText(/^First crack\s*min$/);
+    await user.clear(firstCrack);
+    await user.type(firstCrack, "9:00");
+    await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
+
+    expect(await within(dialog).findByText(
+      "This historical roast has no observed CHARGE. Its legacy offset may be removed, but a replacement needs a factual charge time.",
+    )).toBeInTheDocument();
+    expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("RESTING");
+    expect(roastEventStore.forRoast("roast-13")).toEqual(before);
+    expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+  });
+});
 
 describe("the comparison strip", () => {
   it("reads batch 10 against its saved plan", async () => {

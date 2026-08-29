@@ -56,6 +56,8 @@ type FieldKey =
   | "dropSeconds"
   | "dropTempC";
 
+type TimingFieldKey = Extract<FieldKey, "firstCrackSeconds" | "dropSeconds">;
+
 const FIELDS: {
   key: FieldKey;
   label: string;
@@ -168,6 +170,17 @@ export function RoastEditForm({
     return raw === "" ? undefined : parseField(field.kind, raw);
   };
 
+  const storedValueOf = (key: FieldKey): number | null =>
+    key === "firstCrackSeconds"
+      ? roast.timing.firstCrackSeconds
+      : key === "dropSeconds"
+        ? roast.timing.dropSeconds
+        : roast[key] ?? null;
+
+  /** A touched field is dirty only while its parsed value differs from storage. */
+  const fieldChanged = (key: FieldKey): boolean =>
+    draft[key] !== undefined && (valueOf(key) ?? null) !== storedValueOf(key);
+
   const preview = {
     greenInGrams: valueOf("greenInGrams") ?? null,
     roastedOutGrams: valueOf("roastedOutGrams") ?? null,
@@ -195,7 +208,7 @@ export function RoastEditForm({
   };
 
   const syncTiming = async (
-    key: "firstCrackSeconds" | "dropSeconds",
+    key: TimingFieldKey,
     milestone: Extract<RoastMilestone, "FIRST_CRACK_START" | "DROP">,
   ) => {
     if (draft[key] === undefined) return;
@@ -226,11 +239,15 @@ export function RoastEditForm({
       const input: PatchRoastRequest = { status: nextStatus };
       for (const field of FIELDS) {
         if (field.key === "firstCrackSeconds" || field.key === "dropSeconds") continue;
+        if (!fieldChanged(field.key)) continue;
         input[field.key] = valueOf(field.key) ?? null;
       }
-      input.roasterId = currentRoasterId;
-      await syncTiming("firstCrackSeconds", "FIRST_CRACK_START");
-      await syncTiming("dropSeconds", "DROP");
+      if (roasterId !== null && roasterId !== roast.roaster?.id)
+        input.roasterId = currentRoasterId;
+      if (fieldChanged("firstCrackSeconds"))
+        await syncTiming("firstCrackSeconds", "FIRST_CRACK_START");
+      if (fieldChanged("dropSeconds"))
+        await syncTiming("dropSeconds", "DROP");
       await api.patchRoast(roast.id, input);
       onDismiss();
     } catch (reason) {
