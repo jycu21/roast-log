@@ -72,7 +72,8 @@ export const createWorkerRoastLogApp = async (env: Env): Promise<WorkerRoastLogA
         /^\/api\/experiments\/[^/]+\/conclusion$/.test(path)
       ) return review(request);
       if (
-        path === "/api/machines" || /^\/api\/machines\/[^/]+\/profiles$/.test(path) ||
+        path === "/api/machines" || /^\/api\/machines\/[^/]+$/.test(path) ||
+        /^\/api\/machines\/[^/]+\/profiles$/.test(path) ||
         /^\/api\/profiles\/[^/]+(\/calibrations)?$/.test(path) ||
         path === "/api/plans/resolve" || path === "/api/plans/starting-points"
       ) return catalogue(request);

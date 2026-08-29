@@ -36,12 +36,14 @@ import {
   CreateComparisonRequestSchema,
   CreateExperimentRequestSchema,
   CreateGreenLotRequestSchema,
+  CreateMachineRequestSchema,
   CreateWorkItemRequestSchema,
   DeferredWorkItemSchema,
   GreenLotDetailResponseSchema,
   GreenLotListResponseSchema,
   GreenLotSortSchema,
   PatchGreenLotRequestSchema,
+  PatchMachineRequestSchema,
   RecordCuppingRequestSchema,
   RoastComparisonSchema,
   RecordColourRequestSchema,
@@ -70,7 +72,9 @@ import {
   type ApiError,
 } from "../../shared/api/contracts";
 import {
+  createRoaster,
   db,
+  deleteRoaster,
   empiricalStore,
   mockArtifactStore,
   legacyTimingFor,
@@ -88,6 +92,7 @@ import {
   restRoastContext,
   restRoastDetail,
   restRoastList,
+  updateRoaster,
   queryAttention,
   queryWorkItems,
   restSourceFor,
@@ -117,8 +122,15 @@ const fail = (
   message: string,
 ) => HttpResponse.json({ error: { code, message } } satisfies ApiError, { status });
 
-const shapeMachine = (record: { id: string; name: string; active: boolean }) => {
-  const config = CONFIGS[record.name];
+const shapeMachine = (record: {
+  id: string;
+  name: string;
+  active: boolean;
+  type: string;
+  configKey: string | null;
+}) => {
+  // Keyed by the AUTHORED key, never the display name — see the REST handler.
+  const config = record.configKey ? CONFIGS[record.configKey] : undefined;
   const lastUsedAt = db.roasts
     .filter((roast) => roast.roasterId === record.id)
     .map((roast) => roast.roastDate)
@@ -134,7 +146,7 @@ const shapeMachine = (record: { id: string; name: string; active: boolean }) => 
     heatingTraits: config?.heatingTraits ?? [],
     // Null for a machine nobody has configured a rule for. It still logs roasts.
     firstRoastHeuristicId: config?.firstRoastHeuristicId ?? null,
-    legacyTypeText: config?.legacyTypeText ?? null,
+    legacyTypeText: record.type || config?.legacyTypeText || null,
     active: record.active,
     controlChannels: config?.controlChannels ?? [],
     sensors: config?.sensors ?? [],
@@ -159,7 +171,7 @@ const shapeProfileSummary = (p: {
 });
 
 const machineIdForProfile = (profileMachineId: string): string | null =>
-  db.roasters.find((machine) => machine.name === profileMachineId)?.id ?? null;
+  db.roasters.find((machine) => machine.configKey === profileMachineId)?.id ?? null;
 
 const shapeProfile = (profile: MachineBatchProfile, machineId: string) => ({
   ...profile,
@@ -216,7 +228,7 @@ const readUpload = async (
 const planningRepository: PlanningRepository = {
   profileById: profileStore.byId,
   machineForProfile: (profile) => {
-    const record = db.roasters.find((machine) => machine.name === profile.machineId);
+    const record = db.roasters.find((machine) => machine.configKey === profile.machineId);
     const config = CONFIGS[profile.machineId];
     return record && config
       ? { ...config, id: record.id, active: record.active }
@@ -410,14 +422,69 @@ export const restHandlers = [
     HttpResponse.json(db.roasters.map(shapeMachine)),
   ),
 
+  http.post("/api/machines", async ({ request }) => {
+    const parsed = CreateMachineRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    try {
+      const { roaster } = createRoaster({
+        name: parsed.data.name,
+        type: parsed.data.typeText ?? null,
+      });
+      const record = db.roasters.find((candidate) => candidate.id === roaster.id)!;
+      return HttpResponse.json(shapeMachine(record), { status: 201 });
+    } catch (error) {
+      return fail(
+        422,
+        "INVALID_ACTION",
+        error instanceof Error ? error.message : "The roaster could not be added.",
+      );
+    }
+  }),
+
+  http.patch("/api/machines/:machineId", async ({ params, request }) => {
+    const parsed = PatchMachineRequestSchema.safeParse(await request.json());
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    const machineId = String(params.machineId);
+    if (!db.roasters.some((candidate) => candidate.id === machineId))
+      return fail(404, "NOT_FOUND", `No machine ${machineId}.`);
+    updateRoaster(machineId, {
+      ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
+      ...(parsed.data.typeText === undefined ? {} : { type: parsed.data.typeText }),
+      ...(parsed.data.active === undefined ? {} : { active: parsed.data.active }),
+    });
+    const record = db.roasters.find((candidate) => candidate.id === machineId)!;
+    return HttpResponse.json(shapeMachine(record));
+  }),
+
+  http.delete("/api/machines/:machineId", ({ params }) => {
+    const machineId = String(params.machineId);
+    if (!db.roasters.some((candidate) => candidate.id === machineId))
+      return fail(404, "NOT_FOUND", `No machine ${machineId}.`);
+    try {
+      deleteRoaster(machineId);
+      return HttpResponse.json({ deletedMachineId: machineId });
+    } catch (error) {
+      // Attached to logged roasts: the answer is retire, not delete.
+      return fail(
+        422,
+        "INVALID_ACTION",
+        error instanceof Error ? error.message : "The roaster could not be deleted.",
+      );
+    }
+  }),
+
   http.get("/api/machines/:machineId/profiles", ({ params }) => {
     const machine = db.roasters.find((r) => r.id === params.machineId);
     if (!machine) return fail(404, "NOT_FOUND", `No machine ${String(params.machineId)}.`);
     // Empty for a machine nobody has authored a profile for — which is a
-    // different fact from the machine not existing.
+    // different fact from the machine not existing. A machine added through the
+    // catalogue has no authored key, and so no authored profiles at all.
+    if (!machine.configKey) return HttpResponse.json([]);
     return HttpResponse.json(
       profileStore
-        .forMachineNamed(machine.name)
+        .forMachineNamed(machine.configKey)
         .map((profile) => shapeProfileSummary(profile, machine.id)),
     );
   }),

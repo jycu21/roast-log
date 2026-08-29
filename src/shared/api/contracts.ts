@@ -108,6 +108,41 @@ export const MachineSchema = z.object({
   roastCount: z.number().int().nonnegative(),
 });
 
+/** Omitted leaves the stored value; explicit null clears it. */
+const optionalNullableText = z.string().nullable().optional();
+
+/**
+ * Adding a machine to the catalogue.
+ *
+ * `typeText` is what the Roasters table shows under Type. Authored machines get
+ * it from their configuration; a machine somebody adds here has none, so this
+ * is the only place the fact can come from.
+ *
+ * Everything else a Machine carries — capacity, heating traits, control
+ * channels, sensors, the first-roast heuristic — stays AUTHORED. Those are
+ * claims about how a machine behaves, and a text field would let anyone assert
+ * a heat channel this app then plans against. A machine added here logs roasts
+ * and does not plan; `firstRoastHeuristicId: null` already says exactly that.
+ */
+export const CreateMachineRequestSchema = z.object({
+  name: z.string().min(1),
+  typeText: optionalNullableText,
+});
+
+/** Editing one. Omitted leaves what the server holds; see the lot patch note. */
+export const PatchMachineRequestSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    typeText: optionalNullableText,
+    /** Retiring and restoring. A retired machine stays on the roasts it ran. */
+    active: z.boolean().optional(),
+  })
+  .strict();
+
+export const DeleteMachineResponseSchema = z.object({
+  deletedMachineId: z.string(),
+});
+
 export const MachineBatchProfileSummarySchema = z.object({
   id: z.string(),
   machineId: z.string(),
@@ -928,8 +963,6 @@ export const WorklistProjectionSchema = z.object({
     recheckTolerance: z.array(ToleranceRecheckSchema),
   }),
 });
-
-const optionalNullableText = z.string().nullable().optional();
 
 export const CreateGreenLotRequestSchema = z.object({
   name: z.string().min(1),
@@ -1824,6 +1857,9 @@ export type CurrentWorkItem = z.infer<typeof CurrentWorkItemSchema>;
 export type CupReferenceWorkItem = z.infer<typeof CupReferenceWorkItemSchema>;
 export type ToleranceRecheck = z.infer<typeof ToleranceRecheckSchema>;
 export type WorklistProjection = z.infer<typeof WorklistProjectionSchema>;
+export type CreateMachineRequest = z.infer<typeof CreateMachineRequestSchema>;
+export type DeleteMachineResponse = z.infer<typeof DeleteMachineResponseSchema>;
+export type PatchMachineRequest = z.infer<typeof PatchMachineRequestSchema>;
 export type CreateGreenLotRequest = z.infer<typeof CreateGreenLotRequestSchema>;
 export type PatchGreenLotRequest = z.infer<typeof PatchGreenLotRequestSchema>;
 export type SourceClassification = z.infer<typeof SourceClassificationSchema>;

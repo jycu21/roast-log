@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
 import worker from "../index";
+import { createWorkerRoastLogApp, type WorkerRoastLogApp } from "../app";
 import { ConcurrentWriteConflict } from "../../api/awaitable";
 import { storeAttachment } from "../../api/empirical/attachment-upload";
 import type { ArtifactStore } from "../../api/empirical/artifact-store-boundary";
@@ -30,7 +31,110 @@ const call = async (method: string, path: string, body?: unknown) => {
   return { response, body: await response.clone().json() as unknown };
 };
 
+const callApp = async (
+  app: WorkerRoastLogApp,
+  method: string,
+  path: string,
+  body?: unknown,
+) => {
+  const response = await app.handle(new Request(`https://worker.test${path}`, {
+    method,
+    ...(body === undefined ? {} : {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  }));
+  return { response, body: await response.clone().json() as unknown };
+};
+
 describe("Cloudflare runtime roasting loop", () => {
+  it("keeps editable machine identity and delete safety in the D1 REST path", async () => {
+    let app = await createWorkerRoastLogApp(env);
+    const original = ((await callApp(app, "GET", "/api/machines")).body as Machine[])
+      .find((machine) => machine.name === "Kaleido M10")!;
+    const profilesBefore = await env.DB.prepare(
+      "SELECT id, machine_id, revision, profile_json FROM machine_batch_profiles WHERE machine_id = ? ORDER BY id",
+    ).bind("Kaleido M10").all();
+    const calibrationsBefore = await env.DB.prepare(
+      `SELECT c.id, c.profile_id, c.from_revision, c.to_revision, c.record_json
+         FROM profile_calibrations c
+         JOIN machine_batch_profiles p ON p.id = c.profile_id
+        WHERE p.machine_id = ? ORDER BY c.id`,
+    ).bind("Kaleido M10").all();
+    expect(profilesBefore.results.length).toBeGreaterThan(0);
+
+    const renamed = await callApp(app, "PATCH", `/api/machines/${original.id}`, {
+      name: "M10 · D1 restart proof",
+      active: false,
+    });
+    expect(renamed.response.status).toBe(200);
+
+    // A fresh composition root runs the authored seed again, like a Worker
+    // restart. DO NOTHING must preserve the operator's display and status.
+    app = await createWorkerRoastLogApp(env);
+    const after = ((await callApp(app, "GET", "/api/machines")).body as Machine[])
+      .find((machine) => machine.id === original.id)!;
+    expect(after).toMatchObject({ name: "M10 · D1 restart proof", active: false });
+    expect(after.controlChannels).toEqual(original.controlChannels);
+    expect(after.sensors).toEqual(original.sensors);
+    expect(after.heatingTraits).toEqual(original.heatingTraits);
+    expect(after.firstRoastHeuristicId).toBe(original.firstRoastHeuristicId);
+    expect((await env.DB.prepare("SELECT config_key FROM machines WHERE id = ?")
+      .bind(original.id).first<{ config_key: string }>())?.config_key).toBe("Kaleido M10");
+    expect((await callApp(app, "GET", `/api/machines/${original.id}/profiles`)).body)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ id: "Kaleido M10:800" })]));
+
+    const refused = await callApp(app, "DELETE", `/api/machines/${original.id}`);
+    expect(refused.response.status).toBe(422);
+    expect(refused.body).toMatchObject({
+      error: { code: "INVALID_ACTION", message: expect.stringMatching(/durable machine configuration/) },
+    });
+    expect((await env.DB.prepare(
+      "SELECT id, machine_id, revision, profile_json FROM machine_batch_profiles WHERE machine_id = ? ORDER BY id",
+    ).bind("Kaleido M10").all()).results).toEqual(profilesBefore.results);
+    expect((await env.DB.prepare(
+      `SELECT c.id, c.profile_id, c.from_revision, c.to_revision, c.record_json
+         FROM profile_calibrations c
+         JOIN machine_batch_profiles p ON p.id = c.profile_id
+        WHERE p.machine_id = ? ORDER BY c.id`,
+    ).bind("Kaleido M10").all()).results).toEqual(calibrationsBefore.results);
+
+    const added = await callApp(app, "POST", "/api/machines", {
+      name: "D1 custom loaner",
+      typeText: "Temporary drum",
+    });
+    expect(added.response.status).toBe(201);
+    const custom = added.body as Machine;
+    expect(custom).toMatchObject({
+      active: true,
+      legacyTypeText: "Temporary drum",
+      nominalCapacityMinG: 0,
+      nominalCapacityMaxG: 0,
+      firstRoastHeuristicId: null,
+      heatingTraits: [],
+      controlChannels: [],
+      sensors: [],
+    });
+    expect((await callApp(app, "GET", `/api/machines/${custom.id}/profiles`)).body).toEqual([]);
+    const nameOnly = await callApp(app, "PATCH", `/api/machines/${custom.id}`, {
+      name: "D1 custom loaner renamed",
+    });
+    expect(nameOnly.body).toMatchObject({ legacyTypeText: "Temporary drum", active: true });
+    const cleared = await callApp(app, "PATCH", `/api/machines/${custom.id}`, {
+      typeText: null,
+      active: false,
+    });
+    expect(cleared.body).toMatchObject({ legacyTypeText: null, active: false });
+    expect((await callApp(app, "DELETE", `/api/machines/${custom.id}`)).response.status).toBe(200);
+
+    // Leave the shared Miniflare database in its authored display state for the
+    // rest of this file; the assertions above already exercised the restart.
+    expect((await callApp(app, "PATCH", `/api/machines/${original.id}`, {
+      name: original.name,
+      active: original.active,
+    })).response.status).toBe(200);
+  });
+
   it("patches historical status and notes without touching legacy D1 events", async () => {
     const createdLot = await call("POST", "/api/lots", {
       name: "D1 Historical Status Lot",

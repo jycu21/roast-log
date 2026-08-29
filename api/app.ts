@@ -153,6 +153,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
 
     if (
       path === "/api/machines" ||
+      /^\/api\/machines\/[^/]+$/.test(path) ||
       /^\/api\/machines\/[^/]+\/profiles$/.test(path) ||
       /^\/api\/profiles\/[^/]+(\/calibrations)?$/.test(path) ||
       path === "/api/plans/resolve" ||

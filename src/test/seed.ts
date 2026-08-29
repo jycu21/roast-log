@@ -218,6 +218,12 @@ export interface RoasterRecord {
   name: string;
   type: string;
   active: boolean;
+  /**
+   * The name AUTHORED CONFIGURATION knows this machine by, kept apart from the
+   * display name so a rename cannot detach it from its traits and its profiles.
+   * Null for a machine added through the catalogue. Mirrors `machines.config_key`.
+   */
+  configKey: string | null;
 }
 
 export interface GreenLotRecord {
@@ -308,7 +314,11 @@ export interface SeedData {
  * one — `beforeEach(() => db.reset())` depends on this.
  */
 export function buildSeed(): SeedData {
-  const roasters: RoasterRecord[] = SEED_ROASTERS.map((r) => ({ ...r }));
+  // Every seeded machine is an authored one, so its name IS its config key.
+  const roasters: RoasterRecord[] = SEED_ROASTERS.map((r) => ({
+    ...r,
+    configKey: r.name,
+  }));
 
   const lotsByName = new Map<string, GreenLotRecord>();
   for (const seed of SEED_ROASTS) {

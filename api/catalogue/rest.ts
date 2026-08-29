@@ -22,15 +22,20 @@ import {
 import {
   ApiErrorSchema,
   ApproveCalibrationRequestSchema,
+  CreateMachineRequestSchema,
   MachineBatchProfileSchema,
   MachineBatchProfileSummarySchema,
   MachineSchema,
+  PatchMachineRequestSchema,
   ResolvePlanRequestSchema,
   ResolvePlanResponseSchema,
   StartingPointsRequestSchema,
   StartingPointsResponseSchema,
 } from "../../src/shared/api/contracts";
-import type { SqliteCoreRoastRepository } from "../core/sqlite-roast-repository";
+import type {
+  CoreMachineRow,
+  SqliteCoreRoastRepository,
+} from "../core/sqlite-roast-repository";
 import type { SqliteProfileRepository } from "./sqlite-profile-repository";
 import type { AwaitableMethods } from "../awaitable";
 
@@ -56,6 +61,11 @@ const CONFIGS: Record<string, Machine | undefined> = {
   [PROBAT_P12_CONFIG.name]: PROBAT_P12_CONFIG,
 };
 
+/** Same id shape the lot repository uses, for the same reason: legible keys. */
+const slugify = (value: string): string =>
+  value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim()
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
 const json = (body: unknown, status = 200): Response =>
   Response.json(body, { status, headers: { "content-type": "application/json" } });
 
@@ -76,17 +86,22 @@ export const createCatalogueRestHandler = (
   core: AwaitableMethods<SqliteCoreRoastRepository>,
   profiles: AwaitableMethods<SqliteProfileRepository>,
 ) => {
-  const machineNamed = async (name: string) =>
-    (await core.machines()).find((machine) => machine.name === name) ?? null;
+  /**
+   * The machine an authored profile belongs to. Profiles are filed under the
+   * configuration key, so this must not match on the display name — renaming a
+   * machine would otherwise orphan every profile it owns.
+   */
+  const machineForConfigKey = async (key: string) =>
+    (await core.machines()).find((machine) => machine.configKey === key) ?? null;
 
-  const shapeMachine = (record: {
-    id: string;
-    name: string;
-    active: boolean;
-    lastUsedAt: string | null;
-    roastCount: number;
-  }) => {
-    const config = CONFIGS[record.name];
+  /**
+   * Authored configuration is keyed by `configKey`, NOT by the display name.
+   * They start out the same and stop being the same the moment somebody renames
+   * a machine — at which point looking the config up by name would hand back an
+   * empty machine with no traits, no channels and no plans.
+   */
+  const shapeMachine = (record: CoreMachineRow) => {
+    const config = record.configKey ? CONFIGS[record.configKey] : undefined;
     return MachineSchema.parse({
       id: record.id,
       name: record.name,
@@ -97,7 +112,9 @@ export const createCatalogueRestHandler = (
       heatingTraits: config?.heatingTraits ?? [],
       // Null for a machine nobody has configured a rule for. It still logs roasts.
       firstRoastHeuristicId: config?.firstRoastHeuristicId ?? null,
-      legacyTypeText: config?.legacyTypeText ?? null,
+      // The catalogue's own text wins: on an authored machine it is null unless
+      // somebody edited it, and on an added one it is the only Type there is.
+      legacyTypeText: record.typeText ?? config?.legacyTypeText ?? null,
       active: record.active,
       controlChannels: config?.controlChannels ?? [],
       sensors: config?.sensors ?? [],
@@ -125,15 +142,94 @@ export const createCatalogueRestHandler = (
     if (path === "/api/machines" && request.method === "GET")
       return json((await core.machines()).map(shapeMachine));
 
+    /**
+     * Adding a machine.
+     *
+     * The id is derived from the name the way lot ids are, with the clock as
+     * the tiebreak, so two machines called the same thing cannot collide on a
+     * primary key.
+     */
+    if (path === "/api/machines" && request.method === "POST") {
+      const parsed = CreateMachineRequestSchema.safeParse(await parseBody(request));
+      if (!parsed.success)
+        return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+      const id = `roaster-${slugify(parsed.data.name) || Date.now()}`;
+      if ((await core.machines()).some((machine) => machine.id === id))
+        return refuse(422, "INVALID_ACTION", `A roaster called ${parsed.data.name} already exists.`);
+      try {
+        await core.createMachine({
+          id,
+          name: parsed.data.name,
+          typeText: parsed.data.typeText ?? null,
+        });
+      } catch (error) {
+        return refuse(
+          422,
+          "INVALID_ACTION",
+          error instanceof Error ? error.message : "The roaster could not be added.",
+        );
+      }
+      const created = (await core.machines()).find((machine) => machine.id === id);
+      return created
+        ? json(shapeMachine(created), 201)
+        : refuse(404, "NOT_FOUND", `No machine ${id}.`);
+    }
+
+    const machineMatch = path.match(/^\/api\/machines\/([^/]+)$/);
+    if (machineMatch && (request.method === "PATCH" || request.method === "DELETE")) {
+      const machineId = decodeURIComponent(machineMatch[1]!);
+
+      if (request.method === "DELETE") {
+        try {
+          await core.deleteMachine(machineId);
+          // A body rather than 204: every other route on this transport answers
+          // in JSON, and the client parses one answer shape.
+          return json({ deletedMachineId: machineId });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "The roaster could not be deleted.";
+          // "It ran roasts" and "it does not exist" are different answers, and
+          // the first one is advice: retire it.
+          return message.startsWith("No machine")
+            ? refuse(404, "NOT_FOUND", message)
+            : refuse(422, "INVALID_ACTION", message);
+        }
+      }
+
+      const parsed = PatchMachineRequestSchema.safeParse(await parseBody(request));
+      if (!parsed.success)
+        return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+      try {
+        await core.updateMachine(machineId, {
+          ...(parsed.data.name === undefined ? {} : { name: parsed.data.name }),
+          ...(parsed.data.typeText === undefined
+            ? {}
+            : { typeText: parsed.data.typeText }),
+          ...(parsed.data.active === undefined ? {} : { active: parsed.data.active }),
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "The roaster could not be saved.";
+        return message.startsWith("No machine")
+          ? refuse(404, "NOT_FOUND", message)
+          : refuse(422, "INVALID_ACTION", message);
+      }
+      const saved = (await core.machines()).find((machine) => machine.id === machineId);
+      return saved
+        ? json(shapeMachine(saved))
+        : refuse(404, "NOT_FOUND", `No machine ${machineId}.`);
+    }
+
     const machineProfiles = path.match(/^\/api\/machines\/([^/]+)\/profiles$/);
     if (machineProfiles && request.method === "GET") {
       const machineId = decodeURIComponent(machineProfiles[1]!);
       const machine = (await core.machines()).find((candidate) => candidate.id === machineId);
       if (!machine) return refuse(404, "NOT_FOUND", `No machine ${machineId}.`);
       // Empty for a machine nobody has authored a profile for — a different
-      // fact from the machine not existing.
+      // fact from the machine not existing. A machine added through the
+      // catalogue has no configuration key and so has no authored profiles at
+      // all; it is not merely one whose profiles have not been written yet.
+      if (!machine.configKey) return json([]);
       return json(
-        (await profiles.forMachineNamed(machine.name))
+        (await profiles.forMachineNamed(machine.configKey))
           .map((profile) => shapeSummary(profile, machine.id)),
       );
     }
@@ -143,7 +239,7 @@ export const createCatalogueRestHandler = (
       const profileId = decodeURIComponent(profileMatch[1]!);
       const profile = await profiles.byId(profileId);
       if (!profile) return refuse(404, "NOT_FOUND", `No batch profile ${profileId}.`);
-      const machine = await machineNamed(profile.machineId);
+      const machine = await machineForConfigKey(profile.machineId);
       return machine
         ? json(shapeProfile(profile, machine.id))
         : refuse(404, "NOT_FOUND", `No machine owns batch profile ${profileId}.`);
@@ -168,7 +264,7 @@ export const createCatalogueRestHandler = (
           approvedByUserAt,
         });
         await profiles.approve(next, record, approvedByUserAt);
-        const machine = await machineNamed(next.machineId);
+        const machine = await machineForConfigKey(next.machineId);
         return machine
           ? json({ profile: shapeProfile(next, machine.id), record })
           : refuse(404, "NOT_FOUND", `No machine owns batch profile ${next.id}.`);
@@ -203,7 +299,9 @@ export const createCatalogueRestHandler = (
       return {
         profileById: (id) => (id === profileId ? profile : null),
         machineForProfile: (candidate) => {
-          const record = machines.find((machine) => machine.name === candidate.machineId);
+          const record = machines.find(
+            (machine) => machine.configKey === candidate.machineId,
+          );
           const config = CONFIGS[candidate.machineId];
           return record && config
             ? { ...config, id: record.id, active: record.active }

@@ -48,11 +48,27 @@ const MIGRATION = `
     moisture_pct REAL
   );
 
+  /*
+   * The machine catalogue.
+   *
+   * config_key is the name AUTHORED CONFIGURATION knows the machine by, and it
+   * is not the same fact as the name on screen. Configs and batch profiles are
+   * both keyed by that name, so without this column renaming "Kaleido M10"
+   * would quietly detach it from its heating traits, its channels and every
+   * profile the planner resolves against — a rename that breaks planning and
+   * says nothing. Null for a machine somebody added here: it has no authored
+   * configuration to lose.
+   *
+   * type_text is the Type column for those same machines. Authored ones take it
+   * from their configuration instead.
+   */
   CREATE TABLE IF NOT EXISTS machines (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     active INTEGER NOT NULL CHECK (active IN (0, 1)),
-    last_used_at TEXT
+    last_used_at TEXT,
+    config_key TEXT,
+    type_text TEXT
   );
 
   CREATE TABLE IF NOT EXISTS roast_core (
@@ -205,6 +221,20 @@ export interface CoreMachineSeed {
   active?: boolean;
 }
 
+/**
+ * One row of the catalogue read. `configKey` is what authored configuration and
+ * batch profiles are filed under; `name` is only what it is called on screen.
+ */
+export interface CoreMachineRow {
+  id: string;
+  name: string;
+  active: boolean;
+  lastUsedAt: string | null;
+  configKey: string | null;
+  typeText: string | null;
+  roastCount: number;
+}
+
 export type CreateFailpoint = "AFTER_ROAST" | "AFTER_PLAN" | "AFTER_SIDE_EFFECT";
 
 const decodeCursor = (cursor: string | undefined): number => {
@@ -223,6 +253,30 @@ export class SqliteCoreRoastRepository {
   constructor(path: string) {
     this.#database = new DatabaseSync(path);
     this.#database.exec(MIGRATION);
+    this.#addMachineCatalogueColumns();
+  }
+
+  /**
+   * `CREATE TABLE IF NOT EXISTS` does nothing to a table that already exists,
+   * so a database created before the catalogue became editable would keep the
+   * old four-column `machines` and fail every read below. The columns are added
+   * in the same order the D1 migration adds them, which is what keeps the two
+   * schemas byte-identical to the parity test.
+   */
+  #addMachineCatalogueColumns(): void {
+    const existing = new Set(
+      (this.#database.prepare("PRAGMA table_info(machines)").all() as unknown as {
+        name: string;
+      }[]).map((column) => column.name),
+    );
+    if (!existing.has("config_key")) {
+      this.#database.exec("ALTER TABLE machines ADD COLUMN config_key TEXT");
+      // Every machine that predates the column IS an authored one, and its name
+      // is the key its configuration and profiles are already filed under.
+      this.#database.exec("UPDATE machines SET config_key = name");
+    }
+    if (!existing.has("type_text"))
+      this.#database.exec("ALTER TABLE machines ADD COLUMN type_text TEXT");
   }
 
   close(): void {
@@ -254,12 +308,99 @@ export class SqliteCoreRoastRepository {
     );
   }
 
+  /**
+   * Seeding an AUTHORED machine, so the seed name is also its configuration
+   * key.
+   *
+   * ON CONFLICT DO NOTHING, now that the catalogue is editable: seeding runs on
+   * every boot, and it used to overwrite `name` and `active` each time. A
+   * machine you renamed or retired would come back with its authored name and
+   * un-retired the next time the process started — the same shape of bug the
+   * profile seed already guards against with INSERT OR IGNORE.
+   */
   putMachine(machine: CoreMachineSeed): void {
     this.#database.prepare(`
-      INSERT INTO machines (id, name, active, last_used_at) VALUES (?, ?, ?, NULL)
-      ON CONFLICT(id) DO UPDATE SET
-        name = excluded.name, active = excluded.active
-    `).run(machine.id, machine.name, machine.active === false ? 0 : 1);
+      INSERT INTO machines (id, name, active, last_used_at, config_key, type_text)
+      VALUES (?, ?, ?, NULL, ?, NULL)
+      ON CONFLICT(id) DO NOTHING
+    `).run(
+      machine.id,
+      machine.name,
+      machine.active === false ? 0 : 1,
+      machine.name,
+    );
+  }
+
+  /* -- The catalogue, as something you can maintain ------------------------ */
+
+  /**
+   * Add a machine.
+   *
+   * No `config_key`: nothing authored describes it, so it has no traits, no
+   * channels and no first-roast heuristic. It logs roasts. Saying so by leaving
+   * the key null is better than inventing a configuration for it.
+   */
+  createMachine(input: { id: string; name: string; typeText: string | null }): void {
+    this.#database.prepare(`
+      INSERT INTO machines (id, name, active, last_used_at, config_key, type_text)
+      VALUES (?, ?, 1, NULL, NULL, ?)
+    `).run(input.id, input.name, input.typeText);
+  }
+
+  /** Rename, re-describe, retire or restore. Omitted fields are left alone. */
+  updateMachine(
+    id: string,
+    changes: { name?: string; typeText?: string | null; active?: boolean },
+  ): void {
+    const sets: string[] = [];
+    const values: (string | number | null)[] = [];
+    if (changes.name !== undefined) {
+      sets.push("name = ?");
+      values.push(changes.name);
+    }
+    if (changes.typeText !== undefined) {
+      sets.push("type_text = ?");
+      values.push(changes.typeText);
+    }
+    if (changes.active !== undefined) {
+      sets.push("active = ?");
+      values.push(changes.active ? 1 : 0);
+    }
+    if (sets.length === 0) return;
+    values.push(id);
+    const changed = this.#database
+      .prepare(`UPDATE machines SET ${sets.join(", ")} WHERE id = ?`)
+      .run(...values);
+    if (changed.changes !== 1) throw new Error(`No machine ${id}.`);
+  }
+
+  /** Delete only an unconfigured, unused machine somebody added by hand. */
+  deleteMachine(id: string): void {
+    const machine = this.#database
+      .prepare("SELECT config_key FROM machines WHERE id = ?")
+      .get(id) as { config_key: string | null } | undefined;
+    if (!machine) throw new Error(`No machine ${id}.`);
+
+    // An authored key owns durable configuration, including profiles and their
+    // revision/calibration history. Those tables intentionally do not cascade
+    // from the editable catalogue. Removing the catalogue row would orphan the
+    // ownership in the domain even when no roast has been logged yet.
+    if (machine.config_key !== null)
+      throw new Error(
+        "This authored roaster owns durable machine configuration. Retire it instead of deleting it.",
+      );
+
+    const used = this.#database
+      .prepare("SELECT COUNT(*) AS n FROM roast_core WHERE roaster_id = ?")
+      .get(id) as { n: number };
+    if (used.n > 0)
+      throw new Error(
+        "This roaster is attached to logged roasts. Retire it instead of deleting it.",
+      );
+    const changed = this.#database
+      .prepare("DELETE FROM machines WHERE id = ?")
+      .run(id);
+    if (changed.changes !== 1) throw new Error(`No machine ${id}.`);
   }
 
   context(): RoastContext {
@@ -581,29 +722,25 @@ export class SqliteCoreRoastRepository {
    * rather than a preference the client keeps — which is what lets quick entry
    * preselect the drum you were last standing at.
    */
-  machines(): readonly {
-    id: string;
-    name: string;
-    active: boolean;
-    lastUsedAt: string | null;
-    roastCount: number;
-  }[] {
+  machines(): readonly CoreMachineRow[] {
     const rows = this.#database.prepare(`
-      SELECT m.id, m.name, m.active, m.last_used_at,
+      SELECT m.id, m.name, m.active, m.last_used_at, m.config_key, m.type_text,
              COUNT(c.roast_id) AS roast_count
         FROM machines m
         LEFT JOIN roast_core c ON c.roaster_id = m.id
-       GROUP BY m.id, m.name, m.active, m.last_used_at
+       GROUP BY m.id, m.name, m.active, m.last_used_at, m.config_key, m.type_text
        ORDER BY m.name, m.id
     `).all() as unknown as Array<{
       id: string; name: string; active: number; last_used_at: string | null;
-      roast_count: number;
+      config_key: string | null; type_text: string | null; roast_count: number;
     }>;
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
       active: row.active === 1,
       lastUsedAt: row.last_used_at,
+      configKey: row.config_key,
+      typeText: row.type_text,
       roastCount: row.roast_count,
     }));
   }

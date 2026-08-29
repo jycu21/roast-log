@@ -691,7 +691,7 @@ export function shapeRoaster(record: RoasterRecord) {
     .sort()
     .at(-1);
 
-  const config = MACHINE_CONFIGS[record.name];
+  const config = record.configKey ? MACHINE_CONFIGS[record.configKey] : undefined;
 
   return {
     __typename: "Roaster" as const,
@@ -1431,6 +1431,9 @@ export function createRoaster(input: {
     name: input.name,
     type: input.type ?? "",
     active: input.active ?? true,
+    // Nothing authored describes a machine somebody added, so it has no traits,
+    // no channels and no profiles. Saying so beats inventing a configuration.
+    configKey: null,
   };
   data.roasters.push(record);
   return {
@@ -1441,12 +1444,14 @@ export function createRoaster(input: {
 
 export function updateRoaster(
   id: string,
-  input: { name: string; type?: string | null; active?: boolean | null },
+  input: { name?: string; type?: string | null; active?: boolean | null },
 ) {
   const record = data.roasters.find((r) => r.id === id);
   if (!record) throw new Error(`No roaster ${id}`);
-  record.name = input.name;
-  if (input.type != null) record.type = input.type;
+  // Renaming leaves `configKey` alone: the machine is still the one the
+  // authored configuration and its profiles describe.
+  if (input.name !== undefined) record.name = input.name;
+  if (input.type !== undefined) record.type = input.type ?? "";
   if (input.active != null) record.active = input.active;
   return {
     __typename: "RoasterPayload" as const,
@@ -1455,6 +1460,13 @@ export function updateRoaster(
 }
 
 export function deleteRoaster(id: string) {
+  const record = data.roasters.find((r) => r.id === id);
+  if (!record) throw new Error(`No roaster ${id}`);
+  if (record.configKey !== null) {
+    throw new Error(
+      "This authored roaster owns durable machine configuration. Retire it instead of deleting it.",
+    );
+  }
   const inUse = data.roasts.some((r) => r.roasterId === id);
   if (inUse) {
     throw new Error(
@@ -1462,7 +1474,6 @@ export function deleteRoaster(id: string) {
     );
   }
   const index = data.roasters.findIndex((r) => r.id === id);
-  if (index === -1) throw new Error(`No roaster ${id}`);
   data.roasters.splice(index, 1);
   return {
     __typename: "DeleteRoasterPayload" as const,

@@ -98,6 +98,17 @@ export interface CoreMachineSeed {
   active?: boolean;
 }
 
+/** See the local repository: `configKey` is authored identity, `name` is display. */
+export interface CoreMachineRow {
+  id: string;
+  name: string;
+  active: boolean;
+  lastUsedAt: string | null;
+  configKey: string | null;
+  typeText: string | null;
+  roastCount: number;
+}
+
 const SELECT_CORE = `SELECT c.*, r.status, l.name AS lot_name, l.slug AS lot_slug,
   l.origin, l.process, l.process_slug, m.name AS roaster_name, e.execution
   FROM roast_core c JOIN roasts r ON r.id = c.roast_id
@@ -133,11 +144,64 @@ export class D1CoreRoastRepository {
       lot.remainingGrams, lot.densityGramsPerLitre ?? null, lot.moisturePct ?? null);
   }
 
+  /**
+   * ON CONFLICT DO NOTHING, mirroring the local repository: seeding runs on
+   * every worker boot, and the catalogue is editable — a machine you renamed or
+   * retired must not come back as its authored self.
+   */
   async putMachine(machine: CoreMachineSeed): Promise<void> {
     await run(this.db, `
-      INSERT INTO machines (id, name, active, last_used_at) VALUES (?, ?, ?, NULL)
-      ON CONFLICT(id) DO UPDATE SET name = excluded.name, active = excluded.active`,
-      machine.id, machine.name, machine.active === false ? 0 : 1);
+      INSERT INTO machines (id, name, active, last_used_at, config_key, type_text)
+      VALUES (?, ?, ?, NULL, ?, NULL)
+      ON CONFLICT(id) DO NOTHING`,
+      machine.id, machine.name, machine.active === false ? 0 : 1, machine.name);
+  }
+
+  async createMachine(input: {
+    id: string; name: string; typeText: string | null;
+  }): Promise<void> {
+    await run(this.db, `
+      INSERT INTO machines (id, name, active, last_used_at, config_key, type_text)
+      VALUES (?, ?, 1, NULL, NULL, ?)`,
+      input.id, input.name, input.typeText);
+  }
+
+  async updateMachine(
+    id: string,
+    changes: { name?: string; typeText?: string | null; active?: boolean },
+  ): Promise<void> {
+    const sets: string[] = [];
+    const values: (string | number | null)[] = [];
+    if (changes.name !== undefined) { sets.push("name = ?"); values.push(changes.name); }
+    if (changes.typeText !== undefined) { sets.push("type_text = ?"); values.push(changes.typeText); }
+    if (changes.active !== undefined) { sets.push("active = ?"); values.push(changes.active ? 1 : 0); }
+    if (sets.length === 0) return;
+    const changed = await run(
+      this.db, `UPDATE machines SET ${sets.join(", ")} WHERE id = ?`, ...values, id,
+    );
+    if (changed.meta.changes !== 1) throw new Error(`No machine ${id}.`);
+  }
+
+  /** Delete only an unconfigured, unused machine somebody added by hand. */
+  async deleteMachine(id: string): Promise<void> {
+    const machine = await first<{ config_key: string | null }>(
+      this.db, "SELECT config_key FROM machines WHERE id = ?", id,
+    );
+    if (!machine) throw new Error(`No machine ${id}.`);
+    if (machine.config_key !== null)
+      throw new Error(
+        "This authored roaster owns durable machine configuration. Retire it instead of deleting it.",
+      );
+
+    const used = await first<{ n: number }>(
+      this.db, "SELECT COUNT(*) AS n FROM roast_core WHERE roaster_id = ?", id,
+    );
+    if ((used?.n ?? 0) > 0)
+      throw new Error(
+        "This roaster is attached to logged roasts. Retire it instead of deleting it.",
+      );
+    const changed = await run(this.db, "DELETE FROM machines WHERE id = ?", id);
+    if (changed.meta.changes !== 1) throw new Error(`No machine ${id}.`);
   }
 
   async context(): Promise<RoastContext> {
@@ -431,18 +495,19 @@ export class D1CoreRoastRepository {
     });
   }
 
-  async machines(): Promise<readonly {
-    id: string; name: string; active: boolean; lastUsedAt: string | null; roastCount: number;
-  }[]> {
+  async machines(): Promise<readonly CoreMachineRow[]> {
     const rows = await all<{
-      id: string; name: string; active: number; last_used_at: string | null; roast_count: number;
-    }>(this.db, `SELECT m.id, m.name, m.active, m.last_used_at,
-      COUNT(c.roast_id) AS roast_count FROM machines m
+      id: string; name: string; active: number; last_used_at: string | null;
+      config_key: string | null; type_text: string | null; roast_count: number;
+    }>(this.db, `SELECT m.id, m.name, m.active, m.last_used_at, m.config_key,
+      m.type_text, COUNT(c.roast_id) AS roast_count FROM machines m
       LEFT JOIN roast_core c ON c.roaster_id = m.id
-      GROUP BY m.id, m.name, m.active, m.last_used_at ORDER BY m.name, m.id`);
+      GROUP BY m.id, m.name, m.active, m.last_used_at, m.config_key, m.type_text
+      ORDER BY m.name, m.id`);
     return rows.map((row) => ({
       id: row.id, name: row.name, active: row.active === 1,
-      lastUsedAt: row.last_used_at, roastCount: row.roast_count,
+      lastUsedAt: row.last_used_at, configKey: row.config_key,
+      typeText: row.type_text, roastCount: row.roast_count,
     }));
   }
 

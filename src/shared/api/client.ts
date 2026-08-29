@@ -8,7 +8,10 @@ import {
   CreateComparisonRequestSchema,
   CreateExperimentRequestSchema,
   CreateGreenLotRequestSchema,
+  CreateMachineRequestSchema,
   CreateWorkItemRequestSchema,
+  DeleteMachineResponseSchema,
+  PatchMachineRequestSchema,
   GreenLotDetailResponseSchema,
   GreenLotListResponseSchema,
   GreenLotSortSchema,
@@ -52,7 +55,9 @@ import {
   type CreateComparisonRequest,
   type CreateExperimentRequest,
   type CreateGreenLotRequest,
+  type CreateMachineRequest,
   type CreateWorkItemRequest,
+  type PatchMachineRequest,
   type GreenLotSort,
   type PatchGreenLotRequest,
   type RecordCuppingRequest,
@@ -230,6 +235,31 @@ export const api = {
   tastingNotes: () => request("/tasting-notes", z.string().array()),
 
   machines: () => request("/machines", MachineSchema.array()),
+
+  /* -- Maintaining the catalogue ------------------------------------------ */
+
+  addMachine: async (body: CreateMachineRequest) => {
+    const validated = parseOrThrow(CreateMachineRequestSchema, body, "addMachine body");
+    return request("/machines", MachineSchema, {
+      method: "POST",
+      body: JSON.stringify(validated),
+    });
+  },
+
+  /** Rename, re-describe, retire or restore. Omitted fields are left alone. */
+  patchMachine: async (machineId: string, body: PatchMachineRequest) => {
+    const validated = parseOrThrow(PatchMachineRequestSchema, body, "patchMachine body");
+    return request(`/machines/${encodeURIComponent(machineId)}`, MachineSchema, {
+      method: "PATCH",
+      body: JSON.stringify(validated),
+    });
+  },
+
+  /** Refused for a machine that ran roasts — retire that one instead. */
+  deleteMachine: (machineId: string) =>
+    request(`/machines/${encodeURIComponent(machineId)}`, DeleteMachineResponseSchema, {
+      method: "DELETE",
+    }),
 
   profilesFor: (machineId: string) =>
     request(
