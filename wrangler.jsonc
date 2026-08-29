@@ -12,8 +12,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "roast-log-production",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_name": "roast-log",
+      "database_id": "bd6a2e91-d58b-40fc-aeef-6672296992fd",
       "migrations_dir": "migrations"
     }
   ],
