@@ -1,4 +1,0 @@
-# SPA fallback. Without it, refreshing on /roasts/roast-07 asks Cloudflare for a
-# file that does not exist and returns a 404 — which would quietly undo the
-# whole point of putting modals on their own URLs (§5).
-/*    /index.html   200
