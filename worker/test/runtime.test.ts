@@ -15,6 +15,7 @@ import type {
   Machine,
   MachineBatchProfileSummary,
   ResolvePlanResponse,
+  StartingPointsResponse,
   RoastDetailRest,
 } from "../../src/shared/api/contracts";
 
@@ -444,4 +445,146 @@ describe("Cloudflare runtime roasting loop", () => {
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM atomic_guards").first<{ n: number }>())!.n)
       .toBe(0);
   });
+
+  /**
+   * The manual starting point, on D1, with the same rules as on SQLite.
+   *
+   * LAST IN THE FILE ON PURPOSE. This suite shares one D1 database across its
+   * tests, and the ones above count rows; adding roasts ahead of them would
+   * break assertions that have nothing to do with this feature.
+   *
+   * PARITY IS THE CLAIM. The eligibility rules, the profile boundary and the
+   * refusal once same-lot history exists are all domain code shared by both
+   * paths; what this proves is that D1 supplies the same FACTS to it — in
+   * particular the source classification, which lives in `empirical_roasts` and
+   * is read there by both repositories. A candidate that only production
+   * believes in would be the worst possible bug in this feature.
+   */
+  it("borrows a previous roast by hand through the D1 path, under the same rules", async () => {
+    const machines = (await call("GET", "/api/machines")).body as Machine[];
+    const machine = machines.find((candidate) => candidate.name === "Kaleido M10")!;
+    const profiles = (await call("GET", `/api/machines/${machine.id}/profiles`))
+      .body as MachineBatchProfileSummary[];
+    const profile800 = profiles.find((p) => p.nominalBatchSizeG === 800)!.id;
+    const profile600 = profiles.find((p) => p.nominalBatchSizeG === 600)!.id;
+
+    const newLot = async (name: string, process: string, density: number) =>
+      ((await call("POST", "/api/lots", {
+        name, origin: "Somewhere", process,
+        remainingGrams: 5000, densityGramsPerLitre: density, moisturePct: 10.5,
+      })).body as { lot: { id: string } }).lot.id;
+
+    const resolve = async (greenLotId: string, profileId: string, action?: unknown) =>
+      await call("POST", "/api/plans/resolve", {
+        machineBatchProfileId: profileId, greenLotId, cupGoal: "OMNI",
+        ...(action ? { action } : {}),
+      });
+
+    const runRoast = async (
+      greenLotId: string, profileId: string, resolution: ResolvePlanResponse,
+    ) => {
+      const created = await call("POST", "/api/roasts", {
+        greenLotId, newLotName: null, roasterId: machine.id,
+        machineBatchProfileId: profileId, roastDate: "2026-08-29",
+        greenInGrams: 800, curvePhotoUrl: null,
+        plan: {
+          resolution,
+          display: {
+            chargeBias: resolution.decision.finalChargeBias ?? "STANDARD", cupGoal: "OMNI",
+            chargeTempC: { low: "198", high: "202" }, drying: { low: "255", high: "275" },
+            maillard: { low: "190", high: "215" }, development: { low: "65", high: "80" },
+            deltaBtC: { low: "7", high: "10" }, referenceRoastId: null,
+          },
+          acceptedAt: "2026-08-29T09:55:00.000Z",
+        } satisfies AcceptedRoastPlanSnapshot,
+      });
+      expect(created.response.status).toBe(201);
+      const roastId = (created.body as { roast: RoastDetailRest }).roast.id;
+      for (const [milestone, occurredAt] of [
+        ["CHARGE", "2026-08-29T10:00:00.000Z"],
+        ["DROP", "2026-08-29T10:09:43.000Z"],
+      ] as const)
+        expect((await call("POST", `/api/roasts/${roastId}/events`, {
+          milestone, occurredAt, captureSource: "CAPTURED_LIVE",
+        })).response.status).toBe(200);
+      return roastId;
+    };
+
+    const honeyLot = await newLot("Cloud Ethiopia Worka", "Honey", 818);
+    const honeyPlan = (await resolve(honeyLot, profile800)).body as ResolvePlanResponse;
+    const honeyRoast = await runRoast(honeyLot, profile800, honeyPlan);
+
+    // A second Honey roast at 600 g, which must stay out of reach.
+    const smallLot = await newLot("Cloud Small Honey", "Honey", 820);
+    const smallPlan = (await resolve(smallLot, profile600)).body as ResolvePlanResponse;
+    const smallRoast = await runRoast(smallLot, profile600, smallPlan);
+
+    const redHoney = await newLot("Cloud Costa Rica Sonora", "Red Honey", 812);
+    const cold = (await resolve(redHoney, profile800)).body as ResolvePlanResponse;
+    expect(cold.basis.kind).toBe("GREEN_RULE_ONLY");
+    expect(cold.startingPoint).toMatchObject({
+      offerable: true,
+      history: { processLabel: "Red Honey", processRoastedBefore: false },
+    });
+
+    const listed = (await call(
+      "GET",
+      `/api/plans/starting-points?machineBatchProfileId=${encodeURIComponent(profile800)}` +
+        `&greenLotId=${encodeURIComponent(redHoney)}`,
+    )).body as StartingPointsResponse;
+    const selectableIds = listed.candidates
+      .filter((candidate) => candidate.selectable)
+      .map((candidate) => candidate.roastId);
+    expect(selectableIds).toContain(honeyRoast);
+    expect(selectableIds).not.toContain(smallRoast);
+    // Present, labelled, and with no path to being borrowed.
+    expect(listed.candidates.find((c) => c.roastId === smallRoast)).toMatchObject({
+      selectable: false,
+      notSelectableBecause: "Different batch profile · context only.",
+    });
+
+    // The profile boundary refuses the 600 g roast even when asked directly.
+    expect((await resolve(redHoney, profile800, {
+      kind: "USE_STARTING_POINT", roastId: smallRoast,
+    })).response.status).toBe(422);
+
+    const borrowed = (await resolve(redHoney, profile800, {
+      kind: "USE_STARTING_POINT", roastId: honeyRoast,
+    })).body as ResolvePlanResponse;
+    expect(borrowed.basis).toEqual({
+      kind: "MANUAL_STARTING_POINT", sourceRoastId: honeyRoast,
+    });
+    expect(borrowed.startingPoint?.chosen).toMatchObject({
+      sourceLotName: "Cloud Ethiopia Worka",
+      sourceProcess: "Honey",
+      sourceMachineBatchProfileId: profile800,
+      chosenManually: true,
+    });
+    // The current coffee still owns its own numbers and its own profile.
+    expect(borrowed.machineBatchProfileId).toBe(profile800);
+    expect(borrowed.resolvedPlan!.resolvedSequence)
+      .toEqual(honeyPlan.resolvedPlan!.resolvedSequence);
+    expect(borrowed.resolvedPlan!.resolvedTargets)
+      .toEqual(cold.resolvedPlan!.resolvedTargets);
+
+    /* -- Real same-lot evidence takes over ---------------------------------- */
+    const redRoast = await runRoast(redHoney, profile800, borrowed);
+    expect((await call("POST", `/api/roasts/${redRoast}/cupping`, {
+      score: { fragranceAroma: 8, flavour: 8.5, aftertaste: 8, acidity: 8.25,
+        body: 7.5, balance: 8, overall: 8.5 },
+      notes: "Sweet and clear.", tastingNotes: ["Caramel"],
+      primaryOutcome: "SWEET_AND_CLEAR",
+      approval: { cuppingVerdict: "APPROVED", isReference: true },
+    })).response.status).toBe(200);
+
+    const next = (await resolve(redHoney, profile800)).body as ResolvePlanResponse;
+    expect(next.basis).toEqual({
+      kind: "COPIED_FROM_REFERENCE", sourceRoastId: redRoast,
+    });
+    expect(next.startingPoint?.offerable).toBe(false);
+    expect((await resolve(redHoney, profile800, {
+      kind: "USE_STARTING_POINT", roastId: honeyRoast,
+    })).response.status).toBe(422);
+  });
+
 });

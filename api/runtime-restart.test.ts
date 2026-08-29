@@ -17,6 +17,7 @@ import type {
   RoastContext,
   RoastDetailRest,
   RoastListResponse,
+  StartingPointsResponse,
   WorklistProjection,
 } from "../src/shared/api/contracts";
 import { createRoastLogServer, type RoastLogServer } from "./server";
@@ -812,6 +813,221 @@ describe("the local service", () => {
       sourceRoastId: fixture.roastId,
     });
     expect(next.sameLotHistory[0]).toMatchObject({ isReference: false });
+  });
+
+  /**
+   * BORROWING A ROAST, AND THEN NOT NEEDING TO.
+   *
+   * The full arc, over real HTTP, across a real restart: a Red Honey nobody has
+   * roasted borrows an eligible Honey roast by hand, runs, is cupped, is made
+   * the reference — and the NEXT Red Honey plan comes from its own reference
+   * through the ordinary same-lot branch, with the Honey roast nowhere in it.
+   *
+   * That last step is the point. The manual analogy is a cold-start
+   * hypothesis, and the way you can tell the app never learned anything from it
+   * is that it stops using it the moment real evidence exists, without anybody
+   * revoking it.
+   */
+  it("borrows a roast by hand, then drops it for this coffee's own reference", async () => {
+    const dataDir = workspace();
+    let app = await start(dataDir);
+
+    const machines = (await app.call("GET", "/machines")).body as never as Machine[];
+    const m10 = machines.find((machine) => machine.name === M10_CONFIG.name)!;
+    const profileId = ((await app.call("GET", `/machines/${m10.id}/profiles`))
+      .body as never as MachineBatchProfileSummary[])
+      .find((profile) => profile.nominalBatchSizeG === 800)!.id;
+
+    const newLot = async (name: string, process: string, density: number, moisture: number) =>
+      ((await app.call("POST", "/lots", {
+        name,
+        process,
+        densityGramsPerLitre: density,
+        moisturePct: moisture,
+        remainingGrams: 5000,
+      })).body as never as GreenLotDetailResponse).lot.id;
+
+    const resolve = async (greenLotId: string, action?: unknown) =>
+      (await app.call("POST", "/plans/resolve", {
+        machineBatchProfileId: profileId,
+        greenLotId,
+        cupGoal: "OMNI",
+        ...(action ? { action } : {}),
+      })) as { response: Response; body: never };
+
+    const accept = (resolution: ResolvePlanResponse): AcceptedRoastPlanSnapshot => ({
+      resolution,
+      display: {
+        chargeBias: resolution.decision.finalChargeBias ?? "STANDARD",
+        cupGoal: "OMNI",
+        chargeTempC: { low: "198", high: "202" },
+        drying: { low: "255", high: "275" },
+        maillard: { low: "190", high: "215" },
+        development: { low: "65", high: "80" },
+        deltaBtC: { low: "7", high: "10" },
+        referenceRoastId: null,
+      },
+      acceptedAt: "2026-08-28T09:55:00.000Z",
+    });
+
+    const runRoast = async (greenLotId: string, plan: AcceptedRoastPlanSnapshot, day: string) => {
+      const created = await app.call("POST", "/roasts", {
+        greenLotId,
+        newLotName: null,
+        roasterId: m10.id,
+        machineBatchProfileId: profileId,
+        roastDate: day,
+        greenInGrams: 800,
+        curvePhotoUrl: null,
+        plan,
+      });
+      expect(created.response.status).toBe(201);
+      const roastId = (created.body as never as { roast: RoastDetailRest }).roast.id;
+      for (const [milestone, occurredAt] of [
+        ["CHARGE", `${day}T10:00:00.000Z`],
+        ["DRY_END", `${day}T10:04:20.000Z`],
+        ["FIRST_CRACK_START", `${day}T10:08:31.000Z`],
+        ["DROP", `${day}T10:09:43.000Z`],
+      ] as const)
+        expect(
+          (await app.call("POST", `/roasts/${roastId}/events`, {
+            milestone,
+            occurredAt,
+            captureSource: "CAPTURED_LIVE",
+          })).response.status,
+        ).toBe(200);
+      return roastId;
+    };
+
+    /* -- 1. A Honey the operator has roasted before, on this profile -------- */
+    const honeyLotId = await newLot("Ethiopia Worka", "Honey", 818, 10.5);
+    const honeyPlan = (await resolve(honeyLotId)).body as never as ResolvePlanResponse;
+    expect(honeyPlan.basis.kind).toBe("GREEN_RULE_ONLY");
+    const honeyRoastId = await runRoast(honeyLotId, accept(honeyPlan), "2026-08-20");
+
+    /* -- 2. A Red Honey nobody has ever roasted ---------------------------- */
+    const redHoneyLotId = await newLot("Costa Rica Sonora", "Red Honey", 812, 10.7);
+    const cold = (await resolve(redHoneyLotId)).body as never as ResolvePlanResponse;
+    expect(cold.basis.kind).toBe("GREEN_RULE_ONLY");
+    // The app knows what it does not know, and says only that.
+    expect(cold.startingPoint).toMatchObject({
+      offerable: true,
+      history: {
+        processLabel: "Red Honey",
+        processRoastedBefore: false,
+        lotRoastedBefore: false,
+      },
+      chosen: null,
+    });
+
+    /* -- 3. The Honey roast is offered, and is the only usable candidate ---- */
+    const candidates = (await app.call(
+      "GET",
+      `/plans/starting-points?machineBatchProfileId=${encodeURIComponent(profileId)}` +
+        `&greenLotId=${encodeURIComponent(redHoneyLotId)}`,
+    )).body as never as StartingPointsResponse;
+    expect(candidates.candidates).toEqual([
+      expect.objectContaining({
+        roastId: honeyRoastId,
+        process: "Honey",
+        lotName: "Ethiopia Worka",
+        selectable: true,
+      }),
+    ]);
+    // A quantity, and no claim about what the two labels mean.
+    expect(candidates.candidates[0]!.facts).toContainEqual({
+      kind: "DENSITY_DIFFERENCE",
+      deltaGramsPerLitre: 6,
+    });
+    expect(candidates.candidates[0]!.facts).not.toContainEqual({
+      kind: "SAME_EXACT_PROCESS",
+    });
+
+    /* -- 4. The operator borrows it, on purpose ---------------------------- */
+    const borrowed = (await resolve(redHoneyLotId, {
+      kind: "USE_STARTING_POINT",
+      roastId: honeyRoastId,
+    })).body as never as ResolvePlanResponse;
+    expect(borrowed.basis).toEqual({
+      kind: "MANUAL_STARTING_POINT",
+      sourceRoastId: honeyRoastId,
+    });
+    expect(borrowed.startingPoint?.chosen).toMatchObject({
+      sourceRoastId: honeyRoastId,
+      sourceLotName: "Ethiopia Worka",
+      sourceProcess: "Honey",
+      sourceMachineBatchProfileId: profileId,
+      chosenManually: true,
+    });
+
+    /* -- 5. Run it, cup it, and make it THIS coffee's reference ------------- */
+    const redRoastId = await runRoast(redHoneyLotId, accept(borrowed), "2026-08-28");
+    expect(
+      (await app.call("POST", `/roasts/${redRoastId}/cupping`, {
+        score: { ...newCupValues(), flavour: 8.5, acidity: 8.25, overall: 8.5 },
+        notes: "Sweet, clear, plenty of body.",
+        tastingNotes: ["Caramel"],
+        primaryOutcome: "SWEET_AND_CLEAR",
+        approval: { cuppingVerdict: "APPROVED", isReference: true },
+      })).response.status,
+    ).toBe(200);
+
+    /* -- 6. RESTART. Whatever is not on disk disappears at this line -------- */
+    await stop(app.service);
+    app = await start(dataDir);
+
+    /* -- 7. The next Red Honey plan uses its OWN reference ------------------ */
+    const next = (await resolve(redHoneyLotId)).body as never as ResolvePlanResponse;
+    expect(next.basis).toEqual({
+      kind: "COPIED_FROM_REFERENCE",
+      sourceRoastId: redRoastId,
+    });
+    // The borrowed context is simply gone — not revoked, not overridden.
+    expect(next.startingPoint?.offerable).toBe(false);
+    expect(next.startingPoint?.chosen).toBeNull();
+    expect(JSON.stringify(next.resolvedPlan)).not.toContain(honeyRoastId);
+
+    // And borrowing again is refused, because the question it answered is
+    // no longer being asked.
+    const refused = await resolve(redHoneyLotId, {
+      kind: "USE_STARTING_POINT",
+      roastId: honeyRoastId,
+    });
+    expect(refused.response.status).toBe(422);
+
+    /* -- 8. The first roast still remembers what it was built on ----------- */
+    const stored = ((await app.call("GET", `/roasts/${redRoastId}`))
+      .body as never as RoastDetailRest).savedPlan!;
+    expect(stored.resolution.startingPoint?.chosen).toMatchObject({
+      sourceRoastId: honeyRoastId,
+      sourceLotName: "Ethiopia Worka",
+      sourceProcess: "Honey",
+      chosenManually: true,
+    });
+    // A borrowed roast is not this lot's history, so it must not appear in the
+    // field the UI reads as "Copied from Roast X".
+    expect(stored.resolution.sameLotPlanBasis).toBeNull();
+    // Nothing anywhere claims the two processes were found to be alike.
+    expect(JSON.stringify(stored)).not.toMatch(/similar|equivalent|processFamily/i);
+
+    /* -- 9. Editing the SOURCE lot cannot rewrite that explanation ---------- */
+    expect((await app.call("PATCH", `/lots/${honeyLotId}`, {
+      name: "Renamed Entirely",
+      process: "Washed",
+      densityGramsPerLitre: 999,
+    })).response.status).toBe(200);
+    await stop(app.service);
+    app = await start(dataDir);
+
+    const afterEdit = ((await app.call("GET", `/roasts/${redRoastId}`))
+      .body as never as RoastDetailRest).savedPlan!;
+    // Snapshotted BY VALUE. What the operator was looking at when they chose is
+    // what the record says months later, whatever happened to the lot since.
+    expect(afterEdit.resolution.startingPoint?.chosen).toMatchObject({
+      sourceLotName: "Ethiopia Worka",
+      sourceProcess: "Honey",
+    });
+    expect(JSON.stringify(afterEdit)).not.toContain("Renamed Entirely");
   });
 
   it("refuses anything outside /api rather than guessing", async () => {

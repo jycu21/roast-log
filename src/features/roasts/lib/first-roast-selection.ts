@@ -6,6 +6,7 @@ import type { FirstRoastDecision, GreenCoffeeFeatures } from "../../../entities/
 import { canGenerateFirstRoastPlan, type Machine } from "../../../entities/roast/machine";
 import {
   resolvePlan,
+  type BorrowedStartingPoint,
   type ResolvedPlan,
   type ResolvedStep,
 } from "../../../entities/roast/resolve-plan";
@@ -72,6 +73,14 @@ export type SelectionBasis =
   | { kind: "COPIED_FROM_ONLY_APPROVED"; sourceRoastId: string }
   | { kind: "COPIED_FROM_USER_CHOICE"; sourceRoastId: string }
   | { kind: "COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE"; sourceRoastId: string }
+  /**
+   * A roast of ANOTHER coffee, chosen by the operator as a deliberate analogy.
+   *
+   * It sits apart from every COPIED_FROM_* kind above on purpose. Those are the
+   * engine concluding something from this lot's own history; this one is the
+   * engine recording that a human decided something the engine cannot know.
+   */
+  | { kind: "MANUAL_STARTING_POINT"; sourceRoastId: string }
   | { kind: "SEVERAL_APPROVED_CHOOSE_ONE" }
   | { kind: "SAME_LOT_NOTHING_SUITABLE" }
   | { kind: "GREEN_RULE_ONLY"; chosenByUser: boolean }
@@ -84,7 +93,7 @@ export type SelectionBasis =
  * deterministically. Failing any of these does not hide the roast — it is
  * shown, with the reason it cannot be built on.
  */
-const usability = (
+export const copyUsability = (
   roast: SameLotRoast,
   planningProfileId: string | null,
 ): { usable: boolean; unusableBecause: string | null } => {
@@ -178,6 +187,13 @@ export const selectFirstRoast = (input: {
   shortlist: readonly unknown[];
   /** Set once the roaster picks one of the two actions branch 5 offers. */
   explicitAction?: { kind: string; roastId?: string };
+  /**
+   * A roast of another coffee the operator chose by hand, ALREADY VALIDATED by
+   * the application: same MachineBatchProfile.id, allowed classification,
+   * mechanically usable sequence. This function composes it; it does not decide
+   * whether it was allowed, because the client is not the authority on that.
+   */
+  startingPoint?: BorrowedStartingPoint & { sourceRoastId: string };
   correction?: { chargeBias: string; earlyEnergyBias: string; corrected: readonly string[] };
   /**
    * Application orchestration supplies history correction here. It is called
@@ -194,7 +210,7 @@ export const selectFirstRoast = (input: {
 
   const history: HistoryEntry[] = sameLot.map((r) => ({
     ...r,
-    ...usability(r, profile?.id ?? null),
+    ...copyUsability(r, profile?.id ?? null),
     technicalEligibility: technicalEligibilityFor(
       "SAME_LOT_COPY",
       r.technicalAssessment ?? null,
@@ -298,6 +314,48 @@ export const selectFirstRoast = (input: {
         { kind: "BUILD_ON_ROAST", label: "Build on one of these roasts" },
         { kind: "START_FRESH_FROM_PROFILE", label: "Start fresh from this profile" },
       ],
+    };
+  }
+
+  /**
+   * THE MANUAL STARTING POINT, between the same-lot branch and the green rule,
+   * and reachable from nowhere else.
+   *
+   * Above it, this lot's own history on this profile answers the question and
+   * a borrowed guess has nothing to add. Below it, the green rule is the
+   * DEFAULT and stays the default: nothing here runs unless the operator asked
+   * for it by name, and "start fresh" wins outright, so the cold-start path is
+   * never quietly diverted by a candidate somebody merely looked at.
+   *
+   * What it borrows is a sequence and a charge. What it does NOT borrow is the
+   * source coffee's density, moisture, cup goal, lot identity or approval —
+   * none of which are even in `BorrowedStartingPoint`, so there is nothing to
+   * leak. The phase windows below still come from THIS profile and THIS goal.
+   */
+  if (!startingFresh && input.startingPoint) {
+    const { sourceRoastId, ...borrowed } = input.startingPoint;
+    return {
+      ...base,
+      basis: { kind: "MANUAL_STARTING_POINT", sourceRoastId },
+      resolved: resolvePlan({
+        machine,
+        profile: profile!,
+        cupGoal: cupGoalOffsets,
+        heuristic,
+        startingPoint: borrowed,
+      }),
+      record: {
+        ...emptyRecord(cupGoal),
+        // The policy that was in force when the choice was recorded. No green
+        // decision was made, so every feature and row below stays empty — an
+        // empty list is the truth, and inventing rows would describe reasoning
+        // that never happened.
+        heuristicId: heuristic.id,
+        heuristicVersion: heuristic.version,
+        machineBatchProfileId: profile!.id,
+        profileRevision: profile!.revision,
+        batchPrior: profile!.batchPrior ? structuredClone(profile!.batchPrior) : null,
+      },
     };
   }
 

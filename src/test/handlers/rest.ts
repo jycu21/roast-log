@@ -18,6 +18,7 @@ import {
   InvalidPlanningActionError,
   PlanningNotFoundError,
   resolvePlanOperation,
+  startingPointsOperation,
   type PlanningRepository,
 } from "../../features/roasts/lib/resolve-plan-operation";
 import { EmpiricalRefusal } from "../../../api/empirical/service";
@@ -54,6 +55,8 @@ import {
   CorrectRoastEventRequestSchema,
   RecordRoastEventRequestSchema,
   ResolvePlanRequestSchema,
+  StartingPointsRequestSchema,
+  StartingPointsResponseSchema,
   ResolvePlanResponseSchema,
   RoastEventSchema,
   RoastContextSchema,
@@ -87,6 +90,7 @@ import {
   restRoastList,
   queryAttention,
   queryWorkItems,
+  restSourceFor,
 } from "../db";
 import { RoastEventRefusal } from "../../entities/roast/roast-event";
 
@@ -255,6 +259,9 @@ const planningRepository: PlanningRepository = {
       technicalAssessment: roast.outcomeLearning
         ? roast.outcomeLearning.technical
         : undefined,
+      // The same authority the durable path reads: the empirical record, which
+      // an attestation updates, not the copy taken at creation.
+      sourceClassification: restSourceFor(roast.id),
     };
   }),
 };
@@ -423,6 +430,30 @@ export const restHandlers = [
     return machineId
       ? HttpResponse.json(shapeProfile(profile, machineId))
       : fail(404, "NOT_FOUND", `No machine owns batch profile ${String(params.profileId)}.`);
+  }),
+
+  http.get("/api/plans/starting-points", ({ request }) => {
+    const url = new URL(request.url);
+    const parsed = StartingPointsRequestSchema.safeParse({
+      machineBatchProfileId: url.searchParams.get("machineBatchProfileId") ?? undefined,
+      greenLotId: url.searchParams.get("greenLotId") ?? undefined,
+    });
+    if (!parsed.success)
+      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+    try {
+      return HttpResponse.json(
+        StartingPointsResponseSchema.parse(
+          startingPointsOperation({
+            request: parsed.data,
+            repository: planningRepository,
+          }),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof PlanningNotFoundError)
+        return fail(404, "NOT_FOUND", error.message);
+      throw error;
+    }
   }),
 
   http.post("/api/plans/resolve", async ({ request }) => {

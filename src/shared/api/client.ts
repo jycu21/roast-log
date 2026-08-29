@@ -24,6 +24,8 @@ import {
   RecordRoastEventRequestSchema,
   ResolvePlanRequestSchema,
   ResolvePlanResponseSchema,
+  StartingPointsRequestSchema,
+  StartingPointsResponseSchema,
   RoastEventSchema,
   AttachRequestSchema,
   ConcludeExperimentRequestSchema,
@@ -60,6 +62,7 @@ import {
   type CorrectRoastEventRequest,
   type RecordRoastEventRequest,
   type ResolvePlanRequest,
+  type StartingPointsRequest,
   type CreateRoastRequest,
   type PatchRoastRequest,
   type RoastListRequest,
@@ -243,6 +246,25 @@ export const api = {
       method: "POST",
       body: JSON.stringify(validated),
     });
+  },
+
+  /**
+   * The previous roasts this plan could borrow from.
+   *
+   * A read, kept apart from `resolvePlan` on purpose: the list is current state
+   * and the accepted plan is a record, and the two must not be stored together.
+   */
+  startingPoints: (body: StartingPointsRequest) => {
+    const validated = parseOrThrow(
+      StartingPointsRequestSchema,
+      body,
+      "startingPoints query",
+    );
+    const query = new URLSearchParams({
+      machineBatchProfileId: validated.machineBatchProfileId,
+      greenLotId: validated.greenLotId,
+    });
+    return request(`/plans/starting-points?${query}`, StartingPointsResponseSchema);
   },
 
   roastEvents: (roastId: string) =>

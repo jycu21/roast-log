@@ -1482,7 +1482,7 @@ const planRangeView = (range: TargetRange) => ({
   display: formatRange(range),
 });
 
-const restSourceFor = (roastId: string) =>
+export const restSourceFor = (roastId: string) =>
   mockEmpiricalRepository.roast(roastId)?.sourceClassification ??
   "UNVERIFIED_HISTORICAL";
 

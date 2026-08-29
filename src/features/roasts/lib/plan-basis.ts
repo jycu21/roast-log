@@ -21,6 +21,7 @@ export type PlanBasisKind =
   | "SAME_LOT"
   | "DEVELOPMENT"
   | "PRODUCTION"
+  | "BORROWED_START"
   | "NEEDS_CHOICE"
   | "UNAVAILABLE";
 
@@ -80,6 +81,34 @@ export const planBasis = (
           ? `Roast ${batch} + planned change`
           : "Building on the last roast, with a change",
       };
+
+    /**
+     * A roast of ANOTHER coffee, borrowed on purpose.
+     *
+     * "Borrowed" rather than "Same lot", because it is not this lot's history
+     * and the headline is the only thing some operators will read.
+     *
+     * THE HEADLINE IS DELIBERATELY NOT "STARTING GUESS". Those same two words
+     * already head the banner two lines above, which fires when the batch
+     * PROFILE has never been validated — a different doubt about a different
+     * thing, and both banners appear together on a new coffee. The phrase still
+     * belongs in this line, so it sits in the detail where it has a subject:
+     * "Starting guess FROM Roast 14".
+     *
+     * The detail also names the coffee and says who chose it. What it does NOT
+     * say is that the two coffees, or their processes, are alike — nobody
+     * established that, and the panel underneath spells out that nobody did.
+     */
+    case "MANUAL_STARTING_POINT": {
+      const chosen = resolution.startingPoint?.chosen;
+      return {
+        kind: "BORROWED_START",
+        headline: "Borrowed",
+        detail: chosen
+          ? `Starting guess from Roast ${chosen.sourceBatch} · ${chosen.sourceLotName} · chosen manually`
+          : "Starting guess from a previous roast · chosen manually",
+      };
+    }
 
     case "COPIED_FROM_ONLY_APPROVED":
     case "COPIED_FROM_USER_CHOICE":

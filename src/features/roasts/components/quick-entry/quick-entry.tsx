@@ -6,6 +6,7 @@ import { api } from "../../../../shared/api/client";
 import type {
   ResolvePlanAction,
   ResolvePlanResponse,
+  StartingPointsResponse,
   RoastListRow,
 } from "../../../../shared/api/contracts";
 import type { MachineBatchProfile } from "../../../../entities/roast/batch-profile";
@@ -133,6 +134,18 @@ export function QuickEntry({
     cupGoal: PlanDraft["cupGoal"];
     action: ResolvePlanAction;
   }>();
+  /**
+   * The candidate list, fetched ONLY once the operator opens the picker.
+   *
+   * It is a separate read from plan resolution on purpose: it is current state,
+   * it is not part of the decision, and it is not stored with the accepted
+   * plan. Resolving a plan must not pay for a list nobody asked to see.
+   */
+  const [browsingStartingPoints, setBrowsingStartingPoints] = useState(false);
+  const [startingPoints, setStartingPoints] =
+    useState<StartingPointsResponse | null>(null);
+  const [startingPointsLoading, setStartingPointsLoading] = useState(false);
+  const [startingPointsError, setStartingPointsError] = useState<string | null>(null);
 
   // Planning is requested by PROFILE IDENTITY, never by batch size. Two
   // machines may both have a profile at 600 g, and 598 g on the scale is not a
@@ -258,6 +271,12 @@ export function QuickEntry({
     // unmounted and the dialog collapsed, then grew back a frame later.
     setPlanResolution(null);
     setPlanResolutionError(null);
+    // Nothing the operator merely LOOKED AT survives a change of profile, lot
+    // or cup goal. A candidate list left standing across that change would be
+    // answers to a question nobody is asking any more.
+    setBrowsingStartingPoints(false);
+    setStartingPoints(null);
+    setStartingPointsError(null);
     setPlan((draft) => draft ? withoutResolvedPlan(draft) : draft);
 
     const willResolve =
@@ -309,6 +328,31 @@ export function QuickEntry({
       current = false;
     };
   }, [chosenProfile?.id, matchedLotId, plan?.cupGoal, planAction, planOpen, profileId]);
+
+  useEffect(() => {
+    if (!browsingStartingPoints || profileId === null || matchedLotId === null)
+      return;
+    let current = true;
+    setStartingPointsLoading(true);
+    setStartingPointsError(null);
+    void api
+      .startingPoints({ machineBatchProfileId: profileId, greenLotId: matchedLotId })
+      .then((found) => {
+        if (current) setStartingPoints(found);
+      })
+      .catch((reason: unknown) => {
+        if (!current) return;
+        setStartingPointsError(
+          `Could not load previous roasts. ${reason instanceof Error ? reason.message : "Unknown error."}`,
+        );
+      })
+      .finally(() => {
+        if (current) setStartingPointsLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [browsingStartingPoints, matchedLotId, profileId]);
 
   /**
    * The roasts a baseline can be chosen FROM — real records, never typed ids.
@@ -541,6 +585,10 @@ export function QuickEntry({
                   action,
                 });
             }}
+            startingPoints={startingPoints}
+            startingPointsLoading={startingPointsLoading}
+            startingPointsError={startingPointsError}
+            onBrowseStartingPoints={setBrowsingStartingPoints}
             machineProfileError={machineReadError ?? profileReadError}
             experiment={experiment}
             onExperimentChange={setExperiment}

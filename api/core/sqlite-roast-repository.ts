@@ -503,6 +503,7 @@ export class SqliteCoreRoastRepository {
 
   planningRoasts(): readonly PlanningRoastRecord[] {
     const reachedDrop = this.#eventsForAll();
+    const empirical = this.#empiricalPlanningFacts();
     return this.#allCoreRows().map((row) => {
       const accepted = row.plan_snapshot_json === null
         ? null
@@ -535,8 +536,42 @@ export class SqliteCoreRoastRepository {
           },
           resolvedPlan: resolved,
         } : null,
+        ...(empirical.get(row.roast_id) ?? {}),
       };
     });
+  }
+
+  /**
+   * The empirical facts planning needs about a roast, read from the record that
+   * owns them.
+   *
+   * `empirical_roasts.source_classification` is the AUTHORITATIVE one — a
+   * source attestation updates it, and `roast_core`'s copy is only what was
+   * true at creation. Reading the stale copy would let a roast reclassified as
+   * an unverified import go on supplying numbers to new plans.
+   *
+   * A roast with no empirical row at all contributes nothing here, and the
+   * planning operation then treats it as UNVERIFIED_HISTORICAL, which is the
+   * safe reading of "nobody has said what this is".
+   */
+  #empiricalPlanningFacts(): Map<
+    string,
+    { sourceClassification: PlanningRoastRecord["sourceClassification"];
+      technicalAssessment: PlanningRoastRecord["technicalAssessment"] }
+  > {
+    const rows = this.#database.prepare(`
+      SELECT roast_id, source_classification, technical_json FROM empirical_roasts
+    `).all() as unknown as Array<{
+      roast_id: string;
+      source_classification: NonNullable<PlanningRoastRecord["sourceClassification"]>;
+      technical_json: string | null;
+    }>;
+    return new Map(rows.map((row) => [row.roast_id, {
+      sourceClassification: row.source_classification,
+      technicalAssessment: row.technical_json === null
+        ? null
+        : JSON.parse(row.technical_json) as PlanningRoastRecord["technicalAssessment"],
+    }]));
   }
 
   /**

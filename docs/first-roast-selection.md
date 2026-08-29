@@ -716,6 +716,195 @@ one accepted change applied. **The green rule is not re-run.**
 
 ---
 
+## 4c. Automatic evidence vs. a manual starting analogy
+
+Everything above is **automatic evidence**: the app reached a conclusion from
+records it holds, and it can state the rule it applied. This section is about
+the one thing the app is allowed to do that is *not* that — carry a decision a
+person made for reasons the app cannot check.
+
+> **An intentional guess is allowed. A guess presented as evidence is not.**
+
+### The situation
+
+A new Green Lot, process `Red Honey`. Nothing in the log has ever carried that
+label. The operator has roasted a shelf of Honeys and believes one of them is a
+fair place to start.
+
+The app must let them say so. It must not agree with them, because it has no
+basis to.
+
+### There is no process taxonomy, and there will not be one
+
+The app does not know that Red Honey and Honey are related. There is no
+`processFamily`, no `Red Honey → Honey` mapping, no `process.includes("Honey")`,
+no classifier, and no process-specific charge offset anywhere in the planner.
+The Green Lot's label is stored and displayed exactly as it was entered:
+
+```
+Honey · Red Honey · Black Honey · Yellow Honey · Anaerobic Honey
+```
+
+are five labels, and the app treats them as five labels.
+
+The one comparison it does make is **identity of the label**, not similarity of
+meaning: `sameProcessLabel` trims and case-folds, so `red honey` and `Red Honey`
+are the same label, and `Red Honey` and `Honey` are not. That comparison
+supports exactly two things — saying "you have not roasted this process before"
+truthfully, and displaying `Same exact process` as a fact on a candidate. **It
+is never a ranking signal** (§4c ordering below).
+
+### When the choice is offered
+
+Only on the cold-start path — the branch where the planner was going to answer
+from the batch profile and the green rule because this coffee has nothing of its
+own to say on this profile. Every branch in §2.1 outranks it. Concretely,
+`startingPoint.offerable` is true only for `GREEN_RULE_ONLY` and
+`GREEN_RULE_WITH_HISTORY`.
+
+**The automatic cold start remains the default.** The plan is already resolved
+and on screen when the offer appears; `Start fresh` re-resolves exactly what was
+already there. Nobody is ever required to borrow a roast.
+
+### What the app says, precisely
+
+Three different facts, three different sentences, and the app never widens one
+into another:
+
+| What is true | What it says |
+|---|---|
+| No lot with this exact label has ever been roasted | **New process** · *Red Honey — you haven't roasted this process before.* |
+| The label has been roasted, but not on this batch profile | *No usable history for this batch profile.* |
+| Neither of the above; this coffee is simply new here | *No established history for this coffee.* |
+
+Cross-profile history is real history. Saying "you have never roasted this
+process" when the truth is "you have, at a different batch size" would tell an
+operator they have nothing when they have plenty.
+
+### Which roasts may be borrowed
+
+A roast does not become a numeric starting point by existing. It must have:
+
+- **the same `MachineBatchProfile.id`** — checked in the candidate list, again
+  when the choice is submitted, and again by the resolver;
+- an **allowed source classification** — not `DEMO_FIXTURE`, not
+  `GENERATED_EXAMPLE`, not `UNVERIFIED_HISTORICAL`
+  (`sourceEligibilityForNumericBasis`, the same set machine calibration uses);
+- a **mechanically usable sequence** — `copyUsability`, the same function the
+  same-lot copy branch uses, so there is one definition of "can be turned into a
+  plan" rather than two that drift;
+- a technical assessment that is not `EXCLUDED`
+  (`technicalEligibilityFor("SAME_LOT_COPY", …)`). `NEEDS_REVIEW` stays
+  selectable and is shown — "nobody has assessed this" is a fact for the
+  operator to weigh, not a verdict.
+
+**Executed or planned, stated either way.** Where corrections were recorded, the
+borrowed sequence is the executed one and says so. Where they were not, it is
+the accepted plan and is labelled `Planned sequence · corrections not recorded`.
+The app never calls a sequence executed when it does not know what was executed.
+
+Roasts on other batch profiles still appear in the list — an operator hunting
+for a specific roast should find it — marked `Different batch profile · context
+only`, with no action attached. **There is no "but the user explicitly chose it"
+path across the profile boundary. No scaling, no interpolation, no
+nearest-size arithmetic.**
+
+### Ordering: deterministic, and never a score
+
+There is no similarity score, no "87% similar", and no "most similar coffee".
+The order is a fixed sequence of separately-stateable facts:
+
+1. selectable (same-profile) before context-only
+2. reference roasts
+3. approved roasts
+4. closest available density
+5. closest available moisture
+6. recency, as a weak tiebreak
+7. roast id, so the same log always produces the same list
+
+**Missing measurements abstain.** A coffee with no recorded density has not
+answered the density question; it does not answer it "averagely". It sorts last
+on that axis and carries no density fact — the same rule §2.2's
+`NEAREST_DENSITY` follows, for the same reason: a zero difference would read as
+"identical", which is the strongest claim of all.
+
+**Process labels never move a row.** A candidate sharing the exact label shows
+`Same exact process` as a fact and stays wherever density and moisture put it.
+
+### What the plan composes
+
+The source roast supplies **the sequence and the charge**. Everything else is
+this coffee's:
+
+```
+borrowed sequence + borrowed charge     ← the human's choice
+    ↓ cup-goal adjustment                THIS coffee's selected goal
+    ↓ semantic cue resolution            THIS profile's anchors
+    ↓ machine validation                 the COMPOSED result, today's machine
+    → immutable accepted snapshot        THIS profile's revision
+```
+
+Nothing about the source coffee is inherited: not its density, not its moisture,
+not its cup goal, not its Green Lot identity, and not its approval. None of it
+is even present in `BorrowedStartingPoint`, so there is nothing to leak. The
+current coffee's measurements remain the current coffee's facts.
+
+The early-energy and charge biases are **absent**, not defaulted: a borrowed
+sequence is already the result of somebody's early-energy decision, and patching
+a second one onto it would be arithmetic performed on another roast. That also
+means a borrowed plan records no final bias, and therefore **casts no vote** in
+a later coffee's history correction (§4).
+
+### What is recorded, and what is not
+
+The accepted plan carries an immutable `startingPoint.chosen` snapshot: the
+source roast id, batch, date, lot id, **lot name and process label as they read
+at that moment**, its `MachineBatchProfile.id` and revision, its cup goal, its
+source classification, whether the sequence was executed or planned, and
+`chosenManually: true`. Renaming the source lot or withdrawing its approval
+later cannot rewrite what a historical plan says it was built on.
+
+It records exactly one claim: **the operator intentionally chose this roast as
+the starting hypothesis.** It does not record, and cannot be made to record,
+that two processes are equivalent.
+
+It is also kept out of `sameLotPlanBasis` **by name**, not by accident. That
+field is what the UI renders as *"Copied from Roast 14"* and *"Based on Roast
+14"* — both claims about this lot's own history — and a borrowed roast must
+never populate it. The always-visible line for a borrowed plan reads
+`BORROWED · Starting guess from Roast 14 · Ethiopia Worka · chosen manually`.
+
+**No learning happens.** Choosing Honey Roast 14 for Red Honey Roast 1 updates
+no heuristic, no calibration, no taxonomy, no generic rule, no similarity weight
+and no future recommendation. There is no durable `Red Honey → Honey` anywhere
+to update.
+
+### It disappears behind real evidence
+
+The manual analogy is a cold-start hypothesis and nothing more. Once the new
+coffee has its own usable roast on this profile, §2.1 applies unchanged: an
+approved reference is copied through `COPIED_FROM_REFERENCE`, `offerable`
+becomes false, and a request to keep borrowing is **refused** rather than
+silently ignored — so the borrowed context ends visibly rather than lingering as
+a preference nobody can see.
+
+### Wire surface
+
+- `GET /api/plans/starting-points?machineBatchProfileId=…&greenLotId=…` — the
+  candidate list. A read, kept out of the accepted plan snapshot because it is
+  current state and changes as roasts are logged and cupped.
+- `POST /api/plans/resolve` with `action: { kind: "USE_STARTING_POINT", roastId }`.
+  **The client sends an id, never a roast.** The server loads the record and
+  re-checks every rule above. Client choice is a request, not authority.
+
+Both paths — local Node/SQLite and the Cloudflare Worker/D1 — read the source
+classification from `empirical_roasts`, which is the record an attestation
+updates. There is no cloud-only or local-only planning behaviour, and no
+migration was needed: the accepted plan snapshot already stores the whole
+resolve response as JSON.
+
+---
+
 ## 4b. Worked examples A–D
 
 > Decision logic is real, computed from the §3 table. Lot values are

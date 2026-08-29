@@ -155,7 +155,8 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
       path === "/api/machines" ||
       /^\/api\/machines\/[^/]+\/profiles$/.test(path) ||
       /^\/api\/profiles\/[^/]+(\/calibrations)?$/.test(path) ||
-      path === "/api/plans/resolve"
+      path === "/api/plans/resolve" ||
+      path === "/api/plans/starting-points"
     )
       return catalogue(request);
 

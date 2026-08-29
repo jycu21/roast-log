@@ -377,6 +377,26 @@ export class D1CoreRoastRepository {
   async planningRoasts(): Promise<readonly PlanningRoastRecord[]> {
     const rows = await this.allCoreRows();
     const events = await this.events(rows.map((row) => row.roast_id));
+    /**
+     * The same read the local repository makes, against the same table.
+     *
+     * `empirical_roasts.source_classification` is authoritative — attestation
+     * updates it — and a roast with no empirical row contributes nothing, which
+     * the planning operation reads as UNVERIFIED_HISTORICAL. Local and
+     * production must agree about which roasts may supply numbers, or the same
+     * choice would be allowed in one and refused in the other.
+     */
+    const empiricalRows = await all<{
+      roast_id: string;
+      source_classification: NonNullable<PlanningRoastRecord["sourceClassification"]>;
+      technical_json: string | null;
+    }>(this.db, "SELECT roast_id, source_classification, technical_json FROM empirical_roasts");
+    const empirical = new Map(empiricalRows.map((row) => [row.roast_id, {
+      sourceClassification: row.source_classification,
+      technicalAssessment: row.technical_json === null
+        ? null
+        : JSON.parse(row.technical_json) as PlanningRoastRecord["technicalAssessment"],
+    }]));
     return rows.map((row) => {
       const accepted = row.plan_snapshot_json === null
         ? null
@@ -406,6 +426,7 @@ export class D1CoreRoastRepository {
           },
           resolvedPlan: resolved,
         } : null,
+        ...(empirical.get(row.roast_id) ?? {}),
       };
     });
   }

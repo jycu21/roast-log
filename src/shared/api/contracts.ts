@@ -357,10 +357,64 @@ export const ApproveCalibrationResponseSchema = z.object({
   record: CalibrationRecordSchema,
 });
 
+/**
+ * Declared here rather than beside the core roast models: plan resolution reads
+ * it too, to keep fixtures and unverified imports out of numeric evidence.
+ */
+export const SourceClassificationSchema = z.enum([
+  "REAL_ARTIFACT",
+  "MANUALLY_ATTESTED_REAL",
+  "DEMO_FIXTURE",
+  "GENERATED_EXAMPLE",
+  "UNVERIFIED_HISTORICAL",
+]);
+
 export const ResolvePlanActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("BUILD_ON_ROAST"), roastId: z.string().min(1) }),
+  /**
+   * A roast of ANOTHER coffee, chosen by hand as a starting hypothesis.
+   *
+   * An id, never a roast. Everything the server needs is loaded from the store
+   * and re-validated there; the client's choice is a request, not authority.
+   */
+  z.object({ kind: z.literal("USE_STARTING_POINT"), roastId: z.string().min(1) }),
   z.object({ kind: z.literal("START_FRESH_FROM_PROFILE") }),
 ]);
+
+export const StartingPointsRequestSchema = z.object({
+  machineBatchProfileId: z.string().min(1),
+  greenLotId: z.string().min(1),
+});
+
+/**
+ * What the app can honestly say about this coffee's history.
+ *
+ * Four separately-checkable flags, and the lot's exact process label. There is
+ * no "process family" here and never will be: the app can prove it has not
+ * roasted the label "Red Honey", and it cannot prove anything at all about how
+ * Red Honey relates to Honey.
+ */
+const StartingPointHistorySchema = z.object({
+  processLabel: z.string().nullable(),
+  processRoastedBefore: z.boolean(),
+  processRoastedOnThisProfile: z.boolean(),
+  lotRoastedBefore: z.boolean(),
+  lotRoastedOnThisProfile: z.boolean(),
+});
+
+/** Transparent reasons. Quantities and flags only — never a similarity score. */
+const StartingPointFactSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("REFERENCE_ROAST") }),
+  z.object({ kind: z.literal("APPROVED") }),
+  z.object({ kind: z.literal("SAME_EXACT_PROCESS") }),
+  z.object({
+    kind: z.literal("DENSITY_DIFFERENCE"),
+    deltaGramsPerLitre: z.number(),
+  }),
+  z.object({ kind: z.literal("MOISTURE_DIFFERENCE"), deltaPct: z.number() }),
+]);
+
+const SequenceBasisSchema = z.enum(["EXECUTED", "PLANNED"]);
 
 export const ResolvePlanRequestSchema = z.object({
   machineBatchProfileId: z.string().min(1),
@@ -383,6 +437,10 @@ const SelectionBasisSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("COPIED_FROM_USER_CHOICE"), sourceRoastId: z.string() }),
   z.object({
     kind: z.literal("COPIED_FROM_LAST_WITH_ACCEPTED_CHANGE"),
+    sourceRoastId: z.string(),
+  }),
+  z.object({
+    kind: z.literal("MANUAL_STARTING_POINT"),
     sourceRoastId: z.string(),
   }),
   z.object({ kind: z.literal("SEVERAL_APPROVED_CHOOSE_ONE") }),
@@ -548,6 +606,74 @@ const EvidenceEligibilitySchema = z.object({
   reasons: z.array(z.string()),
 });
 
+/**
+ * One roast the operator could borrow, with enough on it to judge WITHOUT
+ * opening the roast.
+ *
+ * `selectable` is the server's answer, and the only thing the UI may attach an
+ * action to. A row that is not selectable still appears — a 600 g roast the
+ * operator is hunting for should be findable and labelled, not silently
+ * absent — but it carries a reason instead of a button.
+ */
+export const StartingPointCandidateSchema = z.object({
+  roastId: z.string(),
+  batch: z.string(),
+  roastDate: z.string(),
+  lotId: z.string(),
+  lotName: z.string(),
+  /** The lot's own words, verbatim. The operator decides what they mean. */
+  process: z.string().nullable(),
+  machineBatchProfileId: z.string().nullable(),
+  densityGramsPerLitre: z.number().nullable(),
+  moisturePct: z.number().nullable(),
+  cuppingVerdict: z.string(),
+  isReference: z.boolean(),
+  cupGoal: z.string().nullable(),
+  sequenceBasis: SequenceBasisSchema,
+  technicalEligibility: EvidenceEligibilitySchema,
+  sourceClassification: SourceClassificationSchema,
+  selectable: z.boolean(),
+  notSelectableBecause: z.string().nullable(),
+  facts: z.array(StartingPointFactSchema),
+});
+
+export const StartingPointsResponseSchema = z.object({
+  machineBatchProfileId: z.string(),
+  greenLotId: z.string(),
+  history: StartingPointHistorySchema,
+  candidates: z.array(StartingPointCandidateSchema),
+});
+
+/**
+ * The borrowed basis, snapshotted by value into the accepted plan.
+ *
+ * It records ONE claim: a human chose this roast as a starting point. It does
+ * not record, and cannot be made to record, that two processes are equivalent,
+ * that the source roast is now a reference for this coffee, or that anything
+ * about this coffee has been approved.
+ */
+const ManualStartingPointSchema = z.object({
+  sourceRoastId: z.string(),
+  sourceBatch: z.string(),
+  sourceRoastDate: z.string(),
+  sourceLotId: z.string(),
+  sourceLotName: z.string(),
+  sourceProcess: z.string().nullable(),
+  sourceMachineBatchProfileId: z.string(),
+  sourceProfileRevision: z.number().int(),
+  sourceCupGoal: z.string().nullable(),
+  sourceClassification: SourceClassificationSchema,
+  borrowedSequenceBasis: SequenceBasisSchema,
+  sourceTechnicalEligibility: EvidenceEligibilitySchema,
+  chosenManually: z.literal(true),
+});
+
+const StartingPointStateSchema = z.object({
+  offerable: z.boolean(),
+  history: StartingPointHistorySchema,
+  chosen: ManualStartingPointSchema.nullable(),
+});
+
 export const ResolvePlanResponseSchema = z.object({
   status: z.enum(["RESOLVED", "NEEDS_USER_CHOICE", "PLANNING_UNAVAILABLE"]),
   machineBatchProfileId: z.string(),
@@ -586,19 +712,22 @@ export const ResolvePlanResponseSchema = z.object({
     sourceProfileRevision: z.number().int(),
     sourceCupGoal: z.string(),
   }).nullable(),
+  /**
+   * Absent on every plan snapshot accepted before this field existed.
+   *
+   * `.default(null)` rather than a bare `.nullable()` because the whole resolve
+   * response is stored verbatim as the immutable accepted plan, and those
+   * stored rows are read back by the planner on every subsequent resolve. A
+   * required key here would make historical plans unparseable, which is a
+   * strictly worse outcome than a missing field reading as "no borrowed basis"
+   * — which is exactly what it means.
+   */
+  startingPoint: StartingPointStateSchema.nullable().default(null),
   resolvedPlan: ResolvedPlanSchema.nullable(),
   planningUnavailableBecause: z.string().nullable(),
 });
 
 /* -- Core roast REST read/write models ----------------------------------- */
-
-export const SourceClassificationSchema = z.enum([
-  "REAL_ARTIFACT",
-  "MANUALLY_ATTESTED_REAL",
-  "DEMO_FIXTURE",
-  "GENERATED_EXAMPLE",
-  "UNVERIFIED_HISTORICAL",
-]);
 
 export const EventCaptureSourceSchema = z.enum([
   "CAPTURED_LIVE",
@@ -1671,6 +1800,9 @@ export type CorrectRoastEventRequest = z.infer<
 export type ResolvePlanRequest = z.infer<typeof ResolvePlanRequestSchema>;
 export type ResolvePlanAction = z.infer<typeof ResolvePlanActionSchema>;
 export type ResolvePlanResponse = z.infer<typeof ResolvePlanResponseSchema>;
+export type StartingPointsRequest = z.infer<typeof StartingPointsRequestSchema>;
+export type StartingPointsResponse = z.infer<typeof StartingPointsResponseSchema>;
+export type StartingPointCandidate = z.infer<typeof StartingPointCandidateSchema>;
 export type RoastListRow = z.infer<typeof RoastListRowSchema>;
 export type RoastListResponse = z.infer<typeof RoastListResponseSchema>;
 export type RoastListRequest = z.infer<typeof RoastListRequestSchema>;

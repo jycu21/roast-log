@@ -102,14 +102,51 @@ export interface ResolvedPlan {
   heuristicVersion: string;
 }
 
-export interface ResolveInput {
+/**
+ * A control sequence borrowed from ONE past roast, by hand, as a starting point.
+ *
+ * It is not a second kind of profile and it carries no opinion about the coffee
+ * it came from. The only reason it can be executed here at all is that the
+ * caller has already established it was resolved against THIS
+ * MachineBatchProfile.id — the same hard boundary the same-lot copy obeys.
+ * Nothing in this file scales, interpolates or otherwise adapts it, because
+ * there is no defined transformation between two batch sizes and inventing one
+ * would fabricate a roast nobody ran.
+ */
+export interface BorrowedStartingPoint {
+  /** The source roast's sequence, plain — already resolved, already executable. */
+  sequence: readonly ResolvedStep[];
+  charge: ChargeTarget;
+  chargeSource: NumberSourceValue;
+  /** The source plan's own labels, carried across unchanged. */
+  sources: readonly ResolvedSourceEntry[];
+}
+
+interface ResolveInputBase {
   machine: Machine;
   profile: MachineBatchProfile;
-  chargeBias: BiasValue;
-  earlyEnergyBias: BiasValue;
   cupGoal: CupGoalOffsets;
   heuristic: { id: string; version: string };
 }
+
+export interface ResolveFromProfileInput extends ResolveInputBase {
+  chargeBias: BiasValue;
+  earlyEnergyBias: BiasValue;
+  startingPoint?: undefined;
+}
+
+/**
+ * The biases are absent, not defaulted. A borrowed sequence is already the
+ * result of somebody's early-energy decision; patching a second one onto it
+ * would be arithmetic performed on another roast.
+ */
+export interface ResolveFromStartingPointInput extends ResolveInputBase {
+  startingPoint: BorrowedStartingPoint;
+  chargeBias?: undefined;
+  earlyEnergyBias?: undefined;
+}
+
+export type ResolveInput = ResolveFromProfileInput | ResolveFromStartingPointInput;
 
 export const stepById = <T extends { stepId: string }>(
   steps: readonly T[],
@@ -239,15 +276,23 @@ export const applyGoalOffsets = (
   };
 };
 
-/** Step 5. Runs on the COMPOSED result, never on the base alone. */
-const assertExecutable = (machine: Machine, steps: ProfileControlSequence): void => {
+/**
+ * Step 5. Runs on the COMPOSED result, never on the base alone.
+ *
+ * It takes the PLAIN sequence — the one the machine will actually be driven
+ * by — so that a sequence borrowed from a past roast is validated by exactly
+ * the same code as one composed from the profile. A borrowed sequence gets no
+ * exemption for having been executed once already: the profile may have been
+ * recalibrated, and the machine is the authority on what it can do today.
+ */
+const assertExecutable = (machine: Machine, steps: readonly ResolvedStep[]): void => {
   for (const step of steps) {
     assertValidTrigger(machine, step.trigger);
     for (const setpoint of step.setpoints) {
       const ch = channel(machine, setpoint.channelId);
-      if (!isReachable(ch, setpoint.value.value))
+      if (!isReachable(ch, setpoint.value))
         throw new Error(
-          `${machine.name} cannot set ${setpoint.channelId} to ${setpoint.value.value} at step "${step.stepId}"`,
+          `${machine.name} cannot set ${setpoint.channelId} to ${setpoint.value} at step "${step.stepId}"`,
         );
     }
   }
@@ -266,15 +311,29 @@ const assertExecutable = (machine: Machine, steps: ProfileControlSequence): void
  * Validation deliberately runs last. Validating the profile first and trusting
  * the patch because it came from the same profile is the easy mistake: a valid
  * base plus an unreachable override composes to something the machine cannot do.
+ *
+ * A BORROWED STARTING POINT REPLACES STEPS 1, 2 AND 4 AND NOTHING ELSE. It
+ * supplies the sequence and the charge; every other stage runs on the CURRENT
+ * coffee's inputs exactly as it always does. That is the whole difference
+ * between borrowing a starting point and adopting another coffee's worldview:
+ * the phase windows below are composed from THIS profile and THIS cup goal, the
+ * cues are re-derived against THIS profile's anchors, and the thermal
+ * expectations, machine snapshot and profile revision are today's. Nothing from
+ * the source coffee — its density, its moisture, its goal, its approval —
+ * reaches this function at all, because none of it is in the input type.
  */
 export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
-  const { machine, profile, cupGoal, earlyEnergyBias, chargeBias, heuristic } = input;
+  const { machine, profile, cupGoal, heuristic, startingPoint } = input;
 
-  const { steps, fromBias } = applyPatch(
-    profile.baseSequence,
-    profile.earlyEnergy[earlyEnergyBias],
-    earlyEnergyBias,
-  );
+  // Steps 1–2. A borrowed sequence IS the base: it was already resolved, and
+  // already patched, by the plan the source roast ran on.
+  const patched = startingPoint
+    ? null
+    : applyPatch(
+        profile.baseSequence,
+        profile.earlyEnergy[input.earlyEnergyBias],
+        input.earlyEnergyBias,
+      );
 
   const resolvedTargets = applyGoalOffsets(
     profile,
@@ -282,16 +341,43 @@ export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
     cupGoal,
   );
 
-  const resolvedCharge = profile.charge[chargeBias].value;
-  if (!resolvedCharge) throw new Error(`no ${chargeBias} charge target on ${profile.id}`);
+  const resolvedCharge = startingPoint
+    ? startingPoint.charge
+    : profile.charge[input.chargeBias!].value;
+  if (!resolvedCharge)
+    throw new Error(`no ${input.chargeBias} charge target on ${profile.id}`);
   assertValidChargeTarget(machine, resolvedCharge);
+  const resolvedChargeSource = startingPoint
+    ? startingPoint.chargeSource
+    : profile.charge[input.chargeBias!].source;
 
-  assertExecutable(machine, steps);
+  // Step 6's sequence, built early because step 5 validates the plain form and
+  // a borrowed sequence has no other form to validate.
+  const resolvedSequence: ResolvedStep[] = (
+    startingPoint
+      ? startingPoint.sequence.map((step) => ({
+          stepId: step.stepId,
+          stage: step.stage,
+          trigger: step.trigger,
+          setpoints: step.setpoints.map((sp) => ({ ...sp })),
+        }))
+      : patched!.steps.map((step) => ({
+          stepId: step.stepId,
+          stage: step.stage,
+          trigger: step.trigger,
+          setpoints: step.setpoints.map((sp) => ({
+            channelId: sp.channelId,
+            value: sp.value.value,
+          })),
+        }))
+  );
+
+  assertExecutable(machine, resolvedSequence);
 
   // Cues are worked out ONCE, here, from the anchors as they stand now. A later
   // calibration moves a NEW plan's cue and leaves this one exactly as it was.
   const anchors: PhaseAnchors = {
-    chargeTempC: { value: resolvedCharge.value, source: profile.charge[chargeBias].source },
+    chargeTempC: { value: resolvedCharge.value, source: resolvedChargeSource },
     dryEndTempC: profile.dryEndTempC,
     firstCrackTempC: profile.firstCrackTempC,
     // Development cues follow the resolved roast target, including the cup
@@ -304,36 +390,40 @@ export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
   };
 
   const resolvedCues: ResolvedCue[] = [];
-  for (const step of steps) {
+  for (const step of resolvedSequence) {
     if (step.trigger.kind !== "PHASE_FRACTION") continue;
     const cue = resolvePhaseCue(step.trigger.phase, step.trigger.fraction.value ?? 0, anchors);
     if (cue) resolvedCues.push({ stepId: step.stepId, ...cue });
   }
 
-  const resolvedSources: ResolvedSourceEntry[] = steps.flatMap((step) =>
-    step.setpoints.map((sp) => {
-      const patched = fromBias.has(`${step.stepId}:${sp.channelId}`);
-      return {
-        stepId: step.stepId,
-        channelId: sp.channelId,
-        source: sp.value.source,
-        ...(patched ? { fromBias: earlyEnergyBias } : {}),
-      };
-    }),
-  );
-
-  // Step 6. The sequence goes out PLAIN; the labels travel beside it.
-  const resolvedSequence: ResolvedStep[] = steps.map((step) => ({
-    stepId: step.stepId,
-    stage: step.stage,
-    trigger: step.trigger,
-    setpoints: step.setpoints.map((sp) => ({ channelId: sp.channelId, value: sp.value.value })),
-  }));
+  /**
+   * Step 6. The sequence goes out PLAIN; the labels travel beside it.
+   *
+   * A borrowed sequence keeps the SOURCE PLAN'S OWN LABELS, exactly as the
+   * same-lot copy does. Restamping them would claim to know something about
+   * where those numbers came from that this function was never told.
+   */
+  const resolvedSources: ResolvedSourceEntry[] = startingPoint
+    ? startingPoint.sources.map((entry) => ({
+        stepId: entry.stepId,
+        channelId: entry.channelId,
+        source: entry.source,
+      }))
+    : patched!.steps.flatMap((step) =>
+        step.setpoints.map((sp) => ({
+          stepId: step.stepId,
+          channelId: sp.channelId,
+          source: sp.value.source,
+          ...(patched!.fromBias.has(`${step.stepId}:${sp.channelId}`)
+            ? { fromBias: input.earlyEnergyBias! }
+            : {}),
+        })),
+      );
 
   return Object.freeze({
     resolvedSequence: Object.freeze(resolvedSequence),
     resolvedCharge,
-    resolvedChargeSource: profile.charge[chargeBias].source,
+    resolvedChargeSource,
     resolvedTargets,
     resolvedSources: Object.freeze(resolvedSources),
     resolvedCues: Object.freeze(resolvedCues),

@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import {
   addClockRanges,
   formatRange,
@@ -8,6 +10,8 @@ import { CUP_GOALS, CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
 import type {
   ResolvePlanAction,
   ResolvePlanResponse,
+  StartingPointCandidate,
+  StartingPointsResponse,
 } from "../../../../shared/api/contracts";
 import { EMPTY } from "../../../../shared/lib/format";
 import { withoutResolvedPlan, type PlanDraft } from "../../lib/plan-draft";
@@ -19,6 +23,12 @@ import {
 import { planBasis, isStartingGuess } from "../../lib/plan-basis";
 import type { ExperimentDraft } from "../../lib/experiment-prefill";
 import { WhyThisPlan } from "./why-this-plan";
+import {
+  ChosenStartingPoint,
+  ConfirmStartingPoint,
+  StartingPointList,
+  StartingPointOffer,
+} from "./starting-point-picker";
 import {
   planningAvailability,
   profilesForMachine,
@@ -53,6 +63,10 @@ export function PlanStep({
   resolutionLoading,
   resolutionError,
   onResolveAction,
+  startingPoints,
+  startingPointsLoading,
+  startingPointsError,
+  onBrowseStartingPoints,
   machineProfileError,
   experiment,
   onExperimentChange,
@@ -77,6 +91,11 @@ export function PlanStep({
   resolutionLoading: boolean;
   resolutionError: string | null;
   onResolveAction: (action: ResolvePlanAction) => void;
+  /** Fetched on demand — nobody pays for a candidate list they never open. */
+  startingPoints: StartingPointsResponse | null;
+  startingPointsLoading: boolean;
+  startingPointsError: string | null;
+  onBrowseStartingPoints: (browsing: boolean) => void;
   machineProfileError: string | null;
   /** Null when the roaster is not testing anything, which is the default. */
   experiment: ExperimentDraft | null;
@@ -137,6 +156,18 @@ export function PlanStep({
             loading={resolutionLoading}
             error={resolutionError}
             onResolveAction={onResolveAction}
+            startingPoints={startingPoints}
+            startingPointsLoading={startingPointsLoading}
+            startingPointsError={startingPointsError}
+            onBrowseStartingPoints={onBrowseStartingPoints}
+            profileLabel={(id) => {
+              const found = profiles.find((option) => option.id === id);
+              if (!found) return null;
+              const owner = machines.find((m) => m.id === found.machineId);
+              return [owner?.name, `${found.nominalBatchSizeG} g`]
+                .filter(Boolean)
+                .join(" · ");
+            }}
           />
 
           {/* ONE banner, not a badge on every row. Every derived value on an
@@ -480,11 +511,21 @@ function PlanningState({
   loading,
   error,
   onResolveAction,
+  startingPoints,
+  startingPointsLoading,
+  startingPointsError,
+  onBrowseStartingPoints,
+  profileLabel,
 }: {
   resolution: ResolvePlanResponse | null;
   loading: boolean;
   error: string | null;
   onResolveAction: (action: ResolvePlanAction) => void;
+  startingPoints: StartingPointsResponse | null;
+  startingPointsLoading: boolean;
+  startingPointsError: string | null;
+  onBrowseStartingPoints: (browsing: boolean) => void;
+  profileLabel: (profileId: string | null) => string | null;
 }) {
   return (
     <section
@@ -509,6 +550,11 @@ function PlanningState({
         loading={loading}
         error={error}
         onResolveAction={onResolveAction}
+        startingPoints={startingPoints}
+        startingPointsLoading={startingPointsLoading}
+        startingPointsError={startingPointsError}
+        onBrowseStartingPoints={onBrowseStartingPoints}
+        profileLabel={profileLabel}
       />
     </section>
   );
@@ -519,11 +565,21 @@ function PlanningStateBody({
   loading,
   error,
   onResolveAction,
+  startingPoints,
+  startingPointsLoading,
+  startingPointsError,
+  onBrowseStartingPoints,
+  profileLabel,
 }: {
   resolution: ResolvePlanResponse | null;
   loading: boolean;
   error: string | null;
   onResolveAction: (action: ResolvePlanAction) => void;
+  startingPoints: StartingPointsResponse | null;
+  startingPointsLoading: boolean;
+  startingPointsError: string | null;
+  onBrowseStartingPoints: (browsing: boolean) => void;
+  profileLabel: (profileId: string | null) => string | null;
 }) {
   // The app's one loading idiom, borrowed from RoutePending: a pulsing caps
   // token rather than a sentence that has to be read.
@@ -575,6 +631,7 @@ function PlanningStateBody({
   const correction = resolution.historyCorrection;
   const corrected = correction?.corrected ?? [];
   const basis = planBasis(resolution);
+  const startingPoint = resolution.startingPoint;
   return (
     <>
       {/* The category, then the fact. "SAME LOT · Based on Roast 14" answers
@@ -610,7 +667,132 @@ function PlanningStateBody({
           none of them changed this guess.
         </p>
       ) : null}
+
+      {/* One panel for the whole decision, in every one of its states. Two
+          panels — one for "not chosen yet", one for "already chosen" — is what
+          made CHANGING a choice a dead end: the button opened the list, and
+          nothing was mounted to render it. */}
+      {startingPoint && (startingPoint.offerable || startingPoint.chosen) ? (
+        <StartingPointOfferPanel
+          history={startingPoint.history}
+          chosen={startingPoint.chosen}
+          offerable={startingPoint.offerable}
+          startingPoints={startingPoints}
+          loading={startingPointsLoading}
+          error={startingPointsError}
+          onBrowse={onBrowseStartingPoints}
+          onResolveAction={onResolveAction}
+          profileLabel={profileLabel}
+        />
+      ) : null}
     </>
+  );
+}
+
+/**
+ * The offer, the list, the confirmation and the standing choice — four states
+ * of ONE decision, in one component.
+ *
+ * They are together because they share the browsing flag. Splitting the
+ * already-chosen state out into its own panel meant "Choose a different roast"
+ * set a flag that nothing on screen was listening to, and the operator could
+ * remove a borrowed roast but never swap it.
+ *
+ * The confirmation is separate from the list so that selecting a candidate
+ * cannot be the same click that commits to it. Nothing is sent until the second
+ * click; cancelling returns to the list with no request made.
+ */
+function StartingPointOfferPanel({
+  history,
+  chosen,
+  offerable,
+  startingPoints,
+  loading,
+  error,
+  onBrowse,
+  onResolveAction,
+  profileLabel,
+}: {
+  history: NonNullable<ResolvePlanResponse["startingPoint"]>["history"];
+  chosen: NonNullable<ResolvePlanResponse["startingPoint"]>["chosen"];
+  offerable: boolean;
+  startingPoints: StartingPointsResponse | null;
+  loading: boolean;
+  error: string | null;
+  onBrowse: (browsing: boolean) => void;
+  onResolveAction: (action: ResolvePlanAction) => void;
+  profileLabel: (profileId: string | null) => string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState<StartingPointCandidate | null>(null);
+
+  const close = () => {
+    setOpen(false);
+    setConfirming(null);
+    onBrowse(false);
+  };
+
+  const browse = () => {
+    setOpen(true);
+    onBrowse(true);
+  };
+
+  if (confirming)
+    return (
+      <ConfirmStartingPoint
+        candidate={confirming}
+        profileLabel={profileLabel}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => {
+          const roastId = confirming.roastId;
+          close();
+          onResolveAction({ kind: "USE_STARTING_POINT", roastId });
+        }}
+      />
+    );
+
+  const list = (
+    <StartingPointList
+      candidates={startingPoints?.candidates ?? null}
+      loading={loading}
+      error={error}
+      onClose={close}
+      onUse={(roastId) =>
+        setConfirming(
+          startingPoints?.candidates.find((c) => c.roastId === roastId) ?? null,
+        )
+      }
+      profileLabel={profileLabel}
+    />
+  );
+
+  // Already borrowing. Both ways out stay open until the roast is logged: swap
+  // the roast, or drop it and go back to the automatic plan.
+  if (chosen)
+    return open ? list : (
+      <ChosenStartingPoint
+        chosen={chosen}
+        onChange={browse}
+        onRemove={() => onResolveAction({ kind: "START_FRESH_FROM_PROFILE" })}
+      />
+    );
+
+  // The offer, only on the cold-start path the server marked offerable. The
+  // plan above is already the automatic one; this adds a door, it does not
+  // block the road.
+  if (!offerable) return null;
+
+  return open ? list : (
+    <StartingPointOffer
+      history={history}
+      onOpen={browse}
+      // Explicit, and it re-resolves from the profile alone. Nothing the
+      // operator looked at on the way here survives the request.
+      onStartFresh={() => {
+        close();
+        onResolveAction({ kind: "START_FRESH_FROM_PROFILE" });
+      }}
+    />
   );
 }
 

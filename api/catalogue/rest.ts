@@ -16,6 +16,7 @@ import {
   InvalidPlanningActionError,
   PlanningNotFoundError,
   resolvePlanOperation,
+  startingPointsOperation,
   type PlanningRepository,
 } from "../../src/features/roasts/lib/resolve-plan-operation";
 import {
@@ -26,6 +27,8 @@ import {
   MachineSchema,
   ResolvePlanRequestSchema,
   ResolvePlanResponseSchema,
+  StartingPointsRequestSchema,
+  StartingPointsResponseSchema,
 } from "../../src/shared/api/contracts";
 import type { SqliteCoreRoastRepository } from "../core/sqlite-roast-repository";
 import type { SqliteProfileRepository } from "./sqlite-profile-repository";
@@ -180,30 +183,80 @@ export const createCatalogueRestHandler = (
       }
     }
 
+    /**
+     * ONE repository adapter for both planning routes.
+     *
+     * The candidate list and the plan resolved from a chosen candidate must see
+     * the same roasts under the same rules. Two adapters would be two places
+     * for "which roasts exist and what are they" to drift, and a candidate that
+     * only one of them believes in is exactly the bug worth designing out.
+     */
+    const planningRepositoryFor = async (
+      profileId: string,
+    ): Promise<PlanningRepository> => {
+      const [profile, machines, lots, roasts] = await Promise.all([
+        profiles.byId(profileId),
+        core.machines(),
+        core.planningLots(),
+        core.planningRoasts(),
+      ]);
+      return {
+        profileById: (id) => (id === profileId ? profile : null),
+        machineForProfile: (candidate) => {
+          const record = machines.find((machine) => machine.name === candidate.machineId);
+          const config = CONFIGS[candidate.machineId];
+          return record && config
+            ? { ...config, id: record.id, active: record.active }
+            : null;
+        },
+        lotById: (id) => lots.find((lot) => lot.id === id) ?? null,
+        lots: () => [...lots],
+        roasts: () => [...roasts],
+      };
+    };
+
+    const refusePlanning = (error: unknown): Response => {
+      if (error instanceof PlanningNotFoundError)
+        return refuse(404, "NOT_FOUND", error.message);
+      if (error instanceof InvalidPlanningActionError)
+        return refuse(422, "INVALID_ACTION", error.message);
+      throw error;
+    };
+
+    /**
+     * The previous roasts an operator may borrow from, as a READ.
+     *
+     * Separate from resolving a plan because it is current state, not a
+     * decision: it changes as roasts are logged and cupped, and freezing it
+     * into every accepted plan would store a menu nobody chose from beside the
+     * choice they actually made.
+     */
+    if (path === "/api/plans/starting-points" && request.method === "GET") {
+      const parsed = StartingPointsRequestSchema.safeParse({
+        machineBatchProfileId: url.searchParams.get("machineBatchProfileId") ?? undefined,
+        greenLotId: url.searchParams.get("greenLotId") ?? undefined,
+      });
+      if (!parsed.success)
+        return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+      try {
+        return json(
+          StartingPointsResponseSchema.parse(
+            startingPointsOperation({
+              request: parsed.data,
+              repository: await planningRepositoryFor(parsed.data.machineBatchProfileId),
+            }),
+          ),
+        );
+      } catch (error) {
+        return refusePlanning(error);
+      }
+    }
+
     if (path === "/api/plans/resolve" && request.method === "POST") {
       const parsed = ResolvePlanRequestSchema.safeParse(await parseBody(request));
       if (!parsed.success)
         return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
       try {
-        const [profile, machines, lots, roasts] = await Promise.all([
-          profiles.byId(parsed.data.machineBatchProfileId),
-          core.machines(),
-          core.planningLots(),
-          core.planningRoasts(),
-        ]);
-        const planningRepository: PlanningRepository = {
-          profileById: (id) => id === parsed.data.machineBatchProfileId ? profile : null,
-          machineForProfile: (candidate) => {
-            const record = machines.find((machine) => machine.name === candidate.machineId);
-            const config = CONFIGS[candidate.machineId];
-            return record && config
-              ? { ...config, id: record.id, active: record.active }
-              : null;
-          },
-          lotById: (id) => lots.find((lot) => lot.id === id) ?? null,
-          lots: () => [...lots],
-          roasts: () => [...roasts],
-        };
         // The awaitable adapter preserves the same authority expressed by the
         // local form: lotById: (id) => core.planningLots(). The snapshot above
         // only makes that repository read available to D1's async binding.
@@ -216,16 +269,12 @@ export const createCatalogueRestHandler = (
                 cupGoal: parsed.data.cupGoal,
                 ...(parsed.data.action ? { action: parsed.data.action } : {}),
               },
-              repository: planningRepository,
+              repository: await planningRepositoryFor(parsed.data.machineBatchProfileId),
             }),
           ),
         );
       } catch (error) {
-        if (error instanceof PlanningNotFoundError)
-          return refuse(404, "NOT_FOUND", error.message);
-        if (error instanceof InvalidPlanningActionError)
-          return refuse(422, "INVALID_ACTION", error.message);
-        throw error;
+        return refusePlanning(error);
       }
     }
 

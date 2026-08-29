@@ -114,6 +114,15 @@ export function WhyThisPlan({
           <History resolution={resolution} />
         </Block>
 
+        {/* Only when there IS one. A plan with no borrowed basis says nothing
+            about starting points, rather than saying "none" in a place that
+            would teach the reader to skim past it. */}
+        {resolution.startingPoint?.chosen ? (
+          <Block label="Starting point">
+            <StartingPoint chosen={resolution.startingPoint.chosen} />
+          </Block>
+        ) : null}
+
         <Block label="Cup goal">
           <p className="text-12">
             {CUP_GOAL_META[resolution.cupGoal]?.label ?? resolution.cupGoal}
@@ -144,6 +153,33 @@ function History({ resolution }: { resolution: ResolvePlanResponse }) {
   const copied = resolution.sameLotPlanBasis;
   const correction = resolution.historyCorrection;
   const corrected = correction?.corrected ?? [];
+  const borrowed = resolution.startingPoint?.chosen;
+
+  /**
+   * A borrowed plan's history section states what this coffee HAS, which is
+   * nothing.
+   *
+   * This is the sentence the whole feature turns on. The plan came from
+   * somewhere, and the reader must not be able to mistake where: no history for
+   * this coffee, none for this process where that is true, and a starting point
+   * chosen by a person — described in its own block below, never as history.
+   */
+  if (borrowed) {
+    const history = resolution.startingPoint!.history;
+    return (
+      <>
+        <p className="text-12">
+          {history.processLabel != null && !history.processRoastedBefore
+            ? `No established ${history.processLabel} history.`
+            : "No established history for this coffee on this batch profile."}
+        </p>
+        <p className="text-11 text-muted">
+          This plan was not based on this coffee's own roasts, because it has
+          none here.
+        </p>
+      </>
+    );
+  }
 
   if (copied)
     return (
@@ -179,6 +215,44 @@ function History({ resolution }: { resolution: ResolvePlanResponse }) {
     <p className="text-12 text-muted">
       No same-profile history changed this plan.
     </p>
+  );
+}
+
+/**
+ * The borrowed starting point, named and bounded.
+ *
+ * Every fact printed here is read from the plan's own immutable snapshot, so
+ * renaming the source lot or withdrawing its approval later cannot change what
+ * this plan says it was built on.
+ *
+ * THE LAST LINE IS THE POINT. An operator reading this months later must be
+ * able to tell that borrowing a Honey roast for a Red Honey was a person's
+ * hypothesis and not the app's conclusion, because nothing else in the record
+ * distinguishes the two.
+ */
+function StartingPoint({
+  chosen,
+}: {
+  chosen: NonNullable<NonNullable<ResolvePlanResponse["startingPoint"]>["chosen"]>;
+}) {
+  return (
+    <>
+      <p className="text-12">
+        Roast {chosen.sourceBatch} · {chosen.sourceLotName}
+        {chosen.sourceProcess ? ` · ${chosen.sourceProcess}` : ""}
+      </p>
+      <p className="text-11 text-muted">
+        Chosen manually as an intentional starting guess.
+      </p>
+      <p className="text-11 text-muted">
+        This does not mean the processes are considered equivalent.
+      </p>
+      <p className="text-11 text-muted">
+        {chosen.borrowedSequenceBasis === "EXECUTED"
+          ? "Borrowed the sequence that roast actually executed."
+          : "Borrowed the sequence that roast planned — its corrections were not recorded."}
+      </p>
+    </>
   );
 }
 

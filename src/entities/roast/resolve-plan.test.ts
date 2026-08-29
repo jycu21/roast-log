@@ -5,7 +5,12 @@ import { authoredStartingProfiles, type MachineBatchProfile } from "./batch-prof
 import { sourced } from "./number-source";
 import { GENERIC_V1 } from "./generic-v1";
 import { CUP_GOAL_OFFSETS } from "./cup-goal";
-import { resolvePlan, sourceOf, stepById } from "./resolve-plan";
+import {
+  resolvePlan,
+  sourceOf,
+  stepById,
+  type ResolveFromProfileInput,
+} from "./resolve-plan";
 
 const profileAt = (g: number) => {
   const p = authoredStartingProfiles(M10_CONFIG).find((x) => x.nominalBatchSizeG === g);
@@ -16,7 +21,7 @@ const profileAt = (g: number) => {
 const OMNI = CUP_GOAL_OFFSETS.OMNI;
 const MILK = CUP_GOAL_OFFSETS.MILK;
 
-const resolve = (over: Partial<Parameters<typeof resolvePlan>[0]> = {}) =>
+const resolve = (over: Partial<ResolveFromProfileInput> = {}) =>
   resolvePlan({
     machine: M10_CONFIG,
     profile: profileAt(800),

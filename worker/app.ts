@@ -73,7 +73,8 @@ export const createWorkerRoastLogApp = async (env: Env): Promise<WorkerRoastLogA
       ) return review(request);
       if (
         path === "/api/machines" || /^\/api\/machines\/[^/]+\/profiles$/.test(path) ||
-        /^\/api\/profiles\/[^/]+(\/calibrations)?$/.test(path) || path === "/api/plans/resolve"
+        /^\/api\/profiles\/[^/]+(\/calibrations)?$/.test(path) ||
+        path === "/api/plans/resolve" || path === "/api/plans/starting-points"
       ) return catalogue(request);
       if (path === "/api/lots" || /^\/api\/lots\/[^/]+$/.test(path)) return greenLots(request);
       if (path === "/api/roasts" || /^\/api\/roasts\/[^/]+$/.test(path)) return roasts(request);
