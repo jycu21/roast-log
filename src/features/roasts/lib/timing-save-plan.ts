@@ -1,27 +1,28 @@
 /**
- * WHAT A SAVE CAN HONESTLY DO TO A ROAST'S TIMING, DECIDED BEFORE IT DOES ANY OF IT.
+ * WHAT A SAVE DOES TO A ROAST'S TIMING, DECIDED BEFORE IT DOES ANY OF IT.
  *
- * First crack and drop are OBSERVATIONS, not fields. They live as events, and
- * an event is anchored to a moment — which is why writing one needs the
- * absolute time the roast was charged. A roast whose timing arrived as legacy
- * numbers has no CHARGE observation at all, and never can: there has only ever
- * been a legacy charge TEMPERATURE, never a charge TIME, so there is nothing
- * factual to derive one from.
+ * First crack and drop are OBSERVATIONS, not fields — and there are two honest
+ * ways to observe one.
  *
- * The old code discovered that halfway through saving, by throwing. Everything
- * the operator had also changed — the status, the weights — went down with it,
- * because the throw happened before the roast itself was patched.
+ *   A WALL-CLOCK observation knows the moment it happened. Its offset from
+ *   charge is the server's arithmetic, and it needs an observed CHARGE to
+ *   subtract from.
  *
- * So the decision is made HERE, up front, on plain data and with no side
- * effects. The caller learns which timing operations are possible before it
- * mutates anything, which is what lets an impossible first-crack replacement
- * stop being fatal to a status change it has nothing to do with.
+ *   An ELAPSED observation knows only "9:05 after charge". That is what a
+ *   roaster's display actually shows, and it is a complete fact on its own.
+ *   Nobody writes down that they charged at 14:37:22, and requiring them to
+ *   before their first crack could be recorded did not make the record more
+ *   truthful — it made a true observation unrecordable.
  *
- * WHAT THIS DELIBERATELY WILL NOT DO. It never invents a CHARGE, never invents
- * an `occurredAt`, and never reaches for LEGACY_UNVERIFIED as a way round the
- * rule — that classification is migration-only and stays that way. An
- * unanchored offset is refused and reported, because a fabricated moment is
- * worse than a missing one: it looks like something somebody observed.
+ * The decision is made HERE, up front, on plain data and with no side effects,
+ * so the caller knows every operation before it performs any. That is what lets
+ * a timing failure stop being fatal to the status change beside it.
+ *
+ * WHAT THIS STILL WILL NOT DO. It never invents a CHARGE, never invents an
+ * `occurredAt`, and never reaches for LEGACY_UNVERIFIED as a shortcut for
+ * something somebody just typed — that classification stays migration-only. An
+ * elapsed offset is stored AS an elapsed offset, not anchored to a fabricated
+ * moment, because a moment nobody observed looks exactly like one somebody did.
  */
 
 export type TimingFieldKey = "firstCrackSeconds" | "dropSeconds";
@@ -32,6 +33,8 @@ export interface TimingExistingEvent {
   id: string;
   atSeconds: number | null;
   captureSource: string;
+  /** Null when the observation is elapsed-only or legacy. */
+  occurredAt: string | null;
 }
 
 export interface TimingEdit {
@@ -62,7 +65,17 @@ export type TimingOperation =
        */
       correctEventId: string | null;
     }
-  | { edit: TimingEdit; kind: "REFUSED_NO_CHARGE"; seconds: number };
+  /**
+   * An offset the operator stated, stored as exactly that. No wall-clock time
+   * is invented for it, and none is needed to hold it.
+   */
+  | {
+      edit: TimingEdit;
+      kind: "REPLACE_ELAPSED";
+      seconds: number;
+      /** Set when an existing elapsed observation can be corrected in place. */
+      correctEventId: string | null;
+    };
 
 /**
  * Classify every timing edit against the evidence actually available.
@@ -88,8 +101,24 @@ export const planTimingSave = (
         ? { edit, kind: "RETRACT", eventId: edit.existing.id }
         : { edit, kind: "UNCHANGED" };
 
+    /**
+     * NO OBSERVED CHARGE IS NO LONGER A REFUSAL.
+     *
+     * "First crack came 9:05 after charge" is a fact on its own, and the event
+     * model now stores it as one. What it is NOT is a wall-clock observation,
+     * so it goes in as an elapsed offset with no `occurredAt` at all rather
+     * than being anchored to a moment that would have to be invented first.
+     */
     if (chargeOccurredAt === null)
-      return { edit, kind: "REFUSED_NO_CHARGE", seconds: edit.desired };
+      return {
+        edit,
+        kind: "REPLACE_ELAPSED",
+        seconds: edit.desired,
+        correctEventId:
+          edit.existing && isElapsedExisting(edit.existing)
+            ? edit.existing.id
+            : null,
+      };
 
     return {
       edit,
@@ -105,22 +134,13 @@ export const planTimingSave = (
     };
   });
 
-export const refusedTimings = (
-  operations: readonly TimingOperation[],
-): readonly TimingOperation[] =>
-  operations.filter((operation) => operation.kind === "REFUSED_NO_CHARGE");
-
-/** Shown at the control before anything is typed: what this field will need. */
-export const TIMING_NEEDS_CHARGE_HINT =
-  "Requires an observed Charge to replace this timing.";
-
 /**
- * Shown at the control once a value HAS been entered that cannot be anchored.
+ * Whether the stored observation is itself elapsed-only, and so can be
+ * corrected in its own terms rather than replaced.
  *
- * This is the sentence that matters, and it is said at the moment it matters:
- * while the operator is looking at the number they just typed, before they
- * press Save. A notice after the fact competes with a dialog that has closed
- * and a form that has moved on.
+ * A legacy offset is NOT one of these: correcting it would carry its unverified
+ * classification onto a value somebody just stated, so it is superseded by a
+ * new observation instead.
  */
-export const TIMING_WILL_NOT_SAVE_HINT =
-  "Won't be saved: this roast has no observed Charge time.";
+const isElapsedExisting = (existing: TimingExistingEvent): boolean =>
+  existing.captureSource === "ENTERED_AFTERWARD" && existing.occurredAt === null;

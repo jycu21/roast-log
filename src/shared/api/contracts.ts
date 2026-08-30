@@ -1314,19 +1314,97 @@ export const LegacyOffsetRoastEventSchema = RoastEventBaseSchema.extend({
   correctedAt: z.null(),
 });
 
-export const RoastEventSchema = z.discriminatedUnion("captureSource", [
+/**
+ * ELAPSED-ONLY EVIDENCE, REPORTED AFTERWARD.
+ *
+ * "First crack came 9:05 after charge" is a fact. It is the fact a roaster
+ * actually holds, because the machine shows elapsed time and nobody writes down
+ * that they charged at 14:37:22. Requiring an absolute moment before this could
+ * be recorded did not make the record more truthful; it made a true observation
+ * unrecordable, and the only way to satisfy it would have been to invent a
+ * wall-clock CHARGE that nobody observed.
+ *
+ * So `occurredAt` is genuinely absent here — not zero, not reconstructed from
+ * `now`, not derived from the roast's creation date — and `atSeconds` is the
+ * authoritative claim rather than something the server worked out.
+ *
+ * DISTINGUISHED WITHOUT A NEW FIELD. `captureSource` already separates this
+ * from LEGACY_UNVERIFIED, and a present `occurredAt` already separates a
+ * wall-clock observation from an elapsed one. A `timingBasis` discriminator
+ * would have restated what these two fields say between them.
+ *
+ * CHARGE is deliberately not in the milestone list. Charge is the origin an
+ * offset is measured FROM; an elapsed-only charge would be a synthetic
+ * observation of the very thing this shape exists to avoid inventing.
+ */
+export const ElapsedRoastEventSchema = RoastEventBaseSchema.extend({
+  milestone: z.enum([
+    "DRY_END",
+    "FIRST_ISOLATED_CRACK",
+    "FIRST_CRACK_START",
+    "DROP",
+  ]),
+  /** The operator's own claim, not a server derivation. */
+  atSeconds: z.number().int().nonnegative(),
+  occurredAt: z.null(),
+  captureSource: z.literal("ENTERED_AFTERWARD"),
+  initialCaptureSource: z.literal("ENTERED_AFTERWARD"),
+});
+
+/**
+ * Three legitimate shapes, told apart by what they actually carry.
+ *
+ * A plain union rather than a discriminated one: `captureSource` alone no
+ * longer decides the shape, because ENTERED_AFTERWARD is legitimately either a
+ * wall-clock observation or an elapsed one, and `occurredAt` is what separates
+ * them.
+ */
+export const RoastEventSchema = z.union([
   ObservedRoastEventSchema,
+  ElapsedRoastEventSchema,
   LegacyOffsetRoastEventSchema,
 ]);
 
-export const RecordRoastEventRequestSchema = z.object({
+/**
+ * Recording an observation. Exactly one of two shapes, and never a blend.
+ *
+ * THE CLIENT CANNOT FORGE AN OFFSET ON A WALL-CLOCK OBSERVATION. A request that
+ * carries `occurredAt` may not also carry `atSeconds`: for those the offset is
+ * the server's arithmetic against the observed CHARGE, and accepting a
+ * client-supplied one would let the two disagree with nothing to say which was
+ * right. A request that carries `atSeconds` may not carry `occurredAt`, because
+ * then it is not elapsed-only and there is a real moment to measure from.
+ */
+const WallClockRecordSchema = z.object({
   milestone: RoastMilestoneSchema,
   occurredAt: z.string(),
+  atSeconds: z.undefined().optional(),
   captureSource: RecordableEventCaptureSourceSchema,
   observations: z.array(SensorObservationSchema).optional(),
   abortReason: AbortReasonSchema.nullable().optional(),
   note: z.string().nullable().optional(),
 }).strict();
+
+/** Elapsed-only, and therefore ENTERED_AFTERWARD by definition. */
+const ElapsedRecordSchema = z.object({
+  milestone: z.enum([
+    "DRY_END",
+    "FIRST_ISOLATED_CRACK",
+    "FIRST_CRACK_START",
+    "DROP",
+  ]),
+  occurredAt: z.null().optional(),
+  atSeconds: z.number().int().nonnegative(),
+  captureSource: z.literal("ENTERED_AFTERWARD"),
+  observations: z.array(SensorObservationSchema).optional(),
+  abortReason: AbortReasonSchema.nullable().optional(),
+  note: z.string().nullable().optional(),
+}).strict();
+
+export const RecordRoastEventRequestSchema = z.union([
+  WallClockRecordSchema,
+  ElapsedRecordSchema,
+]);
 
 /**
  * Correcting an already-captured event. Defined for the missed-event recovery
@@ -1335,6 +1413,8 @@ export const RecordRoastEventRequestSchema = z.object({
  */
 export const CorrectRoastEventRequestSchema = z.object({
   occurredAt: z.string().optional(),
+  /** Only for an observation that is already elapsed-only. */
+  atSeconds: z.number().int().nonnegative().optional(),
   observations: z.array(SensorObservationSchema).optional(),
   abortReason: AbortReasonSchema.nullable().optional(),
   note: z.string().nullable().optional(),
@@ -1822,6 +1902,7 @@ export type EventCaptureSource = z.infer<typeof EventCaptureSourceSchema>;
 export type AbortReason = z.infer<typeof AbortReasonSchema>;
 export type SensorObservation = z.infer<typeof SensorObservationSchema>;
 export type RoastEvent = z.infer<typeof RoastEventSchema>;
+export type ElapsedRoastEvent = z.infer<typeof ElapsedRoastEventSchema>;
 export type ObservedRoastEvent = z.infer<typeof ObservedRoastEventSchema>;
 export type LegacyOffsetRoastEvent = z.infer<typeof LegacyOffsetRoastEventSchema>;
 export type RecordRoastEventRequest = z.infer<

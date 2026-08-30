@@ -691,4 +691,74 @@ describe("Cloudflare runtime roasting loop", () => {
     })).response.status).toBe(422);
   });
 
+
+  /**
+   * Elapsed entered-afterward timings, on D1, under the same rules.
+   *
+   * The constraint that used to make this impossible lives in the schema, so
+   * proving it on SQLite proves nothing about production. Migration 0004 has to
+   * admit the same three shapes, and the Worker has to write them.
+   */
+  it("records elapsed entered-afterward timings through the D1 path", async () => {
+    const machines = (await call("GET", "/api/machines")).body as Machine[];
+    const machine = machines.find((candidate) => candidate.name === "Kaleido M10")!;
+    const lot = ((await call("POST", "/api/lots", {
+      name: "Cloud Elapsed Lot", origin: "Somewhere", process: "Washed",
+      remainingGrams: 5000, densityGramsPerLitre: 800, moisturePct: 10.5,
+    })).body as { lot: { id: string } }).lot.id;
+
+    const created = await call("POST", "/api/roasts", {
+      greenLotId: lot, newLotName: null, roasterId: machine.id,
+      machineBatchProfileId: null, roastDate: "2026-08-30",
+      greenInGrams: 1000, curvePhotoUrl: null, plan: null,
+    });
+    expect(created.response.status).toBe(201);
+    const roastId = (created.body as { roast: RoastDetailRest }).roast.id;
+
+    // "9:05 after charge", with no CHARGE observation to anchor it to.
+    const fc = await call("POST", `/api/roasts/${roastId}/events`, {
+      milestone: "FIRST_CRACK_START", atSeconds: 545,
+      captureSource: "ENTERED_AFTERWARD",
+    });
+    expect(fc.response.status).toBe(200);
+    expect(fc.body).toMatchObject({
+      atSeconds: 545, occurredAt: null,
+      captureSource: "ENTERED_AFTERWARD",
+      initialCaptureSource: "ENTERED_AFTERWARD",
+    });
+
+    const drop = await call("POST", `/api/roasts/${roastId}/events`, {
+      milestone: "DROP", atSeconds: 595, captureSource: "ENTERED_AFTERWARD",
+    });
+    expect(drop.response.status).toBe(200);
+
+    // Durable, and with nothing conjured to hold them.
+    const listed = (await call("GET", `/api/roasts/${roastId}/events`)).body as
+      { milestone: string; atSeconds: number; occurredAt: string | null }[];
+    expect(listed.map((event) => event.milestone))
+      .toEqual(["FIRST_CRACK_START", "DROP"]);
+    expect(listed.every((event) => event.occurredAt === null)).toBe(true);
+    expect((await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM roast_events WHERE roast_id = ? AND milestone = 'CHARGE'",
+    ).bind(roastId).first<{ n: number }>())!.n).toBe(0);
+
+    // The same forgeries the local path refuses.
+    expect((await call("POST", `/api/roasts/${roastId}/events`, {
+      milestone: "FIRST_CRACK_START", atSeconds: 545, captureSource: "CAPTURED_LIVE",
+    })).response.status).toBe(400);
+    expect((await call("POST", `/api/roasts/${roastId}/events`, {
+      milestone: "CHARGE", atSeconds: 0, captureSource: "ENTERED_AFTERWARD",
+    })).response.status).toBe(400);
+
+    // Corrected in its own terms, and still entered afterward.
+    const fcId = (fc.body as { id: string }).id;
+    const corrected = await call("PATCH", `/api/roasts/${roastId}/events/${fcId}`, {
+      atSeconds: 550,
+    });
+    expect(corrected.response.status).toBe(200);
+    expect(corrected.body).toMatchObject({
+      atSeconds: 550, occurredAt: null, captureSource: "ENTERED_AFTERWARD",
+    });
+  });
+
 });

@@ -77,6 +77,44 @@ describe("D1 schema parity", () => {
        capture_source, initial_capture_source, observations_json)
       VALUES ('legacy', 'r', 'DROP', 600, NULL, '2026-08-29',
        'LEGACY_UNVERIFIED', 'LEGACY_UNVERIFIED', '[]')`);
+
+    /* -- migration 0004: elapsed entered-afterward evidence ---------------- */
+
+    // "9:05 after charge", with no wall-clock time and no CHARGE to anchor to.
+    d1.exec(`INSERT INTO roast_events
+      (id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
+       capture_source, initial_capture_source, observations_json)
+      VALUES ('elapsed', 'r', 'FIRST_CRACK_START', 545, NULL, '2026-08-29',
+       'ENTERED_AFTERWARD', 'ENTERED_AFTERWARD', '[]')`);
+
+    // CHARGE is the origin an offset is measured FROM. An elapsed-only charge
+    // would be the synthetic observation the whole shape exists to prevent.
+    expect(() => d1.exec(`INSERT INTO roast_events
+      (id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
+       capture_source, initial_capture_source, observations_json)
+      VALUES ('elapsed-charge', 'r', 'CHARGE', 0, NULL, '2026-08-29',
+       'ENTERED_AFTERWARD', 'ENTERED_AFTERWARD', '[]')`)).toThrow();
+
+    // Live capture still means a real moment was observed.
+    expect(() => d1.exec(`INSERT INTO roast_events
+      (id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
+       capture_source, initial_capture_source, observations_json)
+      VALUES ('live-elapsed', 'r', 'FIRST_CRACK_START', 545, NULL, '2026-08-29',
+       'CAPTURED_LIVE', 'CAPTURED_LIVE', '[]')`)).toThrow();
+
+    // An elapsed row cannot claim live provenance behind a corrected source.
+    expect(() => d1.exec(`INSERT INTO roast_events
+      (id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
+       capture_source, initial_capture_source, observations_json)
+      VALUES ('mixed', 'r', 'DROP', 595, NULL, '2026-08-29',
+       'ENTERED_AFTERWARD', 'CAPTURED_LIVE', '[]')`)).toThrow();
+
+    // An offset is still required; a shapeless null row is not a shape.
+    expect(() => d1.exec(`INSERT INTO roast_events
+      (id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
+       capture_source, initial_capture_source, observations_json)
+      VALUES ('empty', 'r', 'DROP', NULL, NULL, '2026-08-29',
+       'ENTERED_AFTERWARD', 'ENTERED_AFTERWARD', '[]')`)).toThrow();
     expect(() => d1.exec(`INSERT INTO empirical_roasts
       (roast_id, source_classification, corrections_json)
       VALUES ('missing', 'REAL_ARTIFACT', '[]')`)).toThrow();

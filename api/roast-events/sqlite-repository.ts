@@ -49,7 +49,8 @@ const EVENT_TABLE = `
     observations_json TEXT NOT NULL,
     abort_reason TEXT,
     note TEXT,
-    CONSTRAINT roast_events_legacy_offset_shape CHECK (
+    -- Three legitimate shapes, and nothing in between. See migration 0004.
+    CONSTRAINT roast_events_offset_shape CHECK (
       (
         capture_source = 'LEGACY_UNVERIFIED'
         AND initial_capture_source = 'LEGACY_UNVERIFIED'
@@ -58,6 +59,15 @@ const EVENT_TABLE = `
         AND at_seconds >= 0
         AND milestone IN ('FIRST_CRACK_START', 'DROP')
         AND corrected_at IS NULL
+      ) OR (
+        capture_source = 'ENTERED_AFTERWARD'
+        AND initial_capture_source = 'ENTERED_AFTERWARD'
+        AND occurred_at IS NULL
+        AND at_seconds IS NOT NULL
+        AND at_seconds >= 0
+        AND milestone IN (
+          'DRY_END', 'FIRST_ISOLATED_CRACK', 'FIRST_CRACK_START', 'DROP'
+        )
       ) OR (
         capture_source != 'LEGACY_UNVERIFIED'
         AND initial_capture_source != 'LEGACY_UNVERIFIED'
@@ -83,7 +93,7 @@ interface EventRow {
   roast_id: string;
   milestone: string;
   at_seconds: number | null;
-  occurred_at: string;
+  occurred_at: string | null;
   recorded_at: string;
   capture_source: string;
   initial_capture_source: string;

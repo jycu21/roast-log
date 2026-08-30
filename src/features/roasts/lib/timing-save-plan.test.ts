@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  planTimingSave,
-  refusedTimings,
-  type TimingEdit,
-} from "./timing-save-plan";
+import { planTimingSave, type TimingEdit } from "./timing-save-plan";
 
 /**
  * The decision that has to be made BEFORE anything is written.
@@ -35,23 +31,48 @@ const edit = (over: Partial<TimingEdit> = {}): TimingEdit => ({
     id: "event-fc",
     atSeconds: 532,
     captureSource: "LEGACY_UNVERIFIED",
+    occurredAt: null,
   },
   ...over,
 });
 
 describe("with no observed charge", () => {
-  it("refuses a replacement rather than inventing when the roast started", () => {
+  it("stores the offset the operator stated, with no invented moment", () => {
     const [operation] = mustPlan([edit()], null);
     expect(operation).toEqual({
       edit: expect.objectContaining({ key: "firstCrackSeconds" }),
-      kind: "REFUSED_NO_CHARGE",
+      kind: "REPLACE_ELAPSED",
       seconds: 545,
+      // A legacy offset is superseded, never corrected: correcting it would
+      // carry its unverified classification onto a value just stated.
+      correctEventId: null,
     });
+    // The operation itself carries no moment at all — not null, not absent-ish,
+    // simply not a field it has.
+    expect("occurredAt" in operation).toBe(false);
   });
 
-  it("refuses a first entry on a roast that had no timing at all", () => {
+  it("records a first entry on a roast that had no timing at all", () => {
     const [operation] = mustPlan([edit({ existing: null })], null);
-    expect(operation.kind).toBe("REFUSED_NO_CHARGE");
+    expect(operation).toMatchObject({ kind: "REPLACE_ELAPSED", seconds: 545 });
+  });
+
+  it("corrects an existing elapsed observation in its own terms", () => {
+    const [operation] = mustPlan(
+      [edit({
+        existing: {
+          id: "event-fc",
+          atSeconds: 532,
+          captureSource: "ENTERED_AFTERWARD",
+          occurredAt: null,
+        },
+      })],
+      null,
+    );
+    expect(operation).toMatchObject({
+      kind: "REPLACE_ELAPSED",
+      correctEventId: "event-fc",
+    });
   });
 
   it("still allows an offset to be REMOVED, which asserts nothing", () => {
@@ -99,43 +120,17 @@ describe("with an observed charge", () => {
 
   it("corrects an already-attested observation in place", () => {
     const [operation] = mustPlan(
-      [edit({ existing: { id: "event-fc", atSeconds: 532, captureSource: "CAPTURED_LIVE" } })],
+      [edit({
+        existing: {
+          id: "event-fc",
+          atSeconds: 532,
+          captureSource: "CAPTURED_LIVE",
+          occurredAt: "2026-08-30T10:08:52.000Z",
+        },
+      })],
       CHARGE_AT,
     );
     expect(operation).toMatchObject({ kind: "REPLACE", correctEventId: "event-fc" });
   });
 
-  it("refuses nothing", () => {
-    expect(refusedTimings(planTimingSave([edit()], CHARGE_AT))).toEqual([]);
-  });
-});
-
-describe("what the operator is told", () => {
-  const drop = edit({
-    key: "dropSeconds",
-    milestone: "DROP",
-    label: "Drop",
-    desired: 595,
-  });
-
-  /**
-   * The telling happens at the CONTROL, not after the save. These assertions
-   * pin which edits are flagged there; the wording itself lives beside the
-   * field and is covered by the form's own tests.
-   */
-  it("flags nothing when nothing was refused", () => {
-    expect(refusedTimings(planTimingSave([edit()], CHARGE_AT))).toEqual([]);
-    expect(refusedTimings(planTimingSave([edit({ changed: false })], null))).toEqual([]);
-    expect(refusedTimings(planTimingSave([edit({ desired: null })], null))).toEqual([]);
-  });
-
-  it("flags exactly the fields whose values cannot be anchored", () => {
-    expect(
-      refusedTimings(planTimingSave([edit(), drop], null)).map((o) => o.edit.key),
-    ).toEqual(["firstCrackSeconds", "dropSeconds"]);
-    expect(
-      refusedTimings(planTimingSave([edit({ changed: false }), drop], null))
-        .map((o) => o.edit.key),
-    ).toEqual(["dropSeconds"]);
-  });
 });

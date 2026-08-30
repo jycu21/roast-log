@@ -196,6 +196,46 @@ cupping verdict and reference state.
 **ΔBT is a plain difference** — `dropTempC − firstCrackTempC`, in °C. Not a
 per-minute rate. (The design project's context doc says otherwise; it is wrong.)
 
+### How a milestone knows when it happened
+
+A `RoastEvent` carries an offset from charge (`atSeconds`) and, sometimes, the
+wall-clock moment it happened (`occurredAt`). Three legitimate shapes, and
+`captureSource` plus the presence of `occurredAt` tell them apart — there is no
+separate discriminator field, because those two already say it.
+
+| | `occurredAt` | `atSeconds` | Meaning |
+|---|---|---|---|
+| **`CAPTURED_LIVE`** | required | server-derived | Marked in the run sheet as it happened. The offset is the server's arithmetic against the observed CHARGE, and it is recomputed if that charge is ever corrected. |
+| **`ENTERED_AFTERWARD`** | optional | stated when `occurredAt` is absent | Reported after the roast. With a moment it behaves like a live observation; without one it is an **elapsed** observation and `atSeconds` is the operator's own claim. |
+| **`LEGACY_UNVERIFIED`** | never | migrated | Historical timing whose evidence origin was never established. Migration-only, immutable, and never written for anything newly entered. |
+
+**Elapsed is factual, and it is not live.** "First crack came 9:05 after charge"
+is what a roaster's display actually shows and what an operator actually knows;
+nobody writes down that they charged at 14:37:22. So an elapsed observation
+stores that offset as itself. It is not weaker for lacking a timestamp it never
+claimed — but it is not as strong as live capture either, and the source label
+says which one it is. Never call an elapsed entry "live", and never call a newly
+entered one "legacy".
+
+**Charge is an origin, not necessarily an observation.** Every roast has a
+conceptual `0:00` that offsets are measured from. That is NOT the same as having
+a `CHARGE` event with a factual `occurredAt`, and the app never creates one
+merely because an offset was entered. Requiring a charge observation before an
+elapsed first crack could be recorded is what previously made a true observation
+unrecordable — the only way to satisfy it would have been to invent the very
+timestamp the rule existed to protect.
+
+**The server owns derived offsets.** A request carrying `occurredAt` may not
+also carry `atSeconds`, and one carrying `atSeconds` may not carry `occurredAt`.
+Otherwise a client could make the two disagree with nothing to say which was
+right. Correcting an observation changes its VALUE and never its kind: an
+elapsed one is corrected with an elapsed time and stays `ENTERED_AFTERWARD`.
+
+**Dry end is a scalar, not an event.** Nothing creates a `DRY_END` event, so the
+outcome table reads the roast's stored `dryEndSeconds` when no observation
+exists. An observation still wins where there is one — it carries a source and a
+correction history, and a scalar carries neither.
+
 **RoastPlan** — optional, captured before roasting. Its numbers come from the
 selected **machine batch profile**: the green rule chooses two biases, the
 profile resolves them into a charge target and a control sequence, and the

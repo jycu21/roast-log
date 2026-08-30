@@ -1,6 +1,8 @@
 import type { RoastStatusValue } from "./status";
 import type {
   CorrectRoastEventRequest,
+  ElapsedRoastEvent,
+  ObservedRoastEvent,
   EventCaptureSource,
   RecordRoastEventRequest,
   RoastEvent,
@@ -104,6 +106,32 @@ const requireAggregate = (
 const currentCharge = (events: readonly RoastEvent[]): RoastEvent | null =>
   canonicalEventFor(events, "CHARGE");
 
+/**
+ * An observation with a wall-clock moment, and therefore a DERIVED offset.
+ *
+ * Its `atSeconds` is recomputed whenever the charge it is measured from moves.
+ * Everything else — legacy history and elapsed entries alike — states its own
+ * offset and must survive every reflow untouched: there is nothing to recompute
+ * it from, and nothing that would make recomputing it more truthful. The
+ * operator said 9:05, and 9:05 is what the record says until they say
+ * otherwise.
+ *
+ * A null `occurredAt` is the whole test, which is why no extra field is needed
+ * to tell the two apart.
+ */
+const hasDerivedOffset = (event: RoastEvent): event is ObservedRoastEvent =>
+  event.occurredAt !== null;
+
+/** An offset the OPERATOR stated, reported after the roast was over. */
+const isElapsedOnly = (event: RoastEvent): event is ElapsedRoastEvent =>
+  event.occurredAt === null && event.captureSource === "ENTERED_AFTERWARD";
+
+/** Whether this request states an elapsed offset instead of a moment. */
+const isElapsedRecord = (
+  input: RecordRoastEventRequest,
+): input is Extract<RecordRoastEventRequest, { atSeconds: number }> =>
+  typeof input.atSeconds === "number";
+
 const assertValidOccurredAt = (occurredAt: string): void => {
   if (!Number.isFinite(Date.parse(occurredAt)))
     throw new RoastEventRefusal(
@@ -148,7 +176,9 @@ export const createRoastEventService = (
     roastId: string,
     input: RecordRoastEventRequest,
   ): RoastEvent => {
-    assertValidOccurredAt(input.occurredAt);
+    // The two shapes the contract admits, told apart by what the caller sent.
+    const elapsed = isElapsedRecord(input) ? input.atSeconds : null;
+    if (!isElapsedRecord(input)) assertValidOccurredAt(input.occurredAt);
     const aggregate = requireAggregate(repository, roastId);
 
     if (
@@ -182,7 +212,16 @@ export const createRoastEventService = (
       );
 
     const charge = currentCharge(aggregate.events);
+    /**
+     * A wall-clock observation needs an observed CHARGE to measure from. An
+     * elapsed one does not: the operator has already done the measuring, and
+     * the origin it is measured from is the roast's conceptual 0:00 rather than
+     * a moment anybody wrote down. Requiring a CHARGE here is precisely what
+     * used to force the choice between losing a true observation and inventing
+     * a timestamp to hold it.
+     */
     if (
+      elapsed === null &&
       input.milestone !== "CHARGE" &&
       input.milestone !== "ABORT" &&
       !charge
@@ -192,11 +231,9 @@ export const createRoastEventService = (
         "This roast has not been charged, so there is nothing to measure from.",
       );
 
-    const atSeconds = atSecondsFromCharge(
-      input.milestone,
-      input.occurredAt,
-      charge,
-    );
+    const atSeconds = isElapsedRecord(input)
+      ? input.atSeconds
+      : atSecondsFromCharge(input.milestone, input.occurredAt, charge);
     if (input.milestone !== "CHARGE" && charge && (atSeconds ?? -1) < 0)
       throw new RoastEventRefusal(
         "INVALID_ACTION",
@@ -204,34 +241,48 @@ export const createRoastEventService = (
       );
 
     const writtenAt = now();
-    const saved: RoastEvent = {
+    const common = {
       id: repository.nextEventId(),
       roastId,
-      milestone: input.milestone,
-      atSeconds,
-      occurredAt: input.occurredAt,
       recordedAt: writtenAt,
-      captureSource: input.captureSource,
-      initialCaptureSource: input.captureSource,
       correctedAt: null,
       observations: input.observations ?? [],
       abortReason: input.abortReason ?? null,
       note: input.note ?? null,
     };
+    const saved: RoastEvent = isElapsedRecord(input)
+      ? {
+          ...common,
+          milestone: input.milestone,
+          atSeconds: input.atSeconds,
+          // Genuinely absent. Never `now`, never the roast's creation date,
+          // never anything reconstructed from either.
+          occurredAt: null,
+          captureSource: "ENTERED_AFTERWARD",
+          initialCaptureSource: "ENTERED_AFTERWARD",
+        }
+      : {
+          ...common,
+          milestone: input.milestone,
+          atSeconds,
+          occurredAt: input.occurredAt,
+          captureSource: input.captureSource,
+          initialCaptureSource: input.captureSource,
+        };
 
     const withSaved = [...aggregate.events, saved];
     const savedCharge = currentCharge(withSaved);
     const reflowed = withSaved.map((event) =>
-      event.captureSource === "LEGACY_UNVERIFIED"
-        ? event
-        : {
+      hasDerivedOffset(event)
+        ? {
             ...event,
             atSeconds: atSecondsFromCharge(
               event.milestone,
               event.occurredAt,
               savedCharge,
             ),
-          },
+          }
+        : event,
     );
     repository.save({
       ...aggregate,
@@ -259,10 +310,57 @@ export const createRoastEventService = (
         "Legacy offset history is immutable; add a factual retrospective observation instead.",
       );
 
+    /**
+     * An elapsed observation is corrected in its OWN terms.
+     *
+     * Moving 9:05 to 9:10 changes the offset the operator stated; it does not
+     * discover a wall-clock moment, and it must not be the moment it acquires
+     * one. So an elapsed event stays elapsed, and a wall-clock event stays
+     * wall-clock — a correction changes the VALUE, never the kind of evidence.
+     */
+    if (isElapsedOnly(existing) && input.occurredAt !== undefined)
+      throw new RoastEventRefusal(
+        "INVALID_ACTION",
+        "This observation is an elapsed roast time; correct it with an elapsed time.",
+      );
+    if (!isElapsedOnly(existing) && input.atSeconds !== undefined)
+      throw new RoastEventRefusal(
+        "INVALID_ACTION",
+        "This observation has an observed time; correct it with a time, not an offset.",
+      );
+
+    const correctionTime = now();
+    if (isElapsedOnly(existing)) {
+      const corrected: RoastEvent = {
+        ...existing,
+        atSeconds: input.atSeconds ?? existing.atSeconds,
+        // Already ENTERED_AFTERWARD, and stays so. Correcting a value is not a
+        // change of where the value came from.
+        correctedAt: correctionTime,
+        observations: input.observations ?? existing.observations,
+        abortReason:
+          input.abortReason === undefined ? existing.abortReason : input.abortReason,
+        note: input.note === undefined ? existing.note : input.note,
+      };
+      repository.save({
+        ...aggregate,
+        events: aggregate.events.map((event) =>
+          event.id === eventId ? corrected : event,
+        ),
+      });
+      return structuredClone(corrected);
+    }
+
+    // Legacy was refused above and elapsed was handled above, so what is left
+    // is an observation with a moment.
+    if (!hasDerivedOffset(existing))
+      throw new RoastEventRefusal(
+        "INVALID_ACTION",
+        "This observation has no observed time to correct.",
+      );
     const occurredAt = input.occurredAt ?? existing.occurredAt;
     assertValidOccurredAt(occurredAt);
     const changedTime = occurredAt !== existing.occurredAt;
-    const correctionTime = now();
     const corrected: RoastEvent = {
       ...existing,
       occurredAt,
@@ -279,7 +377,7 @@ export const createRoastEventService = (
     );
     const charge = currentCharge(replaced);
     const reflowed = replaced.map((event) => {
-      if (event.captureSource === "LEGACY_UNVERIFIED") return event;
+      if (!hasDerivedOffset(event)) return event;
       const atSeconds = atSecondsFromCharge(event.milestone, event.occurredAt, charge);
       if (event.milestone !== "CHARGE" && charge && (atSeconds ?? -1) < 0)
         throw new RoastEventRefusal(

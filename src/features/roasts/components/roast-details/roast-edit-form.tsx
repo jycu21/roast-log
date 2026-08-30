@@ -12,13 +12,7 @@ import { RouteNotFound, RoutePending } from "../../../../shared/ui/route-states"
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
 import { api } from "../../../../shared/api/client";
 import type { PatchRoastRequest, RoastMilestone } from "../../../../shared/api/contracts";
-import {
-  planTimingSave,
-  refusedTimings,
-  TIMING_NEEDS_CHARGE_HINT,
-  TIMING_WILL_NOT_SAVE_HINT,
-  type TimingOperation,
-} from "../../lib/timing-save-plan";
+import { planTimingSave, type TimingOperation } from "../../lib/timing-save-plan";
 import { canonicalEventFor } from "../../../../entities/roast/roast-event";
 import { profileById } from "../../../../entities/roast/batch-profile";
 import { M10_CONFIG } from "../../../../entities/roast/machine";
@@ -244,6 +238,7 @@ export function RoastEditForm({
                 id: existing.id,
                 atSeconds: existing.atSeconds,
                 captureSource: existing.captureSource,
+                occurredAt: existing.occurredAt,
               }
             : null,
         };
@@ -251,30 +246,24 @@ export function RoastEditForm({
       chargeOccurredAt,
     );
 
-  /**
-   * What to say at a timing control, from the SAME plan the save will act on.
-   *
-   * Two different sentences for two different situations, because they are not
-   * equally urgent. Before anything is typed, this is a property of the roast
-   * worth knowing. Once a value has been entered that cannot be anchored, it is
-   * a fact about THAT VALUE, and it has to be unmissable — it is the last
-   * moment the operator can do something about it.
-   */
-  const timingHintFor = (key: FieldKey): string | null => {
-    if (!TIMING_FIELDS.some((field) => field.key === key)) return null;
-    if (chargeOccurredAt !== null) return null;
-    return refusedTimings(timingPlan()).some(
-      (operation) => operation.edit.key === key,
-    )
-      ? TIMING_WILL_NOT_SAVE_HINT
-      : TIMING_NEEDS_CHARGE_HINT;
-  };
-
-  /** Executes only what the plan already established is possible. */
+  /** Executes exactly what the plan established, and nothing it did not. */
   const applyTiming = async (operation: TimingOperation) => {
     if (operation.kind === "RETRACT")
       await api.retractRoastEvent(roast.id, operation.eventId);
-    else if (operation.kind === "REPLACE") {
+    else if (operation.kind === "REPLACE_ELAPSED") {
+      // An offset, stored as an offset. No occurredAt is sent, because none is
+      // known and none may be invented.
+      if (operation.correctEventId === null)
+        await api.recordRoastEvent(roast.id, {
+          milestone: operation.edit.milestone,
+          atSeconds: operation.seconds,
+          captureSource: "ENTERED_AFTERWARD",
+        });
+      else
+        await api.correctRoastEvent(roast.id, operation.correctEventId, {
+          atSeconds: operation.seconds,
+        });
+    } else if (operation.kind === "REPLACE") {
       if (operation.correctEventId === null)
         await api.recordRoastEvent(roast.id, {
           milestone: operation.edit.milestone as Extract<
@@ -543,9 +532,6 @@ export function RoastEditForm({
                       [field.key]: maskClock(next),
                     }));
                   }}
-                  {...(timingHintFor(field.key)
-                    ? { "aria-describedby": `${field.key}-hint` }
-                    : {})}
                   placeholder={field.placeholder}
                   // Numeric for a time too: the colon comes from the mask and is
                   // never typed, so a phone should offer the digit pad.
@@ -555,16 +541,6 @@ export function RoastEditForm({
                 <span className="text-10 text-muted">{field.unit}</span>
               </span>
             </label>
-            {/* THE LIMIT, BEFORE SAVE RATHER THAN AFTER IT. The box stays
-                editable on purpose: the stored value is real history and must
-                keep showing, and CLEARING one is still a legitimate thing to
-                do — it withdraws a claim rather than making one. Disabling the
-                field would take that away to prevent a narrower problem. */}
-            {timingHintFor(field.key) ? (
-              <span id={`${field.key}-hint`} className="text-10 text-dim">
-                {timingHintFor(field.key)}
-              </span>
-            ) : null}
           </div>
         ))}
       </div>

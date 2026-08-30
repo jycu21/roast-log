@@ -208,17 +208,13 @@ describe("historical timing stays untouched by unrelated edits", () => {
   });
 
   /**
-   * THE EVIDENCE RULE AND THE UNRELATED SAVE ARE DIFFERENT QUESTIONS.
-   *
-   * The rule is unchanged and still absolute: no charge is invented, no moment
-   * is invented, and the stored timing is left exactly as it was. What changed
-   * is that refusing to write an observation no longer throws away a status
-   * change that has nothing to do with it.
+   * "First crack came 9:05 after charge" is a fact, and the record now holds it
+   * as one. What it is NOT is a wall-clock observation — so nothing here
+   * acquires an occurredAt, and no CHARGE appears to anchor it to.
    */
-  it("saves the roast while refusing a timing it cannot anchor", async () => {
+  it("records first crack as an elapsed observation when no charge exists", async () => {
     const user = userEvent.setup();
     const requests = captureRequests();
-    const before = structuredClone(roastEventStore.forRoast("roast-13"));
     const dialog = await openEdit("roast-13");
     await waitFor(() =>
       expect(requests.some(
@@ -227,55 +223,112 @@ describe("historical timing stays untouched by unrelated edits", () => {
     );
 
     await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
-    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:00");
+    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:05");
     await user.clear(within(dialog).getByLabelText(/^Drop\s*min$/));
-    await user.type(within(dialog).getByLabelText(/^Drop\s*min$/), "10:30");
+    await user.type(within(dialog).getByLabelText(/^Drop\s*min$/), "9:55");
     await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
 
-    // The ordinary save happened.
     await waitFor(() =>
       expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("READY"),
     );
-    expect(requests.filter((request) => request.method === "PATCH")).toEqual([
+
+    const events = roastEventStore.forRoast("roast-13");
+    expect(events).toContainEqual(
       expect.objectContaining({
-        path: "/api/roasts/roast-13",
-        body: expect.objectContaining({ status: "READY" }),
+        milestone: "FIRST_CRACK_START",
+        atSeconds: 545,
+        occurredAt: null,
+        captureSource: "ENTERED_AFTERWARD",
+        initialCaptureSource: "ENTERED_AFTERWARD",
       }),
-    ]);
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        milestone: "DROP",
+        atSeconds: 595,
+        occurredAt: null,
+        captureSource: "ENTERED_AFTERWARD",
+      }),
+    );
 
-    // The evidence rule held. Nothing was written to the timeline at all.
-    expect(roastEventStore.forRoast("roast-13")).toEqual(before);
+    // NOTHING was invented to hold them.
+    expect(events.some((event) => event.milestone === "CHARGE")).toBe(false);
+    // And a value somebody just typed is never filed as unverified history.
     expect(
-      requests.filter((request) => request.path.includes("/events")
-        && request.method !== "GET"),
-    ).toEqual([]);
-    expect(
-      roastEventStore.forRoast("roast-13").some((e) => e.milestone === "CHARGE"),
-    ).toBe(false);
+      events.filter((event) => event.captureSource === "ENTERED_AFTERWARD")
+        .every((event) => event.initialCaptureSource === "ENTERED_AFTERWARD"),
+    ).toBe(true);
 
-    // And the dialog CLOSED, which is what a save looks like everywhere else in
-    // this app. Holding it open made a successful save read as a failed one.
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
   });
 
-  it("names only the one field that was refused", async () => {
+  it("shows the elapsed timings back, and derives the phases from them", async () => {
     const user = userEvent.setup();
     const dialog = await openEdit("roast-13");
+    await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:05");
     await user.clear(within(dialog).getByLabelText(/^Drop\s*min$/));
-    await user.type(within(dialog).getByLabelText(/^Drop\s*min$/), "10:30");
+    await user.type(within(dialog).getByLabelText(/^Drop\s*min$/), "9:55");
     await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
-
-    await waitFor(() =>
-      expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("READY"),
-    );
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+
+    // Development is 595 − 545 = 50 s, computed from offsets alone with no
+    // wall-clock time anywhere in the roast.
+    const reopened = await openEdit("roast-13");
+    expect(await within(reopened).findByLabelText(/^First crack\s*min$/))
+      .toHaveValue("9:05");
+    expect(within(reopened).getByLabelText(/^Drop\s*min$/)).toHaveValue("9:55");
   });
 
-  it("saves an ordinary field beside a refused timing", async () => {
+  it("keeps an edited elapsed timing entered afterward, never live", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-13");
+    await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:05");
+    await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    const again = await openEdit("roast-13");
+    await user.clear(within(again).getByLabelText(/^First crack\s*min$/));
+    await user.type(within(again).getByLabelText(/^First crack\s*min$/), "9:10");
+    await user.click(within(again).getByRole("button", { name: "Save as ready" }));
+
+    await waitFor(() =>
+      expect(
+        roastEventStore.forRoast("roast-13").filter(
+          (event) => event.milestone === "FIRST_CRACK_START",
+        ),
+      ).toContainEqual(
+        expect.objectContaining({
+          atSeconds: 550,
+          occurredAt: null,
+          captureSource: "ENTERED_AFTERWARD",
+        }),
+      ),
+    );
+    expect(
+      roastEventStore.forRoast("roast-13").some(
+        (event) => event.captureSource === "CAPTURED_LIVE",
+      ),
+    ).toBe(false);
+  });
+
+  it("no longer tells the operator a charge is required", async () => {
+    const dialog = await openEdit("roast-13");
+    await within(dialog).findByLabelText(/^First crack\s*min$/);
+    expect(
+      within(dialog).queryByText(/Requires an observed Charge/),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Won't be saved/)).not.toBeInTheDocument();
+  });
+
+  it("saves an ordinary field beside a timing edit", async () => {
     const user = userEvent.setup();
     const dialog = await openEdit("roast-13");
     const green = within(dialog).getByLabelText(/^Green in\s*g$/);
@@ -290,61 +343,6 @@ describe("historical timing stays untouched by unrelated edits", () => {
     );
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-  });
-
-  it("says the limit at the control, before Save is pressed", async () => {
-    const dialog = await openEdit("roast-13");
-    await waitFor(() =>
-      expect(
-        within(dialog).getAllByText("Requires an observed Charge to replace this timing."),
-      ).toHaveLength(2),
-    );
-    // The stored history still shows; nothing is hidden or disabled, because
-    // clearing one of these remains a legitimate thing to do.
-    expect(within(dialog).getByLabelText(/^First crack\s*min$/)).toBeEnabled();
-  });
-
-  /**
-   * THE LAST MOMENT IT CAN BE ACTED ON. Once a value is typed that cannot be
-   * anchored, the field says so while the number is still on screen — rather
-   * than after a save, when the dialog has closed and the form has moved on.
-   */
-  it("says a typed value will not be saved, while it is still on screen", async () => {
-    const user = userEvent.setup();
-    const dialog = await openEdit("roast-13");
-    await within(dialog).findAllByText(
-      "Requires an observed Charge to replace this timing.",
-    );
-
-    await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
-    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:00");
-
-    expect(
-      await within(dialog).findByText(
-        "Won't be saved: this roast has no observed Charge time.",
-      ),
-    ).toBeInTheDocument();
-    // Only the field that was actually changed says it.
-    expect(
-      within(dialog).getAllByText("Requires an observed Charge to replace this timing."),
-    ).toHaveLength(1);
-  });
-
-  it("goes quiet again when the value is cleared, because clearing is allowed", async () => {
-    const user = userEvent.setup();
-    const dialog = await openEdit("roast-13");
-    const firstCrack = within(dialog).getByLabelText(/^First crack\s*min$/);
-    await user.clear(firstCrack);
-    await user.type(firstCrack, "9:00");
-    await within(dialog).findByText("Won't be saved: this roast has no observed Charge time.");
-
-    await user.clear(firstCrack);
-
-    await waitFor(() =>
-      expect(
-        within(dialog).queryByText("Won't be saved: this roast has no observed Charge time."),
-      ).not.toBeInTheDocument(),
     );
   });
 

@@ -398,3 +398,183 @@ describe("durable local roast-event REST boundary", () => {
     runtime.repository.close();
   });
 });
+
+/**
+ * ELAPSED EVIDENCE, REPORTED AFTERWARD.
+ *
+ * A roaster's display shows elapsed time. "First crack came 9:05 after charge"
+ * is the fact they actually hold, and it is a complete one — it simply says
+ * nothing about the wall clock. These prove it can be recorded as itself,
+ * without a CHARGE being conjured to hold it.
+ */
+describe("entered-afterward elapsed timings", () => {
+  const start = () => {
+    const directory = mkdtempSync(join(tmpdir(), "roast-elapsed-"));
+    temporaryDirectories.push(directory);
+    const databasePath = join(directory, "roast-log.sqlite");
+    const runtime = open(databasePath);
+    runtime.repository.ensureRoast("roast-elapsed");
+    return { runtime, databasePath };
+  };
+
+  const elapsed = (
+    handle: (request: Request) => Promise<Response>,
+    milestone: RoastMilestone,
+    atSeconds: number,
+  ) =>
+    request(handle, "POST", "/api/roasts/roast-elapsed/events", {
+      milestone,
+      atSeconds,
+      captureSource: "ENTERED_AFTERWARD",
+    });
+
+  it("accepts first crack and drop with no CHARGE anywhere", async () => {
+    const { runtime, databasePath } = start();
+
+    const fc = await elapsed(runtime.handle, "FIRST_CRACK_START", 545);
+    expect(fc.response.status).toBe(200);
+    expect(fc.body).toMatchObject({
+      milestone: "FIRST_CRACK_START",
+      atSeconds: 545,
+      occurredAt: null,
+      captureSource: "ENTERED_AFTERWARD",
+      initialCaptureSource: "ENTERED_AFTERWARD",
+    });
+
+    const drop = await elapsed(runtime.handle, "DROP", 595);
+    expect(drop.response.status).toBe(200);
+    expect(drop.body).toMatchObject({ atSeconds: 595, occurredAt: null });
+
+    // Nothing was invented to anchor them, and the offsets survive a restart.
+    runtime.repository.close();
+    const reopened = open(databasePath);
+    const listed = (await request(
+      reopened.handle, "GET", "/api/roasts/roast-elapsed/events",
+    )).body as { milestone: string; atSeconds: number; occurredAt: string | null }[];
+    expect(listed.map((event) => event.milestone)).toEqual([
+      "FIRST_CRACK_START",
+      "DROP",
+    ]);
+    expect(listed.every((event) => event.occurredAt === null)).toBe(true);
+    expect(listed.some((event) => event.milestone === "CHARGE")).toBe(false);
+    reopened.repository.close();
+  });
+
+  it("gives phases and DTR from offsets alone", async () => {
+    const { runtime } = start();
+    await elapsed(runtime.handle, "FIRST_CRACK_START", 545);
+    await elapsed(runtime.handle, "DROP", 595);
+
+    const listed = (await request(
+      runtime.handle, "GET", "/api/roasts/roast-elapsed/events",
+    )).body as { milestone: string; atSeconds: number }[];
+    const secondsOf = (milestone: string) =>
+      listed.find((event) => event.milestone === milestone)!.atSeconds;
+
+    // Development 50 s over a 595 s roast — arithmetic on stated offsets, with
+    // no wall-clock time in the roast at all.
+    expect(secondsOf("DROP") - secondsOf("FIRST_CRACK_START")).toBe(50);
+    expect(secondsOf("DROP")).toBe(595);
+    runtime.repository.close();
+  });
+
+  it("refuses live capture without an observed moment", async () => {
+    const { runtime } = start();
+    const forged = await request(
+      runtime.handle, "POST", "/api/roasts/roast-elapsed/events",
+      { milestone: "FIRST_CRACK_START", atSeconds: 545, captureSource: "CAPTURED_LIVE" },
+    );
+    expect(forged.response.status).toBe(400);
+    runtime.repository.close();
+  });
+
+  it("refuses an elapsed CHARGE, which would be the synthetic observation itself", async () => {
+    const { runtime } = start();
+    const charge = await elapsed(runtime.handle, "CHARGE", 0);
+    expect(charge.response.status).toBe(400);
+    runtime.repository.close();
+  });
+
+  it("refuses a client that sends both a moment and an offset", async () => {
+    const { runtime } = start();
+    const both = await request(
+      runtime.handle, "POST", "/api/roasts/roast-elapsed/events",
+      {
+        milestone: "FIRST_CRACK_START",
+        occurredAt: CHARGE_AT,
+        atSeconds: 999,
+        captureSource: "ENTERED_AFTERWARD",
+      },
+    );
+    expect(both.response.status).toBe(400);
+    runtime.repository.close();
+  });
+
+  it("keeps a corrected elapsed timing entered afterward, and never live", async () => {
+    const { runtime } = start();
+    const created = (await elapsed(runtime.handle, "FIRST_CRACK_START", 545))
+      .body as { id: string };
+
+    const corrected = await request(
+      runtime.handle, "PATCH", `/api/roasts/roast-elapsed/events/${created.id}`,
+      { atSeconds: 550 },
+    );
+    expect(corrected.response.status).toBe(200);
+    expect(corrected.body).toMatchObject({
+      atSeconds: 550,
+      occurredAt: null,
+      captureSource: "ENTERED_AFTERWARD",
+      initialCaptureSource: "ENTERED_AFTERWARD",
+    });
+    runtime.repository.close();
+  });
+
+  it("refuses to correct an elapsed observation with a wall-clock time", async () => {
+    const { runtime } = start();
+    const created = (await elapsed(runtime.handle, "FIRST_CRACK_START", 545))
+      .body as { id: string };
+    const wrong = await request(
+      runtime.handle, "PATCH", `/api/roasts/roast-elapsed/events/${created.id}`,
+      { occurredAt: CHARGE_AT },
+    );
+    // A correction changes the value, never the kind of evidence.
+    expect(wrong.response.status).toBe(422);
+    runtime.repository.close();
+  });
+
+  it("retracts cleanly, leaving no observation behind", async () => {
+    const { runtime } = start();
+    const created = (await elapsed(runtime.handle, "FIRST_CRACK_START", 545))
+      .body as { id: string };
+    const gone = await request(
+      runtime.handle, "DELETE", `/api/roasts/roast-elapsed/events/${created.id}`,
+    );
+    expect(gone.response.status).toBe(200);
+    expect(
+      (await request(runtime.handle, "GET", "/api/roasts/roast-elapsed/events"))
+        .body,
+    ).toEqual([]);
+    runtime.repository.close();
+  });
+
+  it("leaves a live roast's derived offsets exactly as they were", async () => {
+    const { runtime } = start();
+    runtime.repository.ensureRoast("roast-live-too");
+    const live = (handle: typeof runtime.handle, milestone: RoastMilestone, seconds: number) =>
+      request(handle, "POST", "/api/roasts/roast-live-too/events", {
+        milestone,
+        occurredAt: at(seconds),
+        captureSource: "CAPTURED_LIVE",
+      });
+
+    await live(runtime.handle, "CHARGE", 0);
+    const fc = await live(runtime.handle, "FIRST_CRACK_START", 516);
+    // Still server-derived from the observed charge, still CAPTURED_LIVE.
+    expect(fc.body).toMatchObject({
+      atSeconds: 516,
+      occurredAt: at(516),
+      captureSource: "CAPTURED_LIVE",
+    });
+    runtime.repository.close();
+  });
+});
