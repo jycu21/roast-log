@@ -71,7 +71,7 @@ function RootShell() {
     <QuickEntryIntentProvider>
       <div className="min-h-screen bg-paper text-ink lg:flex">
         {showChrome ? (
-          <header className="flex h-[58px] items-center justify-between rule-b-hair px-4 lg:hidden">
+          <header className="flex h-[58px] items-center gap-3 rule-b-hair px-4 lg:hidden">
             <button
               type="button"
               onClick={() => setDrawer((open) => !open)}
@@ -81,8 +81,9 @@ function RootShell() {
             >
               <Menu size={20} aria-hidden />
             </button>
-            <Brand compact />
-            <span className="text-11 text-muted">Roast Log</span>
+            {/* Once, beside the mark. The sidebar's own brand is off-screen at
+                this width, so this is the only wordmark on the page. */}
+            <Brand />
           </header>
         ) : null}
 
@@ -140,7 +141,11 @@ function RootShell() {
         {/* `relative` is the transition panel's containing block: the curtain
             covers the routed page and nothing else, so the sidebar stays
             visible and clickable while a section loads. */}
-        <main className="relative w-full min-w-0 px-5 pt-7 pb-16 sm:px-8 lg:max-w-[1250px] lg:px-14 lg:pt-10">
+        {/* Full width. The redesign caps its own canvas at 1250px, but a
+            roast ledger is eleven columns and a wide screen is the only place
+            they all fit — so the page takes the room it is given and the
+            passages that must stay readable cap themselves instead. */}
+        <main className="relative w-full min-w-0 flex-1 px-5 pt-7 pb-16 sm:px-8 lg:px-14 lg:pt-10">
           <RouteTransition />
           <Outlet />
         </main>
@@ -149,16 +154,14 @@ function RootShell() {
   );
 }
 
-/** The mark and the wordmark. Compact drops the second line on the phone row. */
-function Brand({ compact = false }: { compact?: boolean }) {
+/** The mark and the wordmark. */
+function Brand() {
   return (
     <div className="flex items-center gap-2.5 tracking-snug">
       <span className="grid h-[29px] w-[29px] place-items-center bg-ink font-sans text-11 leading-none font-bold tracking-mono text-paper">
         RL
       </span>
-      {compact ? null : (
-        <strong className="text-15 font-bold">Roast Log</strong>
-      )}
+      <strong className="text-15 font-bold">Roast Log</strong>
     </div>
   );
 }

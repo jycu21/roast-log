@@ -35,9 +35,15 @@ import { useRouterState } from "@tanstack/react-router";
 const HOLD_MS = 620;
 const FADE_MS = 200;
 
-/** The four tabs, by first path segment. Anything else gets no curtain. */
+/**
+ * The four sections, by first path segment. Anything else gets no curtain.
+ *
+ * Home is the empty segment because it is the root path. `/worklist` is absent
+ * on purpose: it redirects to Home, and a curtain there would announce one
+ * section and hand over to another.
+ */
 const SECTIONS: Record<string, string> = {
-  worklist: "Todo",
+  "": "Home",
   roasts: "Roast log",
   "green-lots": "Green lots",
   roasters: "Roasters",
@@ -103,7 +109,10 @@ function Curtain({
       // hidden from assistive technology rather than announced twice. Screen
       // readers get the real page immediately; the curtain is for eyes only.
       aria-hidden="true"
-      className={`absolute inset-x-0 top-0 z-30 h-full min-h-[70vh] overflow-hidden bg-paper transition-opacity duration-200 ${
+      // Positioned against the main element's PADDING box, so the curtain
+      // repeats main's own gutters below — otherwise the placeholder title sits
+      // a gutter to the left of the title it is standing in for.
+      className={`absolute inset-x-0 top-0 z-30 h-full min-h-[70vh] overflow-hidden bg-paper px-5 pt-7 transition-opacity duration-200 sm:px-8 lg:px-14 lg:pt-10 ${
         leaving ? "opacity-0" : "opacity-100"
       }`}
     >
@@ -119,25 +128,23 @@ function Curtain({
         />
       </div>
 
-      {/* Deliberately the same box as `PageHeader`: same padding, same type,
-          same baseline. When the curtain lifts, the title does not move. */}
-      <div className="grid grid-cols-[1fr_auto] items-end gap-4 rule-b-heavy px-6 pt-8 pb-6 sm:gap-6 sm:px-10 sm:pt-9">
-        <div className="flex flex-col gap-2.5">
-          <span className="text-11 font-semibold tracking-caps-xl uppercase text-brown">
+      {/* Deliberately the same box as `PageHeader`: same rule, same type, same
+          baseline, same size at both breakpoints. When the curtain lifts the
+          title does not move OR change size — a placeholder set larger than the
+          heading it stands in for reads as the page shrinking on arrival. */}
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-4 rule-b-ink pb-6">
+        <div>
+          <span className="block text-10 font-bold tracking-eyebrow uppercase text-muted">
             Loading
           </span>
-          <div className="text-34 leading-[0.9] font-bold tracking-display sm:text-56">
+          <h2 className="mt-3 text-32 leading-none font-bold tracking-hero sm:text-39">
             {title}
-          </div>
+          </h2>
         </div>
         <Comb t={t} />
       </div>
 
-      {section === "worklist" ? (
-        <BoardWipe t={t} />
-      ) : (
-        <RowsWipe t={t} pane={section === "roasts"} />
-      )}
+      {section === "" ? <BoardWipe t={t} /> : <RowsWipe t={t} />}
     </div>
   );
 }
@@ -215,23 +222,23 @@ function Comb({ t }: { t: number }) {
   );
 }
 
-/** Home: the todo board, emphasised column and all. */
+/**
+ * Home: the ruled sections, wiped in.
+ *
+ * Two columns on a wide screen because that is Home's own shape — the todo list
+ * on the left, the start-here panel on the right — and one on a phone, where it
+ * stacks. No page gutters: the curtain already carries main's.
+ */
 function BoardWipe({ t }: { t: number }) {
   const columns = [
     { cards: 3, accent: false },
-    { cards: 2, accent: false },
     { cards: 2, accent: true },
   ];
 
   return (
-    <div className="grid rule-b-heavy lg:grid-cols-3">
+    <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr]">
       {columns.map((column, index) => (
-        <div
-          key={index}
-          className={`flex flex-col gap-6 rule-r-ink rule-b-hair px-6 py-7 last:border-r-0 sm:px-8 ${
-            column.accent ? "bg-surface" : ""
-          }`}
-        >
+        <div key={index} className="flex flex-col gap-6 rule-t-heavy pt-3.5">
           <Block
             t={t}
             index={index}
@@ -241,7 +248,7 @@ function BoardWipe({ t }: { t: number }) {
             tone="ink"
           />
           {Array.from({ length: column.cards }, (_, card) => (
-            <div key={card} className="flex flex-col gap-2.5">
+            <div key={card} className="flex flex-col gap-2.5 rule-b-hair pb-4">
               <Block
                 t={t}
                 index={index + card}
@@ -255,7 +262,7 @@ function BoardWipe({ t }: { t: number }) {
                 count={6}
                 cell={card % 2 ? "w-[34%]" : "w-[46%]"}
                 height="h-2.5"
-                tone="hair"
+                tone={column.accent && card === 0 ? "accent" : "hair"}
               />
             </div>
           ))}
@@ -266,93 +273,59 @@ function BoardWipe({ t }: { t: number }) {
 }
 
 /**
- * Where the roast log's divider currently sits.
- *
- * Read rather than imported: the pane is the roasts feature's, and shared code
- * does not reach into a feature. What it CAN do is read the same preference the
- * user set — and it has to, because a divider that lands 100px from where the
- * real one lands is precisely the jump this panel exists to prevent. The design
- * default is 460px, which is also the answer for anyone who never dragged it.
- */
-const paneWidth = (): number => {
-  const stored = Number(
-    globalThis.localStorage?.getItem("roast-log:pane-width"),
-  );
-  return Number.isFinite(stored) && stored > 0 ? stored : 460;
-};
-
-/**
  * Everything else is a table: a column head, then rows of a name and a handful
- * of numbers. The roast log carries its detail pane too, because that divider
- * is the first thing your eye looks for on that page.
+ * of numbers.
+ *
+ * No detail pane. A roast is its own screen now, so the log is one full-width
+ * ledger and a skeleton that split it in two would promise a layout that never
+ * arrives.
  */
-function RowsWipe({ t, pane }: { t: number; pane: boolean }) {
+function RowsWipe({ t }: { t: number }) {
   const rows = Array.from({ length: 8 }, (_, row) => row);
   const count = rows.length;
 
   return (
-    <div
-      style={{ "--pane-w": `${paneWidth()}px` } as React.CSSProperties}
-      className={pane ? "lg:grid lg:grid-cols-[minmax(0,1fr)_var(--pane-w)]" : ""}
-    >
-      <div className={pane ? "lg:rule-r-ink" : ""}>
-        <div className="flex items-center gap-6 rule-b-ink px-6 py-3.5 sm:px-10">
-          <Block t={t} index={0} count={count} cell="w-16" height="h-2" tone="hair" />
-          <Block t={t} index={0} count={count} cell="w-12" height="h-2" tone="hair" />
-          <span className="flex-1" />
-          <Block t={t} index={1} count={count} cell="w-8" height="h-2" tone="hair" />
-          <Block t={t} index={1} count={count} cell="w-8" height="h-2" tone="hair" />
-        </div>
-
-        {rows.map((row) => (
-          <div
-            key={row}
-            className="flex items-center gap-6 rule-b-hair px-6 py-5 sm:px-10"
-          >
-            <Block t={t} index={row} count={count} cell="w-14" height="h-3.5" />
-            <Block
-              t={t}
-              index={row}
-              count={count}
-              cell={row % 3 === 0 ? "w-[34%]" : "w-[26%]"}
-              height="h-3.5"
-              tone="hair"
-            />
-            <span className="flex-1" />
-            <Block
-              t={t}
-              index={row + 1}
-              count={count}
-              cell="w-10"
-              height="h-3.5"
-              tone="hair"
-            />
-            <Block
-              t={t}
-              index={row + 1}
-              count={count}
-              cell="w-10"
-              height="h-3.5"
-              // One row lit, the way the real table marks the roast that wants
-              // attention. A skeleton with no accent reads as dead.
-              tone={row === 2 ? "accent" : "hair"}
-            />
-          </div>
-        ))}
+    <div className="rule-t-heavy">
+      <div className="flex items-center gap-6 rule-b-ink py-3">
+        <Block t={t} index={0} count={count} cell="w-16" height="h-2" tone="hair" />
+        <Block t={t} index={0} count={count} cell="w-12" height="h-2" tone="hair" />
+        <span className="flex-1" />
+        <Block t={t} index={1} count={count} cell="w-8" height="h-2" tone="hair" />
+        <Block t={t} index={1} count={count} cell="w-8" height="h-2" tone="hair" />
       </div>
 
-      {pane ? (
-        <div className="hidden flex-col gap-6 px-8 py-7 lg:flex">
-          <Block t={t} index={1} count={count} cell="w-24" height="h-2" tone="ink" />
-          <Block t={t} index={2} count={count} cell="w-[70%]" height="h-6" />
-          <div className="flex flex-col gap-3">
-            <Block t={t} index={3} count={count} cell="w-full" height="h-2.5" tone="hair" />
-            <Block t={t} index={4} count={count} cell="w-[86%]" height="h-2.5" tone="hair" />
-            <Block t={t} index={5} count={count} cell="w-[54%]" height="h-2.5" tone="hair" />
-          </div>
-          <Block t={t} index={6} count={count} cell="w-[40%]" height="h-14" tone="accent" />
+      {rows.map((row) => (
+        <div key={row} className="flex items-center gap-6 rule-b-hair py-4">
+          <Block t={t} index={row} count={count} cell="w-14" height="h-3.5" />
+          <Block
+            t={t}
+            index={row}
+            count={count}
+            cell={row % 3 === 0 ? "w-[34%]" : "w-[26%]"}
+            height="h-3.5"
+            tone="hair"
+          />
+          <span className="flex-1" />
+          <Block
+            t={t}
+            index={row + 1}
+            count={count}
+            cell="w-10"
+            height="h-3.5"
+            tone="hair"
+          />
+          <Block
+            t={t}
+            index={row + 1}
+            count={count}
+            cell="w-10"
+            height="h-3.5"
+            // One row lit, the way the real table marks the roast that wants
+            // attention. A skeleton with no accent reads as dead.
+            tone={row === 2 ? "accent" : "hair"}
+          />
         </div>
-      ) : null}
+      ))}
     </div>
   );
 }
