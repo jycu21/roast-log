@@ -253,12 +253,11 @@ describe("historical timing stays untouched by unrelated edits", () => {
       roastEventStore.forRoast("roast-13").some((e) => e.milestone === "CHARGE"),
     ).toBe(false);
 
-    // And the operator is told precisely what did not save, and what did.
-    expect(await within(dialog).findByText(
-      "First crack and Drop weren't saved. This roast has no observed Charge time, " +
-        "so these timings can't be replaced without inventing when the roast " +
-        "started. Everything else was saved.",
-    )).toBeInTheDocument();
+    // And the dialog CLOSED, which is what a save looks like everywhere else in
+    // this app. Holding it open made a successful save read as a failed one.
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   });
 
   it("names only the one field that was refused", async () => {
@@ -268,9 +267,11 @@ describe("historical timing stays untouched by unrelated edits", () => {
     await user.type(within(dialog).getByLabelText(/^Drop\s*min$/), "10:30");
     await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
 
-    expect(await within(dialog).findByText(/^Drop wasn't saved\./)).toBeInTheDocument();
     await waitFor(() =>
       expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("READY"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
   });
 
@@ -287,7 +288,9 @@ describe("historical timing stays untouched by unrelated edits", () => {
     await waitFor(() =>
       expect(db.roasts.find((roast) => roast.id === "roast-13")?.greenInGrams).toBe(999),
     );
-    expect(await within(dialog).findByText(/First crack wasn't saved\./)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   });
 
   it("says the limit at the control, before Save is pressed", async () => {
@@ -300,6 +303,49 @@ describe("historical timing stays untouched by unrelated edits", () => {
     // The stored history still shows; nothing is hidden or disabled, because
     // clearing one of these remains a legitimate thing to do.
     expect(within(dialog).getByLabelText(/^First crack\s*min$/)).toBeEnabled();
+  });
+
+  /**
+   * THE LAST MOMENT IT CAN BE ACTED ON. Once a value is typed that cannot be
+   * anchored, the field says so while the number is still on screen — rather
+   * than after a save, when the dialog has closed and the form has moved on.
+   */
+  it("says a typed value will not be saved, while it is still on screen", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-13");
+    await within(dialog).findAllByText(
+      "Requires an observed Charge to replace this timing.",
+    );
+
+    await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:00");
+
+    expect(
+      await within(dialog).findByText(
+        "Won't be saved: this roast has no observed Charge time.",
+      ),
+    ).toBeInTheDocument();
+    // Only the field that was actually changed says it.
+    expect(
+      within(dialog).getAllByText("Requires an observed Charge to replace this timing."),
+    ).toHaveLength(1);
+  });
+
+  it("goes quiet again when the value is cleared, because clearing is allowed", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-13");
+    const firstCrack = within(dialog).getByLabelText(/^First crack\s*min$/);
+    await user.clear(firstCrack);
+    await user.type(firstCrack, "9:00");
+    await within(dialog).findByText("Won't be saved: this roast has no observed Charge time.");
+
+    await user.clear(firstCrack);
+
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByText("Won't be saved: this roast has no observed Charge time."),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it("writes the observation normally once a charge has been observed", async () => {

@@ -110,38 +110,17 @@ export const refusedTimings = (
 ): readonly TimingOperation[] =>
   operations.filter((operation) => operation.kind === "REFUSED_NO_CHARGE");
 
-const listNames = (names: readonly string[]): string =>
-  names.length <= 1
-    ? (names[0] ?? "")
-    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-
-/**
- * What the operator is told when the roast saved but a timing could not.
- *
- * IT NAMES THE FIELDS, THE REASON AND THE REST. "Save failed" would be untrue —
- * the roast did save — and saying nothing would let them believe a first crack
- * they typed is now on the record. The reason is stated as the thing it
- * actually is: there is no observed charge, so there is no moment to hang the
- * offset on, and the app will not make one up.
- *
- * There is no "use the run sheet" instruction here on purpose. This roast is
- * already finished; telling somebody to run a live session for it would be
- * telling them to re-enact a roast that is over.
- */
-export const timingRefusalNotice = (
-  operations: readonly TimingOperation[],
-): string | null => {
-  const refused = refusedTimings(operations);
-  if (refused.length === 0) return null;
-  const names = listNames(refused.map((operation) => operation.edit.label));
-  const plural = refused.length > 1;
-  return (
-    `${names} ${plural ? "weren't" : "wasn't"} saved. This roast has no observed ` +
-    `Charge time, so ${plural ? "these timings" : "this timing"} can't be replaced ` +
-    `without inventing when the roast started. Everything else was saved.`
-  );
-};
-
-/** Shown at the control itself, so the limit is known before Save is pressed. */
+/** Shown at the control before anything is typed: what this field will need. */
 export const TIMING_NEEDS_CHARGE_HINT =
   "Requires an observed Charge to replace this timing.";
+
+/**
+ * Shown at the control once a value HAS been entered that cannot be anchored.
+ *
+ * This is the sentence that matters, and it is said at the moment it matters:
+ * while the operator is looking at the number they just typed, before they
+ * press Save. A notice after the fact competes with a dialog that has closed
+ * and a form that has moved on.
+ */
+export const TIMING_WILL_NOT_SAVE_HINT =
+  "Won't be saved: this roast has no observed Charge time.";

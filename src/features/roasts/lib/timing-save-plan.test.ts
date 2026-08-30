@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   planTimingSave,
   refusedTimings,
-  timingRefusalNotice,
   type TimingEdit,
 } from "./timing-save-plan";
 
@@ -119,31 +118,24 @@ describe("what the operator is told", () => {
     desired: 595,
   });
 
-  it("says nothing when nothing was refused", () => {
-    expect(timingRefusalNotice(planTimingSave([edit()], CHARGE_AT))).toBeNull();
-    expect(timingRefusalNotice(planTimingSave([edit({ changed: false })], null))).toBeNull();
+  /**
+   * The telling happens at the CONTROL, not after the save. These assertions
+   * pin which edits are flagged there; the wording itself lives beside the
+   * field and is covered by the form's own tests.
+   */
+  it("flags nothing when nothing was refused", () => {
+    expect(refusedTimings(planTimingSave([edit()], CHARGE_AT))).toEqual([]);
+    expect(refusedTimings(planTimingSave([edit({ changed: false })], null))).toEqual([]);
+    expect(refusedTimings(planTimingSave([edit({ desired: null })], null))).toEqual([]);
   });
 
-  it("names one refused field in the singular", () => {
-    expect(timingRefusalNotice(planTimingSave([edit()], null))).toBe(
-      "First crack wasn't saved. This roast has no observed Charge time, so this " +
-        "timing can't be replaced without inventing when the roast started. " +
-        "Everything else was saved.",
-    );
-  });
-
-  it("names both refused fields in the plural", () => {
-    expect(timingRefusalNotice(planTimingSave([edit(), drop], null))).toBe(
-      "First crack and Drop weren't saved. This roast has no observed Charge " +
-        "time, so these timings can't be replaced without inventing when the " +
-        "roast started. Everything else was saved.",
-    );
-  });
-
-  it("never tells somebody to run a live session for a finished roast", () => {
-    const notice = timingRefusalNotice(planTimingSave([edit(), drop], null))!;
-    expect(notice).not.toMatch(/run sheet/i);
-    // And never claims the whole save failed, because it did not.
-    expect(notice).not.toMatch(/save failed/i);
+  it("flags exactly the fields whose values cannot be anchored", () => {
+    expect(
+      refusedTimings(planTimingSave([edit(), drop], null)).map((o) => o.edit.key),
+    ).toEqual(["firstCrackSeconds", "dropSeconds"]);
+    expect(
+      refusedTimings(planTimingSave([edit({ changed: false }), drop], null))
+        .map((o) => o.edit.key),
+    ).toEqual(["dropSeconds"]);
   });
 });

@@ -14,8 +14,9 @@ import { api } from "../../../../shared/api/client";
 import type { PatchRoastRequest, RoastMilestone } from "../../../../shared/api/contracts";
 import {
   planTimingSave,
-  timingRefusalNotice,
+  refusedTimings,
   TIMING_NEEDS_CHARGE_HINT,
+  TIMING_WILL_NOT_SAVE_HINT,
   type TimingOperation,
 } from "../../lib/timing-save-plan";
 import { canonicalEventFor } from "../../../../entities/roast/roast-event";
@@ -107,8 +108,9 @@ export function RoastEditForm({
   const [executionSaving, setExecutionSaving] = useState(false);
   const [operationError, setOperationError] = useState<Error | null>(null);
   /**
-   * A truthful account of a save that partly happened. Never an error: the
-   * roast itself did save, and "Save failed" would be the wrong sentence.
+   * Only ever set when the roast saved and an event write then FAILED for a
+   * reason nobody predicted. A refusal the form already warned about is not a
+   * surprise and does not belong here — see the hint at the control.
    */
   const [timingNotice, setTimingNotice] = useState<string | null>(null);
 
@@ -250,14 +252,23 @@ export function RoastEditForm({
     );
 
   /**
-   * Whether this field is one whose REPLACEMENT the app cannot honestly write.
+   * What to say at a timing control, from the SAME plan the save will act on.
    *
-   * Only the two observation fields, and only while no charge has been
-   * observed. It says nothing about clearing, which needs no anchor.
+   * Two different sentences for two different situations, because they are not
+   * equally urgent. Before anything is typed, this is a property of the roast
+   * worth knowing. Once a value has been entered that cannot be anchored, it is
+   * a fact about THAT VALUE, and it has to be unmissable — it is the last
+   * moment the operator can do something about it.
    */
-  const needsChargeToReplace = (key: FieldKey): boolean =>
-    chargeOccurredAt === null &&
-    TIMING_FIELDS.some((field) => field.key === key);
+  const timingHintFor = (key: FieldKey): string | null => {
+    if (!TIMING_FIELDS.some((field) => field.key === key)) return null;
+    if (chargeOccurredAt !== null) return null;
+    return refusedTimings(timingPlan()).some(
+      (operation) => operation.edit.key === key,
+    )
+      ? TIMING_WILL_NOT_SAVE_HINT
+      : TIMING_NEEDS_CHARGE_HINT;
+  };
 
   /** Executes only what the plan already established is possible. */
   const applyTiming = async (operation: TimingOperation) => {
@@ -336,12 +347,13 @@ export function RoastEditForm({
       return;
     }
 
-    const refusal = timingRefusalNotice(plan);
+    // THE DIALOG CLOSING IS WHAT "SAVED" LOOKS LIKE in this app, and it has to
+    // keep meaning that. Holding it open on a refusal made a successful save
+    // indistinguishable from a failed one — the operator reads the dialog, not
+    // the sentence inside it. What the refusal deserved was to be said BEFORE
+    // Save, at the control, which is where it is now said.
     setSaving(false);
-    // Held open when something was refused, because a notice nobody sees is not
-    // a notice. A clean save closes as it always did.
-    if (refusal) setTimingNotice(refusal);
-    else onDismiss();
+    onDismiss();
   };
 
   // The strip runs against the PREVIEW, not the saved roast, so correcting a
@@ -531,7 +543,7 @@ export function RoastEditForm({
                       [field.key]: maskClock(next),
                     }));
                   }}
-                  {...(needsChargeToReplace(field.key)
+                  {...(timingHintFor(field.key)
                     ? { "aria-describedby": `${field.key}-hint` }
                     : {})}
                   placeholder={field.placeholder}
@@ -548,9 +560,9 @@ export function RoastEditForm({
                 keep showing, and CLEARING one is still a legitimate thing to
                 do — it withdraws a claim rather than making one. Disabling the
                 field would take that away to prevent a narrower problem. */}
-            {needsChargeToReplace(field.key) ? (
+            {timingHintFor(field.key) ? (
               <span id={`${field.key}-hint`} className="text-10 text-dim">
-                {TIMING_NEEDS_CHARGE_HINT}
+                {timingHintFor(field.key)}
               </span>
             ) : null}
           </div>
