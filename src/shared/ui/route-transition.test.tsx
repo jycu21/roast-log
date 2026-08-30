@@ -29,6 +29,10 @@ describe("the shared route transition", () => {
       () => expect(screen.queryByText("Loading")).not.toBeInTheDocument(),
       { timeout: 1_200 },
     );
-    expect(await screen.findByRole("heading", { name: "Green lots" })).toBeInTheDocument();
+    // Level 1: the page's own masthead. The inventory section under it is also
+    // headed "Green lots", which is the redesign's own wording.
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Green lots" }),
+    ).toBeInTheDocument();
   });
 });

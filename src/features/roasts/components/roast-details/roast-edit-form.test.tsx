@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../../test/render";
 import {
@@ -15,9 +15,21 @@ import {
  * crack inside its window. Batch 09 is the stalled case: drying +42 s and
  * marked STALLED by hand.
  */
+/**
+ * Open the edit form and wait for it to actually hold a roast.
+ *
+ * The dialog exists before the read lands — its pending state is a dialog too —
+ * so returning on the role alone hands back a shell with none of the fields in
+ * it. Every `getBy` in this file then races the fetch, which is a flake that
+ * only shows up on a loaded machine.
+ */
 const openEdit = async (roastId: string) => {
   renderApp(`/roasts/${roastId}/edit`);
-  return screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() =>
+    expect(within(dialog).queryByText("Loading…")).toBeNull(),
+  );
+  return dialog;
 };
 
 describe("historical timing stays untouched by unrelated edits", () => {
@@ -481,9 +493,41 @@ describe("the comparison strip", () => {
     await user.clear(dryEnd);
     await user.type(dryEnd, "6:00");
 
-    // 360 s against a 5:10 midpoint is +50, well past the threshold.
+    // The buffer settled on every digit typed. Asserted before the strip
+    // because a dropped digit shows up here as a wrong TIME, and further down
+    // only as a delta that is hard to read back to a cause.
+    expect(dryEnd).toHaveValue("6:00");
     expect(await within(dialog).findByText("+35 s")).toBeInTheDocument();
     expect(within(dialog).getByText("past ±30 s")).toBeInTheDocument();
+  });
+
+  /**
+   * TWO KEYSTROKES IN ONE BATCH.
+   *
+   * Each keydown builds the next digit buffer from the current one. Reading
+   * that from render state loses a digit whenever React batches two keystrokes
+   * — which is what a fast typist produces, and what a loaded machine produced
+   * intermittently in this very suite. The number then went in wrong, silently,
+   * which is the exact failure the clock mask exists to prevent.
+   */
+  it("keeps every digit when two keystrokes land without a render between", async () => {
+    const dialog = await openEdit("roast-10");
+    const dryEnd = within(dialog).getByLabelText(/^Dry end\s*min$/) as HTMLInputElement;
+
+    // Select-all-delete, the way `user.clear` reaches the field.
+    await act(async () => {
+      fireEvent.change(dryEnd, { target: { value: "" } });
+    });
+    dryEnd.focus();
+
+    // No await between them: all three are dispatched inside one act() batch,
+    // so React commits nothing until the last has been handled.
+    await act(async () => {
+      for (const key of ["6", "0", "0"])
+        fireEvent.keyDown(dryEnd, { key, code: `Digit${key}` });
+    });
+
+    expect(dryEnd).toHaveValue("6:00");
   });
 });
 

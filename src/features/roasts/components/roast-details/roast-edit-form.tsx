@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRoastContext, useRoastDetail } from "../../hooks/use-roast-api";
 import { useRoastReview } from "../../hooks/use-roast-review";
 import { dtrPct, developmentSeconds, weightLossPct } from "../../lib/roast-metrics";
@@ -122,6 +122,17 @@ export function RoastEditForm({
    * which is canonical and reads back exactly.
    */
   const [timeDigits, setTimeDigits] = useState<Partial<Record<FieldKey, string>>>({});
+  /**
+   * The digit buffer as it stands RIGHT NOW, including keystrokes React has
+   * not committed yet.
+   *
+   * A keydown builds the next buffer from the current one, and reading that
+   * from render state loses a digit whenever two keystrokes land in the same
+   * batch: the second handler still closes over the value from before the
+   * first. Someone typing "600" quickly got 0:00 — silently, which is the
+   * exact failure the clock mask was written to prevent.
+   */
+  const pendingDigits = useRef<Partial<Record<FieldKey, string>>>({});
   const [roasterId, setRoasterId] = useState<string | null>(null);
   const [status, setStatus] = useState<RoastStatusValue | null>(null);
   const [runSheetOpen, setRunSheetOpen] = useState(false);
@@ -168,7 +179,9 @@ export function RoastEditForm({
    * canonical `m:ss` and so reads back exactly — unlike a half-typed one.
    */
   const digitsFor = (key: FieldKey): string =>
-    timeDigits[key] ?? coerceClockDigits(shown(key));
+    pendingDigits.current[key] ??
+    timeDigits[key] ??
+    coerceClockDigits(shown(key));
 
   const valueOf = (key: FieldKey): number | undefined => {
     const field = FIELDS.find((f) => f.key === key);
@@ -506,6 +519,10 @@ export function RoastEditForm({
                           const next = isDigit
                             ? appendClockDigit(current, event.key)
                             : popClockDigit(current);
+                          // Recorded before the state write, so the NEXT
+                          // keystroke reads this one even if React has not
+                          // rendered in between.
+                          pendingDigits.current[field.key] = next;
                           setTimeDigits((state) => ({ ...state, [field.key]: next }));
                           setDraft((state) => ({
                             ...state,
@@ -526,6 +543,7 @@ export function RoastEditForm({
                     // typing was handled above. Both arrive as a whole string,
                     // which is exactly what coerce is for.
                     const next = coerceClockDigits(event.target.value);
+                    pendingDigits.current[field.key] = next;
                     setTimeDigits((state) => ({ ...state, [field.key]: next }));
                     setDraft((state) => ({
                       ...state,
