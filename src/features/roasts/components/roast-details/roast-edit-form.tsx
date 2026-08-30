@@ -12,6 +12,12 @@ import { RouteNotFound, RoutePending } from "../../../../shared/ui/route-states"
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
 import { api } from "../../../../shared/api/client";
 import type { PatchRoastRequest, RoastMilestone } from "../../../../shared/api/contracts";
+import {
+  planTimingSave,
+  timingRefusalNotice,
+  TIMING_NEEDS_CHARGE_HINT,
+  type TimingOperation,
+} from "../../lib/timing-save-plan";
 import { canonicalEventFor } from "../../../../entities/roast/roast-event";
 import { profileById } from "../../../../entities/roast/batch-profile";
 import { M10_CONFIG } from "../../../../entities/roast/machine";
@@ -100,6 +106,11 @@ export function RoastEditForm({
   const [saving, setSaving] = useState(false);
   const [executionSaving, setExecutionSaving] = useState(false);
   const [operationError, setOperationError] = useState<Error | null>(null);
+  /**
+   * A truthful account of a save that partly happened. Never an error: the
+   * roast itself did save, and "Save failed" would be the wrong sentence.
+   */
+  const [timingNotice, setTimingNotice] = useState<string | null>(null);
 
   const [draft, setDraft] = useState<Partial<Record<FieldKey | "origin", string>>>({});
   /**
@@ -198,63 +209,139 @@ export function RoastEditForm({
     (r) => r.active || r.id === roast.roaster?.id,
   );
 
-  const occurrenceFor = (seconds: number): string => {
-    const charge = canonicalEventFor(review.events, "CHARGE");
-    if (!charge || charge.occurredAt === null)
-      throw new Error(
-        "This historical roast has no observed CHARGE. Its legacy offset may be removed, but a replacement needs a factual charge time.",
-      );
-    return new Date(Date.parse(charge.occurredAt) + seconds * 1000).toISOString();
+  /**
+   * The moment CHARGE was actually observed, or null when nobody observed one.
+   *
+   * The single fact that decides whether an offset can become an event. A roast
+   * whose timing arrived as legacy numbers has none and never can: there has
+   * only ever been a legacy charge TEMPERATURE, never a charge TIME.
+   */
+  const chargeOccurredAt =
+    canonicalEventFor(review.events, "CHARGE")?.occurredAt ?? null;
+
+  const TIMING_FIELDS: readonly {
+    key: TimingFieldKey;
+    milestone: Extract<RoastMilestone, "FIRST_CRACK_START" | "DROP">;
+    label: string;
+  }[] = [
+    { key: "firstCrackSeconds", milestone: "FIRST_CRACK_START", label: "First crack" },
+    { key: "dropSeconds", milestone: "DROP", label: "Drop" },
+  ];
+
+  /** Decided on plain data, BEFORE anything is written. See timing-save-plan. */
+  const timingPlan = () =>
+    planTimingSave(
+      TIMING_FIELDS.map((field) => {
+        const existing = canonicalEventFor(review.events, field.milestone);
+        return {
+          ...field,
+          changed: fieldChanged(field.key),
+          desired: valueOf(field.key) ?? null,
+          existing: existing
+            ? {
+                id: existing.id,
+                atSeconds: existing.atSeconds,
+                captureSource: existing.captureSource,
+              }
+            : null,
+        };
+      }),
+      chargeOccurredAt,
+    );
+
+  /**
+   * Whether this field is one whose REPLACEMENT the app cannot honestly write.
+   *
+   * Only the two observation fields, and only while no charge has been
+   * observed. It says nothing about clearing, which needs no anchor.
+   */
+  const needsChargeToReplace = (key: FieldKey): boolean =>
+    chargeOccurredAt === null &&
+    TIMING_FIELDS.some((field) => field.key === key);
+
+  /** Executes only what the plan already established is possible. */
+  const applyTiming = async (operation: TimingOperation) => {
+    if (operation.kind === "RETRACT")
+      await api.retractRoastEvent(roast.id, operation.eventId);
+    else if (operation.kind === "REPLACE") {
+      if (operation.correctEventId === null)
+        await api.recordRoastEvent(roast.id, {
+          milestone: operation.edit.milestone as Extract<
+            RoastMilestone,
+            "FIRST_CRACK_START" | "DROP"
+          >,
+          occurredAt: operation.occurredAt,
+          captureSource: "ENTERED_AFTERWARD",
+        });
+      else
+        await api.correctRoastEvent(roast.id, operation.correctEventId, {
+          occurredAt: operation.occurredAt,
+        });
+    }
   };
 
-  const syncTiming = async (
-    key: TimingFieldKey,
-    milestone: Extract<RoastMilestone, "FIRST_CRACK_START" | "DROP">,
-  ) => {
-    if (draft[key] === undefined) return;
-    const desired = valueOf(key) ?? null;
-    const existing = canonicalEventFor(review.events, milestone);
-    if (desired === existing?.atSeconds) return;
-    if (desired === null) {
-      if (existing) await api.retractRoastEvent(roast.id, existing.id);
-      return;
-    }
-    const occurredAt = occurrenceFor(desired);
-    if (!existing || existing.captureSource === "LEGACY_UNVERIFIED") {
-      await api.recordRoastEvent(roast.id, {
-        milestone,
-        occurredAt,
-        captureSource: "ENTERED_AFTERWARD",
-      });
-    } else {
-      await api.correctRoastEvent(roast.id, existing.id, { occurredAt });
-    }
-  };
-
+  /**
+   * TWO SAVE CONCERNS, NOT ONE.
+   *
+   * Ordinary roast fields are things somebody is asserting about the record.
+   * First crack and drop are OBSERVATIONS, and an observation the app cannot
+   * anchor to a real charge time is one it refuses to write. Those are separate
+   * questions, and the old order answered them together: the timing sync ran
+   * first and threw, so a status change with nothing to do with first crack
+   * died alongside it.
+   *
+   * The plan is now made up front, on plain data, with no side effects. What is
+   * possible happens; what is impossible is skipped and SAID OUT LOUD. Nothing
+   * here invents a charge, an occurredAt, or a classification.
+   */
   const save = async (nextStatus: RoastStatusValue) => {
     if (saving) return;
     setSaving(true);
     setOperationError(null);
+    setTimingNotice(null);
+
+    const input: PatchRoastRequest = { status: nextStatus };
+    for (const field of FIELDS) {
+      if (field.key === "firstCrackSeconds" || field.key === "dropSeconds") continue;
+      if (!fieldChanged(field.key)) continue;
+      input[field.key] = valueOf(field.key) ?? null;
+    }
+    if (roasterId !== null && roasterId !== roast.roaster?.id)
+      input.roasterId = currentRoasterId;
+
+    const plan = timingPlan();
+
+    // The ordinary save first, and on its own. If it fails, nothing has been
+    // written anywhere — the plan above touched nothing — so this is an
+    // ordinary failure and is reported as one.
     try {
-      const input: PatchRoastRequest = { status: nextStatus };
-      for (const field of FIELDS) {
-        if (field.key === "firstCrackSeconds" || field.key === "dropSeconds") continue;
-        if (!fieldChanged(field.key)) continue;
-        input[field.key] = valueOf(field.key) ?? null;
-      }
-      if (roasterId !== null && roasterId !== roast.roaster?.id)
-        input.roasterId = currentRoasterId;
-      if (fieldChanged("firstCrackSeconds"))
-        await syncTiming("firstCrackSeconds", "FIRST_CRACK_START");
-      if (fieldChanged("dropSeconds"))
-        await syncTiming("dropSeconds", "DROP");
       await api.patchRoast(roast.id, input);
-      onDismiss();
     } catch (reason) {
       setOperationError(reason instanceof Error ? reason : new Error("Roast update failed."));
-    } finally {
       setSaving(false);
+      return;
     }
+
+    // Then the timing operations the plan found possible. A failure HERE is a
+    // partial save, and claiming otherwise in either direction would be a lie.
+    try {
+      for (const operation of plan) await applyTiming(operation);
+    } catch (reason) {
+      setTimingNotice(
+        `The roast was saved. Its timing changes were not: ${
+          reason instanceof Error ? reason.message : "the timing could not be written."
+        }`,
+      );
+      setSaving(false);
+      return;
+    }
+
+    const refusal = timingRefusalNotice(plan);
+    setSaving(false);
+    // Held open when something was refused, because a notice nobody sees is not
+    // a notice. A clean save closes as it always did.
+    if (refusal) setTimingNotice(refusal);
+    else onDismiss();
   };
 
   // The strip runs against the PREVIEW, not the saved roast, so correcting a
@@ -380,75 +467,93 @@ export function RoastEditForm({
 
       <div className="grid grid-cols-2 gap-x-6 gap-y-5 rule-b-ink px-6 py-6 sm:grid-cols-5 sm:px-8">
         {FIELDS.map((field) => (
-          <label key={field.key} className="flex flex-col gap-1.5">
-            <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
-              {field.label}
-            </span>
-            <span className="flex items-baseline gap-1.5 rule-b-soft focus-within:border-ink">
-              <input
-                value={shown(field.key)}
-                // A time is typed as DIGITS and rendered as m:ss — `452` is
-                // 4:52. Before this, `parseClock` rejected `452` outright and
-                // the roast saved a null with nothing said about it.
-                //
-                // Driven from keydown rather than from the changed value,
-                // because the box's own text cannot be read back reliably: the
-                // padding adds digits nobody typed.
-                onKeyDown={
-                  field.kind === "clock"
-                    ? (event) => {
-                        if (event.metaKey || event.ctrlKey || event.altKey) return;
-                        const isDigit = /^\d$/.test(event.key);
-                        const isDelete =
-                          event.key === "Backspace" || event.key === "Delete";
-                        // Any other printable character is swallowed, colon
-                        // included: someone typing "4:52" out of habit gets
-                        // 4:52, not 400:52. Navigation keys have longer names
-                        // and pass straight through.
-                        if (!isDigit && !isDelete) {
-                          if (event.key.length === 1) event.preventDefault();
-                          return;
+          // The hint sits OUTSIDE the label, in a wrapper that takes the grid
+          // cell. A label names its field by its own text content, so putting
+          // the hint inside would rename the field to include it.
+          <div key={field.key} className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
+                {field.label}
+              </span>
+              <span className="flex items-baseline gap-1.5 rule-b-soft focus-within:border-ink">
+                <input
+                  value={shown(field.key)}
+                  // A time is typed as DIGITS and rendered as m:ss — `452` is
+                  // 4:52. Before this, `parseClock` rejected `452` outright and
+                  // the roast saved a null with nothing said about it.
+                  //
+                  // Driven from keydown rather than from the changed value,
+                  // because the box's own text cannot be read back reliably: the
+                  // padding adds digits nobody typed.
+                  onKeyDown={
+                    field.kind === "clock"
+                      ? (event) => {
+                          if (event.metaKey || event.ctrlKey || event.altKey) return;
+                          const isDigit = /^\d$/.test(event.key);
+                          const isDelete =
+                            event.key === "Backspace" || event.key === "Delete";
+                          // Any other printable character is swallowed, colon
+                          // included: someone typing "4:52" out of habit gets
+                          // 4:52, not 400:52. Navigation keys have longer names
+                          // and pass straight through.
+                          if (!isDigit && !isDelete) {
+                            if (event.key.length === 1) event.preventDefault();
+                            return;
+                          }
+                          event.preventDefault();
+                          const current = digitsFor(field.key);
+                          const next = isDigit
+                            ? appendClockDigit(current, event.key)
+                            : popClockDigit(current);
+                          setTimeDigits((state) => ({ ...state, [field.key]: next }));
+                          setDraft((state) => ({
+                            ...state,
+                            [field.key]: maskClock(next),
+                          }));
                         }
-                        event.preventDefault();
-                        const current = digitsFor(field.key);
-                        const next = isDigit
-                          ? appendClockDigit(current, event.key)
-                          : popClockDigit(current);
-                        setTimeDigits((state) => ({ ...state, [field.key]: next }));
-                        setDraft((state) => ({
-                          ...state,
-                          [field.key]: maskClock(next),
-                        }));
-                      }
-                    : undefined
-                }
-                onChange={(event) => {
-                  if (field.kind !== "clock") {
-                    setDraft((current) => ({
-                      ...current,
-                      [field.key]: event.target.value,
-                    }));
-                    return;
+                      : undefined
                   }
-                  // Only a paste or a select-all-delete reaches here; ordinary
-                  // typing was handled above. Both arrive as a whole string,
-                  // which is exactly what coerce is for.
-                  const next = coerceClockDigits(event.target.value);
-                  setTimeDigits((state) => ({ ...state, [field.key]: next }));
-                  setDraft((state) => ({
-                    ...state,
-                    [field.key]: maskClock(next),
-                  }));
-                }}
-                placeholder={field.placeholder}
-                // Numeric for a time too: the colon comes from the mask and is
-                // never typed, so a phone should offer the digit pad.
-                inputMode="numeric"
-                className="w-full min-w-0 bg-transparent py-2 font-mono text-15 outline-none"
-              />
-              <span className="text-10 text-muted">{field.unit}</span>
-            </span>
-          </label>
+                  onChange={(event) => {
+                    if (field.kind !== "clock") {
+                      setDraft((current) => ({
+                        ...current,
+                        [field.key]: event.target.value,
+                      }));
+                      return;
+                    }
+                    // Only a paste or a select-all-delete reaches here; ordinary
+                    // typing was handled above. Both arrive as a whole string,
+                    // which is exactly what coerce is for.
+                    const next = coerceClockDigits(event.target.value);
+                    setTimeDigits((state) => ({ ...state, [field.key]: next }));
+                    setDraft((state) => ({
+                      ...state,
+                      [field.key]: maskClock(next),
+                    }));
+                  }}
+                  {...(needsChargeToReplace(field.key)
+                    ? { "aria-describedby": `${field.key}-hint` }
+                    : {})}
+                  placeholder={field.placeholder}
+                  // Numeric for a time too: the colon comes from the mask and is
+                  // never typed, so a phone should offer the digit pad.
+                  inputMode="numeric"
+                  className="w-full min-w-0 bg-transparent py-2 font-mono text-15 outline-none"
+                />
+                <span className="text-10 text-muted">{field.unit}</span>
+              </span>
+            </label>
+            {/* THE LIMIT, BEFORE SAVE RATHER THAN AFTER IT. The box stays
+                editable on purpose: the stored value is real history and must
+                keep showing, and CLEARING one is still a legitimate thing to
+                do — it withdraws a claim rather than making one. Disabling the
+                field would take that away to prevent a narrower problem. */}
+            {needsChargeToReplace(field.key) ? (
+              <span id={`${field.key}-hint`} className="text-10 text-dim">
+                {TIMING_NEEDS_CHARGE_HINT}
+              </span>
+            ) : null}
+          </div>
         ))}
       </div>
 
@@ -509,6 +614,18 @@ export function RoastEditForm({
       {operationError ? (
         <p className="px-6 py-3 font-mono text-12 text-status-resting sm:px-8">
           {operationError.message}
+        </p>
+      ) : null}
+
+      {/* Not an error tone: the roast saved. This states, in the operator's own
+          vocabulary, exactly which timings did not and why nothing was made up
+          to make them fit. */}
+      {timingNotice ? (
+        <p
+          role="status"
+          className="px-6 py-3 font-mono text-12 text-muted sm:px-8"
+        >
+          {timingNotice}
         </p>
       ) : null}
 

@@ -207,7 +207,15 @@ describe("historical timing stays untouched by unrelated edits", () => {
     expect(screen.queryByText(/no observed CHARGE/)).not.toBeInTheDocument();
   });
 
-  it("still refuses a legacy timing replacement without a factual charge", async () => {
+  /**
+   * THE EVIDENCE RULE AND THE UNRELATED SAVE ARE DIFFERENT QUESTIONS.
+   *
+   * The rule is unchanged and still absolute: no charge is invented, no moment
+   * is invented, and the stored timing is left exactly as it was. What changed
+   * is that refusing to write an observation no longer throws away a status
+   * change that has nothing to do with it.
+   */
+  it("saves the roast while refusing a timing it cannot anchor", async () => {
     const user = userEvent.setup();
     const requests = captureRequests();
     const before = structuredClone(roastEventStore.forRoast("roast-13"));
@@ -218,17 +226,168 @@ describe("historical timing stays untouched by unrelated edits", () => {
       )).toBe(true),
     );
 
-    const firstCrack = within(dialog).getByLabelText(/^First crack\s*min$/);
-    await user.clear(firstCrack);
-    await user.type(firstCrack, "9:00");
+    await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:00");
+    await user.clear(within(dialog).getByLabelText(/^Drop\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^Drop\s*min$/), "10:30");
     await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
 
-    expect(await within(dialog).findByText(
-      "This historical roast has no observed CHARGE. Its legacy offset may be removed, but a replacement needs a factual charge time.",
-    )).toBeInTheDocument();
-    expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("RESTING");
+    // The ordinary save happened.
+    await waitFor(() =>
+      expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("READY"),
+    );
+    expect(requests.filter((request) => request.method === "PATCH")).toEqual([
+      expect.objectContaining({
+        path: "/api/roasts/roast-13",
+        body: expect.objectContaining({ status: "READY" }),
+      }),
+    ]);
+
+    // The evidence rule held. Nothing was written to the timeline at all.
     expect(roastEventStore.forRoast("roast-13")).toEqual(before);
-    expect(requests.filter((request) => request.method !== "GET")).toEqual([]);
+    expect(
+      requests.filter((request) => request.path.includes("/events")
+        && request.method !== "GET"),
+    ).toEqual([]);
+    expect(
+      roastEventStore.forRoast("roast-13").some((e) => e.milestone === "CHARGE"),
+    ).toBe(false);
+
+    // And the operator is told precisely what did not save, and what did.
+    expect(await within(dialog).findByText(
+      "First crack and Drop weren't saved. This roast has no observed Charge time, " +
+        "so these timings can't be replaced without inventing when the roast " +
+        "started. Everything else was saved.",
+    )).toBeInTheDocument();
+  });
+
+  it("names only the one field that was refused", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-13");
+    await user.clear(within(dialog).getByLabelText(/^Drop\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^Drop\s*min$/), "10:30");
+    await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
+
+    expect(await within(dialog).findByText(/^Drop wasn't saved\./)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("READY"),
+    );
+  });
+
+  it("saves an ordinary field beside a refused timing", async () => {
+    const user = userEvent.setup();
+    const dialog = await openEdit("roast-13");
+    const green = within(dialog).getByLabelText(/^Green in\s*g$/);
+    await user.clear(green);
+    await user.type(green, "999");
+    await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:00");
+    await user.click(within(dialog).getByRole("button", { name: "Save as resting" }));
+
+    await waitFor(() =>
+      expect(db.roasts.find((roast) => roast.id === "roast-13")?.greenInGrams).toBe(999),
+    );
+    expect(await within(dialog).findByText(/First crack wasn't saved\./)).toBeInTheDocument();
+  });
+
+  it("says the limit at the control, before Save is pressed", async () => {
+    const dialog = await openEdit("roast-13");
+    await waitFor(() =>
+      expect(
+        within(dialog).getAllByText("Requires an observed Charge to replace this timing."),
+      ).toHaveLength(2),
+    );
+    // The stored history still shows; nothing is hidden or disabled, because
+    // clearing one of these remains a legitimate thing to do.
+    expect(within(dialog).getByLabelText(/^First crack\s*min$/)).toBeEnabled();
+  });
+
+  it("writes the observation normally once a charge has been observed", async () => {
+    const user = userEvent.setup();
+    roastEventStore.record("roast-13", {
+      milestone: "CHARGE",
+      occurredAt: "2026-08-30T10:00:00.000Z",
+      captureSource: "ENTERED_AFTERWARD",
+    });
+    const dialog = await openEdit("roast-13");
+    await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:00");
+    await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
+
+    // A new, attested observation anchored to the real charge — not a
+    // correction of the legacy offset, which keeps its own classification.
+    await waitFor(() =>
+      expect(roastEventStore.forRoast("roast-13")).toContainEqual(
+        expect.objectContaining({
+          milestone: "FIRST_CRACK_START",
+          atSeconds: 540,
+          occurredAt: "2026-08-30T10:09:00.000Z",
+          captureSource: "ENTERED_AFTERWARD",
+        }),
+      ),
+    );
+    expect(within(dialog).queryByText(/wasn't saved/)).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByText("Requires an observed Charge to replace this timing."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not claim a partial save when the roast itself failed to save", async () => {
+    const user = userEvent.setup();
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (method === "PATCH") return new Response("nope", { status: 500 });
+      return realFetch(input, init);
+    });
+
+    const dialog = await openEdit("roast-13");
+    await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:00");
+    await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Save as ready" })).toBeEnabled(),
+    );
+    expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("RESTING");
+    // An ordinary failure, reported as one. No "everything else was saved".
+    expect(within(dialog).queryByText(/Everything else was saved/)).not.toBeInTheDocument();
+  });
+
+  it("tells the truth when the roast saved but an event write then failed", async () => {
+    const user = userEvent.setup();
+    roastEventStore.record("roast-13", {
+      milestone: "CHARGE",
+      occurredAt: "2026-08-30T10:00:00.000Z",
+      captureSource: "ENTERED_AFTERWARD",
+    });
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" || input instanceof URL
+          ? new URL(String(input), window.location.href)
+          : new URL(input.url, window.location.href);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (method === "POST" && url.pathname.endsWith("/events"))
+        return Response.json(
+          { error: { code: "INVALID_REQUEST", message: "the network went away." } },
+          { status: 500 },
+        );
+      return realFetch(input, init);
+    });
+
+    const dialog = await openEdit("roast-13");
+    await user.clear(within(dialog).getByLabelText(/^First crack\s*min$/));
+    await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:00");
+    await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
+
+    // The roast DID save, so the notice must not pretend nothing happened.
+    await waitFor(() =>
+      expect(db.roasts.find((roast) => roast.id === "roast-13")?.status).toBe("READY"),
+    );
+    expect(
+      await within(dialog).findByText(/The roast was saved\. Its timing changes were not:/),
+    ).toBeInTheDocument();
   });
 });
 
