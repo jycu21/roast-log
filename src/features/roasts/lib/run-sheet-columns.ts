@@ -66,7 +66,7 @@ const EM_DASH = "—";
  * would delete a column whose every value is null — and with it the fact that
  * Preheat deliberately leaves the heater alone.
  */
-const columnsOf = (machine: Machine): RunSheetColumn[] =>
+const columnsOf = (machine: Pick<Machine, "controlChannels">): RunSheetColumn[] =>
   [...machine.controlChannels]
     .sort((a, b) => a.ordinal - b.ordinal)
     .map((c) => ({ channelId: c.id, label: c.label, unit: c.unit, unitLabel: c.unitLabel }));
@@ -155,7 +155,11 @@ const ANCHOR_LABEL: Record<string, string> = {
 };
 
 export const projectRunSheet = (
-  machine: Machine,
+  // Only the channels. A resolve response carries a machine SNAPSHOT — name,
+  // channels, sensors — and the accepted-plan preview projects that rather than
+  // re-reading the live machine, so a plan drawn months later shows the columns
+  // it was planned against.
+  machine: Pick<Machine, "controlChannels">,
   steps: readonly ResolvedStep[],
   cues: readonly ResolvedCue[] = [],
 ): ProjectedRunSheet => {

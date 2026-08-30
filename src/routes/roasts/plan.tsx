@@ -28,10 +28,15 @@ function PlanRoastRoute() {
   return (
     <PlanRoast
       {...(lot ? { lotId: lot } : {})}
-      // Saving writes the accepted-plan snapshot exactly as quick entry always
-      // has, then lands on the roast it belongs to.
+      // Accepting writes the accepted-plan snapshot exactly as quick entry
+      // always has, then hands over to the EXISTING run sheet. The boundary is
+      // deliberate: new planning UX, working execution UX, until the run sheet
+      // is migrated in its own slice.
       onDone={(roastId) =>
-        void navigate({ to: "/roasts/$roastId", params: { roastId } })
+        void navigate({
+          to: "/roasts/$roastId/run-sheet",
+          params: { roastId },
+        })
       }
     />
   );

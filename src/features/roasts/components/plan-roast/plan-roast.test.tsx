@@ -114,6 +114,91 @@ describe("planning a roast from a lot", () => {
     expect(screen.getByRole("button", { name: /Continue/ })).toBeDisabled();
   });
 
+  it("skips the intentional-change step when there is no roast to develop", async () => {
+    const user = userEvent.setup();
+    await openPlanner(user);
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Start fresh from this profile",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { level: 1, name: "Why this plan" });
+
+    // Four steps, not five: a cold start has no base roast, so there is
+    // nothing to change and the step is not offered.
+    expect(screen.getByText(/Step 3 of 4/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { level: 1, name: "Accepted plan" });
+  });
+
+  it("cannot accept a plan the planner did not produce", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasts/plan?lot=lot-kenya-kiambu-aa");
+    await screen.findByRole("heading", { level: 1, name: "First inputs" });
+
+    // The M2 has no authored batch profiles and no first-roast rule, so it can
+    // log a roast and cannot plan one.
+    await user.click(await screen.findByRole("button", { name: "Kaleido M2" }));
+    expect(
+      await screen.findByText(/No batch profiles configured yet/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Continue/ })).toBeDisabled();
+  });
+
+  it("hands acceptance to the existing run sheet", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/roasts/plan?lot=lot-kenya-kiambu-aa");
+    await screen.findByRole("heading", { level: 1, name: "First inputs" });
+    await user.click(await screen.findByRole("button", { name: "Kaleido M10" }));
+    await user.click(await screen.findByRole("button", { name: "500 g" }));
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { level: 1, name: "Starting approach" });
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { level: 1, name: "Why this plan" });
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { level: 1, name: "Accepted plan" });
+
+    const accept = await screen.findByRole("button", {
+      name: /Accept & open run sheet/,
+    });
+    await waitFor(() => expect(accept).toBeEnabled());
+    await user.click(accept);
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toMatch(/\/roasts\/.+\/run-sheet$/),
+    );
+  });
+
+  it("preserves the resolved plan verbatim with the roast", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasts/plan?lot=lot-kenya-kiambu-aa");
+    await screen.findByRole("heading", { level: 1, name: "First inputs" });
+    await user.click(await screen.findByRole("button", { name: "Kaleido M10" }));
+    await user.click(await screen.findByRole("button", { name: "500 g" }));
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { level: 1, name: "Starting approach" });
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { level: 1, name: "Why this plan" });
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { level: 1, name: "Accepted plan" });
+
+    const accept = await screen.findByRole("button", {
+      name: /Accept & open run sheet/,
+    });
+    await waitFor(() => expect(accept).toBeEnabled());
+    await user.click(accept);
+
+    await waitFor(() => {
+      const latest = queryRoasts({ first: 1 }).edges[0]?.node;
+      // The snapshot is the resolve response itself, stored whole. Nothing is
+      // re-resolved on read and no rule reference is stored in its place.
+      expect(latest?.plan).not.toBeNull();
+      expect(latest?.machineBatchProfileId).toBe("Kaleido M10:500");
+    });
+  });
+
   it("records the planned weight on the roast without it choosing a profile", async () => {
     const user = userEvent.setup();
     await openPlanner(user);
@@ -127,8 +212,12 @@ describe("planning a roast from a lot", () => {
     );
     await user.click(screen.getByRole("button", { name: /Continue/ }));
     await screen.findByRole("heading", { level: 1, name: "Why this plan" });
+    await user.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { level: 1, name: "Accepted plan" });
 
-    const save = await screen.findByRole("button", { name: /Save plan/ });
+    const save = await screen.findByRole("button", {
+      name: /Accept & open run sheet/,
+    });
     await waitFor(() => expect(save).toBeEnabled());
     await user.click(save);
 

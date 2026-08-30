@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Check, Coffee } from "lucide-react";
+import { ArrowLeft, ArrowRight, Coffee } from "lucide-react";
 
 import { api } from "../../../../shared/api/client";
 import type { GreenLot, ResolvePlanResponse } from "../../../../shared/api/contracts";
@@ -31,6 +31,14 @@ import {
 } from "../../lib/machine-selection";
 import { PlanBasisBody } from "../quick-entry/plan-basis-panel";
 import { WhyThisPlan } from "../quick-entry/why-this-plan";
+import { IntentionalChange } from "./intentional-change";
+import { AcceptedPlan } from "./accepted-plan";
+import {
+  experimentReady,
+  planDifferenceSentence,
+  type ExperimentDraft,
+} from "../../lib/experiment-prefill";
+import type { RoastListRow } from "../../../../shared/api/contracts";
 
 /**
  * Plan a roast — the full-page flow.
@@ -56,7 +64,16 @@ import { WhyThisPlan } from "../quick-entry/why-this-plan";
  * `POST /api/plans/resolve`. This component gathers inputs, asks, and renders.
  */
 
-const STEPS = ["First inputs", "Starting approach", "Why this plan"] as const;
+/**
+ * The steps, in order. Intentional change is CONDITIONAL — see `steps` below.
+ *
+ * It is a step and not a field because it is a decision with its own base: you
+ * are changing one thing about a roast you already ran. Where there is no such
+ * roast there is nothing to change, and the step is not offered at all.
+ */
+const BASE_STEPS = ["First inputs", "Starting approach", "Why this plan"] as const;
+const CHANGE_STEP = "Intentional change";
+const ACCEPT_STEP = "Accepted plan";
 
 export function PlanRoast({
   lotId: initialLotId,
@@ -84,6 +101,11 @@ export function PlanRoast({
   const [plannedGrams, setPlannedGrams] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // OFF by default, and null rather than an empty draft: a roast that is simply
+  // the next one does not need a hypothesis attached to it.
+  const [experiment, setExperiment] = useState<ExperimentDraft | null>(null);
+  const [baselineOptions, setBaselineOptions] = useState<RoastListRow[]>([]);
+  const [baselineMaillard, setBaselineMaillard] = useState<string | null>(null);
 
   const planning = usePlanResolution({
     // The planner is asked as soon as there is something to ask about, so the
@@ -127,9 +149,28 @@ export function PlanRoast({
         message: "Choose a machine to plan this roast.",
       } as const);
 
+  const resolution = planning.resolution;
   const resolved =
-    planning.resolution?.status === "RESOLVED" &&
-    planning.resolution.resolvedPlan !== null;
+    resolution?.status === "RESOLVED" && resolution.resolvedPlan !== null;
+
+  /**
+   * The intentional-change step exists only when the plan HAS a same-coffee
+   * roast under it. That is the server's `sameLotPlanBasis`, not a guess: a
+   * cold start has nothing to depart from, and a borrowed starting guess is
+   * already somebody's hypothesis about another coffee.
+   */
+  const canDevelop = resolution?.sameLotPlanBasis != null;
+  const steps = useMemo(
+    () =>
+      canDevelop
+        ? [...BASE_STEPS, CHANGE_STEP, ACCEPT_STEP]
+        : [...BASE_STEPS, ACCEPT_STEP],
+    [canDevelop],
+  );
+  // The step list can shrink under the operator — changing profile can remove
+  // the base roast — so never sit past the end of it.
+  const current = Math.min(step, steps.length - 1);
+  const label = steps[current]!;
 
   /**
    * How a batch profile is NAMED on screen.
@@ -152,6 +193,57 @@ export function PlanRoast({
       },
     [planning.machines, planning.profiles],
   );
+
+  /**
+   * The roasts a baseline can be chosen FROM — real records, never typed ids.
+   *
+   * This lot's own batches, because "the same coffee, roasted differently" is
+   * what a test is almost always against. Read only once the operator turns the
+   * test on; nobody pays for a list they never open.
+   */
+  const experimentOpen = experiment !== null;
+  const lotSlug = lot?.slug ?? null;
+  useEffect(() => {
+    if (!experimentOpen) return;
+    let live = true;
+    void api
+      .roasts(lotSlug ? { filter: { lotSlugs: [lotSlug] }, first: 8 } : { first: 8 })
+      .then((read) => {
+        if (live) setBaselineOptions(read.rows);
+      })
+      .catch(() => {
+        if (live) setBaselineOptions([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [experimentOpen, lotSlug]);
+
+  /**
+   * The baseline's own Maillard window, read from its saved plan.
+   *
+   * Only so the difference between two ALREADY-DECIDED windows can be offered
+   * as a sentence. A baseline with no saved plan simply offers nothing.
+   */
+  const baselineRoastId = experiment?.baselineRoastId ?? null;
+  useEffect(() => {
+    setBaselineMaillard(null);
+    if (baselineRoastId === null) return;
+    let live = true;
+    void api
+      .roast(baselineRoastId)
+      .then((read) => {
+        if (live) setBaselineMaillard(read.plan?.maillard.display ?? null);
+      })
+      .catch(() => {
+        if (live) setBaselineMaillard(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [baselineRoastId]);
+
+  const suggestedChange = planDifferenceSentence(draft.maillard, baselineMaillard);
 
   const setDraftClearingPlan = (next: PlanDraft) =>
     setDraft(withoutResolvedPlan(next));
@@ -185,7 +277,27 @@ export function PlanRoast({
           acceptedAt: new Date().toISOString(),
         },
       });
-      onDone(created.roast.id);
+      const roastId = created.roast.id;
+
+      /**
+       * The experiment, saved AFTER the roast and after the plan it was built
+       * around.
+       *
+       * That order is the only correct one: the accepted plan is
+       * authoritative, the roast is what the experiment points at, and
+       * describing a test never re-resolves the plan or edits a resolved value
+       * to match the prose.
+       */
+      if (experiment && experimentReady(experiment))
+        await api.createExperiment({
+          hypothesis: experiment.hypothesis.trim(),
+          baselineRoastId: experiment.baselineRoastId!,
+          intendedChange: experiment.intendedChange.trim(),
+          roastId,
+          conclusionTask: {},
+        });
+
+      onDone(roastId);
     } catch (reason) {
       setSaveError(
         reason instanceof Error ? reason.message : "Could not save this plan.",
@@ -209,27 +321,27 @@ export function PlanRoast({
       </button>
 
       <PageHeader
-        eyebrow={`${lot?.name ?? "Plan a roast"} · Step ${step + 1} of ${STEPS.length}`}
-        title={STEPS[step]!}
+        eyebrow={`${lot?.name ?? "Plan a roast"} · Step ${current + 1} of ${steps.length}`}
+        title={label}
       >
         <span className="font-mono text-11 text-muted">
           Batch {context?.nextBatch ?? "··"}
         </span>
       </PageHeader>
 
-      {/* Progress, as rules rather than a bar with a percentage: three steps
-          is a number you can see, and a percentage would imply the planner is
+      {/* Progress, as rules rather than a bar with a percentage: four steps is
+          a number you can see, and a percentage would imply the planner is
           part-way through something. */}
       <div className="mb-9 flex gap-1.5" aria-hidden>
-        {STEPS.map((label, index) => (
+        {steps.map((name, index) => (
           <span
-            key={label}
-            className={`h-[5px] w-7 ${index <= step ? "bg-brown" : "bg-hair"}`}
+            key={name}
+            className={`h-[5px] w-7 ${index <= current ? "bg-brown" : "bg-hair"}`}
           />
         ))}
       </div>
 
-      {step === 0 ? (
+      {label === "First inputs" ? (
         <FirstInputs
           lots={lots}
           lotsLoading={lotsLoading}
@@ -253,7 +365,7 @@ export function PlanRoast({
       {/* Eyebrow only on the step sections — the step's own title above
           already names it, and two headings reading "Starting approach" tell a
           screen reader there are two things here. */}
-      {step === 1 ? (
+      {label === "Starting approach" ? (
         <Section eyebrow="Resolved automatically">
           <p className="mb-6 max-w-[62ch] text-12 leading-[1.5] text-muted">
             Whether this coffee already has a usable basis on{" "}
@@ -278,7 +390,7 @@ export function PlanRoast({
         </Section>
       ) : null}
 
-      {step === 2 ? (
+      {label === "Why this plan" ? (
         <Section eyebrow="Evidence">
           {planning.resolution &&
           planning.resolution.status !== "PLANNING_UNAVAILABLE" ? (
@@ -298,6 +410,29 @@ export function PlanRoast({
         </Section>
       ) : null}
 
+      {label === CHANGE_STEP && resolution ? (
+        <IntentionalChange
+          resolution={resolution}
+          experiment={experiment}
+          onExperimentChange={setExperiment}
+          baselineOptions={baselineOptions}
+          suggestedChange={suggestedChange}
+        />
+      ) : null}
+
+      {label === ACCEPT_STEP && resolution ? (
+        <AcceptedPlan
+          resolution={resolution}
+          lotName={lot?.name ?? EMPTY}
+          profileLabel={profileLabel(draft.machineBatchProfileId)}
+          intendedChange={
+            experiment && experimentReady(experiment)
+              ? experiment.intendedChange.trim()
+              : null
+          }
+        />
+      ) : null}
+
       {saveError ? (
         <p role="alert" className="mb-4 font-mono text-12 text-flag">
           {saveError}
@@ -307,16 +442,18 @@ export function PlanRoast({
       <div className="flex flex-wrap items-center justify-end gap-2.5">
         <button
           type="button"
-          onClick={() => (step === 0 ? void navigate({ to: "/roasts" }) : setStep(step - 1))}
+          onClick={() =>
+            current === 0 ? void navigate({ to: "/roasts" }) : setStep(current - 1)
+          }
           className="cursor-pointer rule-ink bg-transparent px-4 py-3 text-12 font-bold"
         >
           Back
         </button>
-        {step < STEPS.length - 1 ? (
+        {current < steps.length - 1 ? (
           <button
             type="button"
-            disabled={step === 0 && !canLeaveInputs}
-            onClick={() => setStep(step + 1)}
+            disabled={current === 0 && !canLeaveInputs}
+            onClick={() => setStep(current + 1)}
             className="flex cursor-pointer items-center gap-2 rule-ink bg-ink px-4 py-3 text-12 font-bold text-paper hover:bg-brown-dark disabled:opacity-40"
           >
             Continue <ArrowRight size={15} aria-hidden />
@@ -324,11 +461,15 @@ export function PlanRoast({
         ) : (
           <button
             type="button"
+            // A plan that did not resolve cannot be accepted. There is nothing
+            // to preserve with the roast, and accepting an empty one would file
+            // a snapshot that says the machine had a plan when it had none.
             disabled={!resolved || saving || planning.loading}
             onClick={() => void save()}
             className="flex cursor-pointer items-center gap-2 rule-ink bg-ink px-4 py-3 text-12 font-bold text-paper hover:bg-brown-dark disabled:opacity-40"
           >
-            {saving ? "Saving…" : "Save plan"} <Check size={15} aria-hidden />
+            {saving ? "Saving…" : "Accept & open run sheet"}
+            <ArrowRight size={15} aria-hidden />
           </button>
         )}
       </div>
