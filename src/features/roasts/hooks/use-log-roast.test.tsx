@@ -59,9 +59,17 @@ describe("logging a roast", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
 
-    // The list field is keyed by filter + sort, so the unfiltered entry gets
-    // the new row prepended and every filtered entry is dropped to re-read.
+    // Saving lands on the roast that was just logged, so the assertion about
+    // the LOG is made on the log: go back, and the reloaded list has it.
+    //
+    // Deliberately not asserted on the way past. The reload and the navigation
+    // race each other, and a test that catches the count mid-flight passes or
+    // fails on which one wins rather than on whether the row was added.
+    await user.click(await screen.findByRole("link", { name: /Back to the log/ }));
     await screen.findByText("15 / 15 roasts");
+    expect(
+      screen.getAllByRole("link", { name: /Kenya Kiambu AA/ })[0],
+    ).toHaveTextContent("15");
 
     const lot = queryRoasts({ first: 1 }).edges[0]?.node.greenLot;
     expect(lot?.name).toBe("Kenya Kiambu AA");

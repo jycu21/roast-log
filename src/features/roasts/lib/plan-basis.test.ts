@@ -40,9 +40,9 @@ describe("naming the basis", () => {
       }),
     );
     expect(basis).toMatchObject({
-      kind: "PRODUCTION",
-      headline: "Production",
-      detail: "Repeating reference Roast 12",
+      kind: "REFERENCE",
+      headline: "Reference",
+      detail: "Starting from Roast 12",
     });
   });
 

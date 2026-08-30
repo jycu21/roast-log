@@ -5,6 +5,7 @@ import type {
 } from "../../../../shared/api/contracts";
 import { CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
 import { EMPTY } from "../../../../shared/lib/format";
+import { Badge } from "../../../../shared/ui/badge";
 
 /**
  * "You haven't roasted this before. Start fresh, or borrow a roast you think is
@@ -99,13 +100,9 @@ export function StartingPointOffer({
 
   return (
     <div className="flex flex-col gap-2 pt-1" data-starting-point-offer="CLOSED">
-      <p className="flex flex-wrap items-baseline gap-2">
-        {headline ? (
-          <span className="text-9 font-semibold tracking-caps-md uppercase">
-            {headline}
-          </span>
-        ) : null}
-        <span className="text-11 text-muted">{detail}</span>
+      <p className="flex flex-wrap items-center gap-2.5">
+        {headline ? <Badge tone="brown">{headline}</Badge> : null}
+        <span className="text-12 text-muted">{detail}</span>
       </p>
       <div className="flex flex-wrap gap-2">
         {/* Start fresh FIRST. It is what the planner already did, and the plan
@@ -198,7 +195,7 @@ function CandidateRow({
   const compared = new Set(candidate.facts.map((fact) => fact.kind));
   return (
     <li
-      className="flex flex-col gap-1 rule-b py-2"
+      className="flex flex-col gap-1 rule-b-hair py-3"
       data-candidate={candidate.roastId}
       data-selectable={candidate.selectable ? "YES" : "NO"}
     >
@@ -305,7 +302,7 @@ export function ConfirmStartingPoint({
   const profile = profileLabel(candidate.machineBatchProfileId);
   return (
     <div className="flex flex-col gap-2 pt-1" data-confirm-starting-point={candidate.roastId}>
-      <p className="text-9 font-semibold tracking-caps-md uppercase">
+      <p className="text-12 font-bold tracking-slight">
         Use Roast {candidate.batch} as a starting guess?
       </p>
       <p className="text-12">
@@ -345,9 +342,15 @@ export function ChosenStartingPoint({
 }) {
   return (
     <div className="flex flex-col gap-2 pt-1" data-chosen-starting-point={chosen.sourceRoastId}>
+      <p className="flex flex-wrap items-center gap-2.5">
+        <Badge tone="brown">Starting guess</Badge>
+        <span className="text-12">
+          Borrowed from Roast {chosen.sourceBatch} · {chosen.sourceLotName}
+          {chosen.sourceProcess ? ` · ${chosen.sourceProcess}` : ""}
+        </span>
+      </p>
       <p className="text-11 text-muted">
-        Chosen manually as a starting point. {chosen.sourceLotName}
-        {chosen.sourceProcess ? ` · ${chosen.sourceProcess}` : ""}.
+        Chosen manually. Borrowing does not make the two processes equivalent.
       </p>
       <div className="flex flex-wrap gap-2">
         <OfferButton onClick={onChange}>Choose a different roast</OfferButton>
@@ -368,7 +371,7 @@ function OfferButton({
     <button
       type="button"
       onClick={onClick}
-      className="cursor-pointer rule-ink bg-transparent px-4 py-3.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase"
+      className="cursor-pointer rule-ink bg-transparent px-4 py-3 text-11 font-bold whitespace-nowrap hover:border-brown hover:text-brown-dark"
     >
       {children}
     </button>

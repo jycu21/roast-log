@@ -2,6 +2,7 @@ import { CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
 import type { ResolvePlanResponse } from "../../../../shared/api/contracts";
 
 import { SOURCE_LABEL, sourceIsArithmetic } from "../../lib/number-source-label";
+import { planBasis } from "../../lib/plan-basis";
 
 /**
  * Only what this panel reads.
@@ -39,25 +40,73 @@ export function WhyThisPlan({
   resolution,
   profile,
   machineName,
+  profileLabel,
+  standalone = false,
 }: {
   resolution: ResolvePlanResponse;
   profile: ProfileSummary | null;
   machineName: string | null;
+  /**
+   * How the batch profile is named on screen — machine plus its own nominal
+   * batch size. The backend publishes no durable display label for a
+   * MachineBatchProfile, so nothing here invents one; absent, this falls back
+   * to the same two facts assembled locally.
+   */
+  profileLabel?: string | null;
+  /**
+   * True when this panel IS the screen rather than a disclosure inside one.
+   *
+   * It does two things, and they are the same decision: the panel opens by
+   * default, and it states the plan's basis itself. Inside quick entry the
+   * basis line already sits two rows above in "where this plan comes from", and
+   * repeating it would print "New coffee" twice on one dialog.
+   */
+  standalone?: boolean;
 }) {
   const decision = resolution.decision;
+  const basis = planBasis(resolution);
+
+  /**
+   * A disclosure inside quick entry, plain content on its own page.
+   *
+   * Standalone drops the <summary> rather than opening it: a twisty labelled
+   * "Why this plan?" directly under a page titled "Why this plan" is a control
+   * that closes the thing you navigated to.
+   */
+  const Frame = standalone ? "div" : "details";
 
   return (
-    <details className="rule-b-ink px-6 py-3 sm:px-8">
-      <summary className="cursor-pointer text-9 font-semibold tracking-caps-md uppercase text-muted">
-        Why this plan?
-      </summary>
+    <Frame
+      {...(standalone ? {} : { open: false })}
+      className={standalone ? "" : "rule-b-ink px-6 py-3 sm:px-8"}
+    >
+      {standalone ? null : (
+        <summary className="cursor-pointer text-9 font-semibold tracking-caps-md uppercase text-muted">
+          Why this plan?
+        </summary>
+      )}
 
       <div className="flex flex-col gap-4 pt-3.5 pb-1">
+        {/* What the plan was actually built on, first — it is the answer to the
+            question the panel asks, and everything below it is detail. Read
+            from the resolve response, never assembled from a static template. */}
+        {standalone && basis ? (
+          <Block label="Basis">
+            <p className="flex flex-wrap items-baseline gap-2" data-why-basis={basis.kind}>
+              <span className="text-9 font-semibold tracking-caps-md uppercase">
+                {basis.headline}
+              </span>
+              <span className="text-12">{basis.detail}</span>
+            </p>
+          </Block>
+        ) : null}
+
         <Block label="Machine & batch">
           <p className="text-12">
-            {[machineName, profile ? `${profile.nominalBatchSizeG} g` : null]
-              .filter(Boolean)
-              .join(" · ")}
+            {profileLabel ??
+              [machineName, profile ? `${profile.nominalBatchSizeG} g` : null]
+                .filter(Boolean)
+                .join(" · ")}
           </p>
           <p className="text-11 text-muted">
             {calibrated(profile)
@@ -139,7 +188,7 @@ export function WhyThisPlan({
           <Sources resolution={resolution} />
         </Block>
       </div>
-    </details>
+    </Frame>
   );
 }
 

@@ -20,7 +20,7 @@ export type PlanBasisKind =
   | "NEW_COFFEE"
   | "SAME_LOT"
   | "DEVELOPMENT"
-  | "PRODUCTION"
+  | "REFERENCE"
   | "BORROWED_START"
   | "NEEDS_CHOICE"
   | "UNAVAILABLE";
@@ -60,15 +60,23 @@ export const planBasis = (
   const batch = batchOf(resolution);
 
   switch (resolution.basis.kind) {
-    // A reference roast is the one to repeat. That is production work: the
-    // question is whether it can be reproduced, not what to try next.
+    /**
+     * The exact-coffee, same-profile reference: the roast this coffee is known
+     * to be good at, resolved from the record.
+     *
+     * It says REFERENCE and names the roast. It must never read "chosen
+     * manually" — that phrase belongs to the separate cross-lot borrowing
+     * workflow below, where a person genuinely picked another coffee's roast as
+     * a hypothesis. Collapsing the two would make an established basis and a
+     * guess indistinguishable months later.
+     */
     case "COPIED_FROM_REFERENCE":
       return {
-        kind: "PRODUCTION",
-        headline: "Production",
+        kind: "REFERENCE",
+        headline: "Reference",
         detail: batch
-          ? `Repeating reference Roast ${batch}`
-          : "Repeating the reference roast",
+          ? `Starting from Roast ${batch}`
+          : "Starting from the reference roast",
       };
 
     // A change was accepted after the last roast, so this one is deliberately

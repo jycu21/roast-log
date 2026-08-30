@@ -1,15 +1,13 @@
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { useRoastContext } from "../../hooks/use-roast-api";
+import { usePlanResolution } from "../../hooks/use-plan-resolution";
 import { photoRejection } from "../../lib/curve-photo";
 import { useModalShell } from "../../../../shared/ui/use-modal-shell";
 import { api } from "../../../../shared/api/client";
 import type {
-  ResolvePlanAction,
   ResolvePlanResponse,
-  StartingPointsResponse,
   RoastListRow,
 } from "../../../../shared/api/contracts";
-import type { MachineBatchProfile } from "../../../../entities/roast/batch-profile";
 import { PlanStep } from "./plan-step";
 import { RunSheetView } from "../run-sheet/run-sheet";
 import { buildRunSheet } from "../../lib/run-sheet";
@@ -21,18 +19,12 @@ import {
   withResolvedPlan,
   type PlanDraft,
 } from "../../lib/plan-draft";
-import { selectMachine, type ProfileOption } from "../../lib/machine-selection";
+import { selectMachine } from "../../lib/machine-selection";
 import {
   experimentReady,
   planDifferenceSentence,
   type ExperimentDraft,
 } from "../../lib/experiment-prefill";
-import {
-  machineFromApi,
-  profileFromApi,
-  profileOptionFromApi,
-  type ReadMachine,
-} from "../../lib/rest-machine-profile";
 
 /**
  * Quick entry, ported from the design's `addOpen` overlay.
@@ -109,12 +101,6 @@ export function QuickEntry({
   // move without a round trip.
   const [plan, setPlan] = useState<PlanDraft | null>(null);
   const [runSheetOpen, setRunSheetOpen] = useState(false);
-  const [machines, setMachines] = useState<ReadMachine[]>([]);
-  const [profiles, setProfiles] = useState<ProfileOption[]>([]);
-  const [chosenProfile, setChosenProfile] =
-    useState<MachineBatchProfile | null>(null);
-  const [machineReadError, setMachineReadError] = useState<string | null>(null);
-  const [profileReadError, setProfileReadError] = useState<string | null>(null);
   // OFF by default, and null rather than an empty draft: quick entry's normal
   // path must stay exactly as it was for a roast nobody is testing anything on.
   const [experiment, setExperiment] = useState<ExperimentDraft | null>(null);
@@ -124,235 +110,50 @@ export function QuickEntry({
   // be retried without logging the roast twice.
   const [savedRoastId, setSavedRoastId] = useState<string | null>(null);
   const [photoAttached, setPhotoAttached] = useState(false);
-  const [planResolution, setPlanResolution] =
-    useState<ResolvePlanResponse | null>(null);
-  const [planResolutionError, setPlanResolutionError] = useState<string | null>(null);
-  const [planResolutionLoading, setPlanResolutionLoading] = useState(false);
-  const [planAction, setPlanAction] = useState<{
-    profileId: string;
-    greenLotId: string;
-    cupGoal: PlanDraft["cupGoal"];
-    action: ResolvePlanAction;
-  }>();
-  /**
-   * The candidate list, fetched ONLY once the operator opens the picker.
-   *
-   * It is a separate read from plan resolution on purpose: it is current state,
-   * it is not part of the decision, and it is not stored with the accepted
-   * plan. Resolving a plan must not pay for a list nobody asked to see.
-   */
-  const [browsingStartingPoints, setBrowsingStartingPoints] = useState(false);
-  const [startingPoints, setStartingPoints] =
-    useState<StartingPointsResponse | null>(null);
-  const [startingPointsLoading, setStartingPointsLoading] = useState(false);
-  const [startingPointsError, setStartingPointsError] = useState<string | null>(null);
 
-  // Planning is requested by PROFILE IDENTITY, never by batch size. Two
-  // machines may both have a profile at 600 g, and 598 g on the scale is not a
-  // profile at all. Skipped until the roaster has chosen one.
-  //
-  // A machine with no authored profile still
-  // appears — it can log roasts, it just cannot plan, and the plan step says
-  // which of those two situations the roaster is looking at.
   const planOpen = plan !== null;
   const machineId = plan?.machineId ?? null;
   const profileId = plan?.machineBatchProfileId ?? null;
 
-  useEffect(() => {
-    if (!planOpen) return;
-    let current = true;
-    setMachineReadError(null);
-
-    void api
-      .machines()
-      .then((read) => {
-        if (!current) return;
-        const active = read.filter((machine) => machine.active);
-        setMachines(active.map(machineFromApi));
-
-        // Last use may preselect the machine. A batch profile is never inferred
-        // or preselected: its identity still requires an explicit click.
-        const lastUsed = active
-          .filter((machine) => machine.lastUsedAt !== null)
-          .sort((a, b) => (a.lastUsedAt ?? "").localeCompare(b.lastUsedAt ?? ""))
-          .at(-1);
-        if (lastUsed)
-          setPlan((draft) =>
-            draft && draft.machineId === null
-              ? selectMachine(draft, lastUsed.id)
-              : draft,
-          );
-      })
-      .catch((reason: unknown) => {
-        if (!current) return;
-        setMachines([]);
-        setMachineReadError(
-          `Could not load machines from REST. ${reason instanceof Error ? reason.message : "Unknown error."}`,
-        );
-      });
-
-    return () => {
-      current = false;
-    };
-  }, [planOpen]);
-
-  useEffect(() => {
-    setProfiles([]);
-    setProfileReadError(null);
-    if (machineId === null) return;
-    let current = true;
-
-    void api
-      .profilesFor(machineId)
-      .then((read) => {
-        if (current) setProfiles(read.map(profileOptionFromApi));
-      })
-      .catch((reason: unknown) => {
-        if (!current) return;
-        setProfiles([]);
-        setProfileReadError(
-          `Could not load batch profiles from REST. ${reason instanceof Error ? reason.message : "Unknown error."}`,
-        );
-      });
-
-    return () => {
-      current = false;
-    };
-  }, [machineId]);
-
-  useEffect(() => {
-    setChosenProfile(null);
-    if (profileId === null) return;
-    let current = true;
-
-    void api
-      .profile(profileId)
-      .then((read) => {
-        if (!current) return;
-        const profile = profileFromApi(read);
-        if (profile.machineId !== machineId)
-          throw new Error(
-            `profile ${profile.id} does not belong to machine ${machineId}`,
-          );
-        setChosenProfile(profile);
-      })
-      .catch((reason: unknown) => {
-        if (!current) return;
-        setChosenProfile(null);
-        setProfileReadError(
-          `Could not load the selected batch profile from REST. ${reason instanceof Error ? reason.message : "Unknown error."}`,
-        );
-      });
-
-    return () => {
-      current = false;
-    };
-  }, [machineId, profileId]);
-
-  useEffect(() => {
-    setPlanAction((current) =>
-      current?.profileId === profileId &&
-      current.greenLotId === matched?.id &&
-      current.cupGoal === plan?.cupGoal
-        ? current
-        : undefined,
-    );
-  }, [matched?.id, plan?.cupGoal, profileId]);
-
-  useEffect(() => {
-    // The VALUES clear immediately — a plan resolved against 600 g must never
-    // sit on screen under a 1000 g heading. The LOADING FLAG does not, and that
-    // distinction is what stops the screen flickering.
-    //
-    // Selecting a profile runs this effect twice: once when the id changes, and
-    // again when `api.profile` returns the full profile it waits on. Setting
-    // loading false on the first pass left a window where nothing was loading,
-    // erroring or resolved — so the whole "where this plan comes from" section
-    // unmounted and the dialog collapsed, then grew back a frame later.
-    setPlanResolution(null);
-    setPlanResolutionError(null);
-    // Nothing the operator merely LOOKED AT survives a change of profile, lot
-    // or cup goal. A candidate list left standing across that change would be
-    // answers to a question nobody is asking any more.
-    setBrowsingStartingPoints(false);
-    setStartingPoints(null);
-    setStartingPointsError(null);
-    setPlan((draft) => draft ? withoutResolvedPlan(draft) : draft);
-
-    const willResolve =
-      planOpen && profileId !== null && matchedLotId !== null;
-    setPlanResolutionLoading(willResolve);
-
-    if (!planOpen || profileId === null) return;
-    if (matchedLotId === null) {
-      setPlanResolutionError(
-        "Automatic planning needs a saved green lot. Save this new lot first, or skip the plan.",
+  /**
+   * ONE planner, asked the same way from both surfaces.
+   *
+   * Planning is requested by PROFILE IDENTITY, never by batch size. Two
+   * machines may both have a profile at 600 g, and 598 g on the scale is not a
+   * profile at all.
+   */
+  const planning = usePlanResolution({
+    enabled: planOpen,
+    machineId,
+    profileId,
+    greenLotId: matchedLotId,
+    cupGoal: plan?.cupGoal ?? "OMNI",
+    noLotMessage:
+      "Automatic planning needs a saved green lot. Save this new lot first, or skip the plan.",
+    onMachinesLoaded: useCallback((lastUsedMachineId: string | null) => {
+      if (!lastUsedMachineId) return;
+      setPlan((draft) =>
+        draft && draft.machineId === null
+          ? selectMachine(draft, lastUsedMachineId)
+          : draft,
       );
-      return;
-    }
-    // Still waiting on the full profile. Loading stays true across the gap so
-    // the section holds its place rather than vanishing and returning.
-    if (chosenProfile?.id !== profileId) return;
-
-    let current = true;
-    const applicableAction =
-      planAction?.profileId === profileId &&
-      planAction.greenLotId === matchedLotId &&
-      planAction.cupGoal === (plan?.cupGoal ?? "OMNI")
-        ? planAction.action
-        : undefined;
-    void api.resolvePlan({
-      machineBatchProfileId: profileId,
-      greenLotId: matchedLotId,
-      cupGoal: plan?.cupGoal ?? "OMNI",
-      ...(applicableAction ? { action: applicableAction } : {}),
-    }).then((resolved) => {
-      if (!current) return;
-      setPlanResolution(resolved);
+    }, []),
+    onResolved: useCallback((resolved: ResolvePlanResponse) => {
       setPlan((draft) =>
         draft?.machineBatchProfileId === resolved.machineBatchProfileId &&
         draft.cupGoal === resolved.cupGoal
           ? withResolvedPlan(draft, resolved)
           : draft,
       );
-    }).catch((reason: unknown) => {
-      if (!current) return;
-      setPlanResolutionError(
-        `Could not resolve this plan from REST. ${reason instanceof Error ? reason.message : "Unknown error."}`,
-      );
-    }).finally(() => {
-      if (current) setPlanResolutionLoading(false);
-    });
+    }, []),
+  });
+  const chosenProfile = planning.configuredProfile;
 
-    return () => {
-      current = false;
-    };
-  }, [chosenProfile?.id, matchedLotId, plan?.cupGoal, planAction, planOpen, profileId]);
-
+  // The values a resolve is about to replace must not sit on screen under the
+  // new heading while the request is in flight.
   useEffect(() => {
-    if (!browsingStartingPoints || profileId === null || matchedLotId === null)
-      return;
-    let current = true;
-    setStartingPointsLoading(true);
-    setStartingPointsError(null);
-    void api
-      .startingPoints({ machineBatchProfileId: profileId, greenLotId: matchedLotId })
-      .then((found) => {
-        if (current) setStartingPoints(found);
-      })
-      .catch((reason: unknown) => {
-        if (!current) return;
-        setStartingPointsError(
-          `Could not load previous roasts. ${reason instanceof Error ? reason.message : "Unknown error."}`,
-        );
-      })
-      .finally(() => {
-        if (current) setStartingPointsLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [browsingStartingPoints, matchedLotId, profileId]);
+    setPlan((draft) => (draft ? withoutResolvedPlan(draft) : draft));
+  }, [matchedLotId, plan?.cupGoal, profileId]);
 
   /**
    * The roasts a baseline can be chosen FROM — real records, never typed ids.
@@ -445,7 +246,7 @@ export function QuickEntry({
     // A plan's numbers all belong to a batch profile. Saving one without it
     // would store figures with nothing to say where they came from.
     const planToSave =
-      attach && chosenProfile && planResolution?.resolvedPlan ? attach : null;
+      attach && chosenProfile && planning.resolution?.resolvedPlan ? attach : null;
     setSaving(true);
     setError(null);
     try {
@@ -468,9 +269,9 @@ export function QuickEntry({
             // The legacy URL field stays null for anything logged from here.
             curvePhotoUrl: null,
             plan:
-              display && planToSave && planResolution
+              display && planToSave && planning.resolution
                 ? {
-                    resolution: planResolution,
+                    resolution: planning.resolution,
                     display: {
                       ...display,
                       referenceRoastId: planToSave.referenceRoastId,
@@ -501,13 +302,15 @@ export function QuickEntry({
 
   // Built from the DRAFT, so the sheet reflects what is on screen rather than
   // anything saved — the whole point is to read it before the roast exists.
-  const chosenMachine = machines.find((machine) => machine.id === plan?.machineId);
+  const chosenMachine = planning.machines.find(
+    (machine) => machine.id === plan?.machineId,
+  );
   const runSheet =
-    plan && runSheetOpen && chosenProfile && chosenMachine && planResolution?.resolvedPlan
+    plan && runSheetOpen && chosenProfile && chosenMachine && planning.resolution?.resolvedPlan
       ? buildRunSheet({
           machine: chosenMachine,
-          sequence: planResolution.resolvedPlan.resolvedSequence,
-          cues: planResolution.resolvedPlan.resolvedCues,
+          sequence: planning.resolution.resolvedPlan.resolvedSequence,
+          cues: planning.resolution.resolvedPlan.resolvedCues,
           plan: resolvePlan(draftToPlan(plan, chosenProfile), chosenProfile)!,
           lotName: matched?.name ?? (typed || "Untitled lot"),
           reference: null,
@@ -567,29 +370,21 @@ export function QuickEntry({
 
         {plan ? (
           <PlanStep
-            machines={machines}
-            profiles={profiles}
+            machines={planning.machines}
+            profiles={planning.profiles}
             configuredProfile={chosenProfile}
             draft={plan}
             onChange={setPlan}
             lotName={matched?.name ?? (typed || "Untitled lot")}
-            resolution={planResolution}
-            resolutionLoading={planResolutionLoading}
-            resolutionError={planResolutionError}
-            onResolveAction={(action) => {
-              if (profileId && matched)
-                setPlanAction({
-                  profileId,
-                  greenLotId: matched.id,
-                  cupGoal: plan.cupGoal,
-                  action,
-                });
-            }}
-            startingPoints={startingPoints}
-            startingPointsLoading={startingPointsLoading}
-            startingPointsError={startingPointsError}
-            onBrowseStartingPoints={setBrowsingStartingPoints}
-            machineProfileError={machineReadError ?? profileReadError}
+            resolution={planning.resolution}
+            resolutionLoading={planning.loading}
+            resolutionError={planning.error}
+            onResolveAction={planning.requestAction}
+            startingPoints={planning.startingPoints}
+            startingPointsLoading={planning.startingPointsLoading}
+            startingPointsError={planning.startingPointsError}
+            onBrowseStartingPoints={planning.browseStartingPoints}
+            machineProfileError={planning.machineProfileError}
             experiment={experiment}
             onExperimentChange={setExperiment}
             baselineOptions={baselineOptions}

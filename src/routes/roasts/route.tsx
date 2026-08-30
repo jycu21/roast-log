@@ -1,4 +1,4 @@
-import { Outlet, createFileRoute, useParams } from "@tanstack/react-router";
+import { Outlet, createFileRoute, useRouterState } from "@tanstack/react-router";
 import { RoastTable } from "../../features/roasts/components/roast-table/roast-table";
 import { roastSearchSchema } from "../../features/roasts/schemas/roast-search";
 
@@ -21,9 +21,10 @@ export const Route = createFileRoute("/roasts")({
 });
 
 function RoastsLayout() {
-  // `strict: false` because /roasts itself has no roastId. Deliberately not
-  // `useChildMatches`: the index route is a child match too, so that would
-  // report a selection on the bare ledger URL and the table would never draw.
-  const { roastId } = useParams({ strict: false });
-  return roastId ? <Outlet /> : <RoastTable />;
+  // The bare path IS the ledger; anything deeper — a roast, the planner — is
+  // its own screen. Deliberately not `useChildMatches`: the index route is a
+  // child match too, so that would report a selection on the bare ledger URL
+  // and the table would never draw.
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  return /^\/roasts\/?$/.test(pathname) ? <RoastTable /> : <Outlet />;
 }

@@ -211,16 +211,31 @@ export function GreenLotSheet({
 
           <div className="flex flex-wrap justify-end gap-2.5">
             {lot ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onDismiss();
-                  void navigate({ to: "/roasts", search: { q: lot.name } });
-                }}
-                className="h-12 cursor-pointer rule-soft bg-transparent px-5.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-muted hover:border-ink hover:text-ink"
-              >
-                See its roasts →
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDismiss();
+                    void navigate({ to: "/roasts", search: { q: lot.name } });
+                  }}
+                  className="h-12 cursor-pointer rule-soft bg-transparent px-5.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-muted hover:border-ink hover:text-ink"
+                >
+                  See its roasts →
+                </button>
+                {/* The loop starts at the coffee, so the coffee is where
+                    planning is reached from. The lot travels as context; the
+                    planner still resolves everything else itself. */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDismiss();
+                    void navigate({ to: "/roasts/plan", search: { lot: lot.id } });
+                  }}
+                  className="h-12 cursor-pointer rule-ink bg-transparent px-5.5 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase hover:border-brown hover:text-brown-dark"
+                >
+                  Plan next roast →
+                </button>
+              </>
             ) : null}
 
             <button
