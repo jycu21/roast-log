@@ -124,16 +124,16 @@ describe("the roast log uses the list projection", () => {
   it("makes no per-row review, event or source request", async () => {
     const watch = watchRequests();
     renderApp("/roasts");
-    await screen.findByText(/roasts shown/);
+    await screen.findByText(/roasts/);
     await waitFor(() =>
-      expect(screen.getAllByText(/Batch|·/).length).toBeGreaterThan(0),
+      expect(screen.getAllByText(/^\d\d$/).length).toBeGreaterThan(3),
     );
     // Give any stray per-row effect a chance to fire before asserting.
     await new Promise((resolve) => setTimeout(resolve, 150));
 
-    // The log auto-selects a roast and shows its detail pane, so ONE roast's
-    // review and events are expected. What must never happen is one pair per
-    // listed row — that is the N+1 this asserts against.
+    // The ledger opens with no roast selected, so the correct number of
+    // per-roast review/event calls is ZERO. What must never happen is one pair
+    // per listed row — that is the N+1 this asserts against.
     const perRoast = new Set(
       watch.calls
         .map(({ url }) =>
@@ -143,13 +143,13 @@ describe("the roast log uses the list projection", () => {
     );
     const listedRows = screen.getAllByText(/^\d\d$/).length;
     expect(listedRows).toBeGreaterThan(3);
-    expect(perRoast.size).toBeLessThanOrEqual(1);
+    expect(perRoast.size).toBe(0);
     watch.restore();
   });
 
   it("draws the source badge from the row itself", async () => {
     renderApp("/roasts");
-    await screen.findByText(/roasts shown/);
+    await screen.findByText(/roasts/);
     // Seeded roasts are demo fixtures, and the list says so without asking a
     // second endpoint per row.
     await waitFor(() =>
@@ -164,7 +164,7 @@ describe("quick entry creates over REST only", () => {
     const watch = watchRequests();
     renderApp("/roasts");
 
-    await user.click(await screen.findByRole("button", { name: /^log roast$/i }));
+    await user.click(await screen.findByRole("button", { name: /^quick entry$/i }));
     const dialog = await screen.findByRole("dialog");
     await user.type(
       within(dialog).getByPlaceholderText(/search your green lots/i),

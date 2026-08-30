@@ -30,11 +30,11 @@ export function DeferredWork({ items }: { items: readonly DeferredWorkItem[] }) 
   return (
     <section
       aria-labelledby="deferred-work"
-      className="flex flex-col gap-3 rule-t-heavy px-6 pt-6 pb-7.5 sm:px-10"
+      className="mb-10 flex flex-col gap-3 rule-t-heavy pt-3.5 pb-6"
     >
       <h2
         id="deferred-work"
-        className="text-10 font-semibold tracking-caps-lg uppercase text-muted"
+        className="text-10 font-bold tracking-eyebrow uppercase text-muted"
       >
         Later
       </h2>
@@ -49,7 +49,7 @@ export function DeferredWork({ items }: { items: readonly DeferredWorkItem[] }) 
             label={state.label}
             // Brass for what can be done now; dim for what cannot yet. A future
             // task must not read as urgent.
-            tone={actionable ? "text-brass" : "text-dim"}
+            tone={actionable ? "text-brown" : "text-dim"}
             muted={!actionable}
           />
         );
@@ -104,7 +104,7 @@ function Row({
     <Link
       to="/roasts/$roastId"
       params={{ roastId: item.roastId }}
-      className={`${className} hover:bg-surface`}
+      className={`${className} hover:bg-hover`}
       data-work-state={label}
     >
       {body}

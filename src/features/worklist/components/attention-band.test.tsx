@@ -9,20 +9,12 @@ import { renderApp } from "../../../test/render";
  * are approved). Guatemala Huehue is the standing tolerance case: filed High
  * at Low confidence, drying long on batches 09 (+42 s) and 04 (+34 s).
  */
-/**
- * Both layouts render — the breakpoint is CSS, which jsdom does not apply — so
- * every query has to say which tree it means.
- */
-const findPanel = async (name: string) => {
-  await screen.findAllByLabelText(name);
-  const desktop = document.querySelector('[data-layout="attention-desktop"]');
-  if (!desktop) throw new Error("desktop layout not rendered");
-  return within(desktop as HTMLElement).getByLabelText(name);
-};
+/** One responsive band now, so a panel has exactly one node per page. */
+const findPanel = async (name: string) => screen.findByLabelText(name);
 
 describe("the attention band", () => {
   it("lists the reference roast that has not been cupped", async () => {
-    renderApp("/worklist");
+    renderApp("/");
     const references = await findPanel("Cup this reference roast");
 
     // 01, 08 and 10 are approved; only 04 is pending, so exactly one row.
@@ -33,7 +25,7 @@ describe("the attention band", () => {
   });
 
   it("reads the reference status as one line", async () => {
-    renderApp("/worklist");
+    renderApp("/");
     const references = await findPanel("Cup this reference roast");
 
     expect(
@@ -42,7 +34,7 @@ describe("the attention band", () => {
   });
 
   it("flags the lot whose drying keeps missing, with its worst miss", async () => {
-    renderApp("/worklist");
+    renderApp("/");
     const recheck = await findPanel("Drying disagrees with the profile");
 
     expect(within(recheck).getByText("Guatemala Huehue")).toBeInTheDocument();
@@ -53,7 +45,7 @@ describe("the attention band", () => {
   });
 
   it("counts each panel in zero-padded mono", async () => {
-    renderApp("/worklist");
+    renderApp("/");
     // One pending reference, one flagged lot.
     expect(
       within(await findPanel("Cup this reference roast")).getByText("01"),
@@ -64,7 +56,7 @@ describe("the attention band", () => {
   });
 
   it("sends each row somewhere it can be acted on", async () => {
-    renderApp("/worklist");
+    renderApp("/");
     const references = await findPanel("Cup this reference roast");
     const recheck = await findPanel("Drying disagrees with the profile");
 

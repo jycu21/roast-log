@@ -63,7 +63,7 @@ export function OutcomePicker({
               onClick={() => onChange(toggleOutcome(selection, outcome))}
               className={[
                 "flex items-center gap-2 border px-3 py-2 text-12 transition-colors",
-                isPrimary ? "bg-signal" : "bg-transparent",
+                isPrimary ? "bg-surface" : "bg-transparent",
                 selected ? "border-ink text-ink" : "border-soft text-slate",
               ].join(" ")}
             >
@@ -71,7 +71,7 @@ export function OutcomePicker({
               {selected ? (
                 <span
                   className={`font-mono text-9 ${
-                    isPrimary ? "text-signal-ink" : "text-muted"
+                    isPrimary ? "text-muted" : "text-muted"
                   }`}
                 >
                   {isPrimary ? "1" : "2"}

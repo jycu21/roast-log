@@ -198,10 +198,10 @@ describe("provenance", () => {
     dropTempC: 201,
   };
 
-  it("says which roast the sheet was built on, in brass", () => {
+  it("says which roast the sheet was built on, in brown", () => {
     const built = sheet({ reference });
     expect(built.derivation).toBe("Built on batch 10 · Kenya Kiambu AA");
-    expect(built.derivationToneClass).toBe("text-brass");
+    expect(built.derivationToneClass).toBe("text-brown");
   });
 
   it("flags a sheet built with no saved plan", () => {

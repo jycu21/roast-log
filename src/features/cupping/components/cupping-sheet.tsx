@@ -200,12 +200,12 @@ export function CuppingSheet({
         dismissLabel="Close"
       />
 
-      <div className="flex items-center justify-between gap-4 rule-b-ink bg-signal px-6 py-5 sm:px-8">
+      <div className="flex items-center justify-between gap-4 rule-b-ink bg-surface px-6 py-5 sm:px-8">
         <div className="flex flex-col gap-1.5">
-          <span className="text-9 font-semibold tracking-caps-lg uppercase text-signal-ink">
+          <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
             SCA 100-pt · running total
           </span>
-          <span className="font-mono text-11 text-signal-ink">
+          <span className="font-mono text-11 text-muted">
             {judgedTotal(values).toFixed(2)} judged + 30 uniformity / clean cup /
             sweetness
           </span>
@@ -239,7 +239,7 @@ export function CuppingSheet({
                   type="button"
                   aria-label={`Decrease ${CUP_ATTRIBUTE_LABELS[attribute]}`}
                   onClick={() => bump(attribute, -ATTRIBUTE_STEP)}
-                  className="h-9 w-9 cursor-pointer rule-ink text-16 leading-none hover:bg-signal"
+                  className="h-9 w-9 cursor-pointer rule-ink text-16 leading-none hover:bg-hover"
                 >
                   −
                 </button>
@@ -250,7 +250,7 @@ export function CuppingSheet({
                   type="button"
                   aria-label={`Increase ${CUP_ATTRIBUTE_LABELS[attribute]}`}
                   onClick={() => bump(attribute, ATTRIBUTE_STEP)}
-                  className="h-9 w-9 cursor-pointer rule-ink text-16 leading-none hover:bg-signal"
+                  className="h-9 w-9 cursor-pointer rule-ink text-16 leading-none hover:bg-hover"
                 >
                   +
                 </button>
@@ -291,7 +291,7 @@ export function CuppingSheet({
                 type="button"
                 onClick={() => toggleTag(note)}
                 className={`cursor-pointer px-2.5 py-1.5 font-mono text-11 ${
-                  on ? "rule-ink bg-signal" : "rule-soft bg-transparent"
+                  on ? "rule-ink bg-surface" : "rule-soft bg-transparent"
                 }`}
               >
                 {note}
@@ -387,7 +387,7 @@ export function CuppingSheet({
           type="button"
           onClick={save}
           disabled={saving || !outcome.primary}
-          className="cursor-pointer bg-ink py-4 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brass disabled:opacity-50"
+          className="cursor-pointer bg-ink py-4 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brown-dark disabled:opacity-50"
         >
           {saving ? "Saving…" : "Save cupping"}
         </button>

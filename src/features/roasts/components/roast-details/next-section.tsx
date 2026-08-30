@@ -72,7 +72,7 @@ export function NextSection({
                 <span
                   data-work-state={state.kind}
                   className={`shrink-0 text-9 tracking-label uppercase ${
-                    state.kind === "ACTIONABLE" ? "text-brass" : "text-dim"
+                    state.kind === "ACTIONABLE" ? "text-brown" : "text-dim"
                   }`}
                 >
                   {state.label}
@@ -88,7 +88,7 @@ export function NextSection({
             params={{ roastId }}
             search={true}
             resetScroll={false}
-            className="cursor-pointer rule-ink px-3 py-2 text-9 font-semibold tracking-label uppercase hover:bg-signal"
+            className="cursor-pointer rule-ink px-3 py-2 text-9 font-semibold tracking-label uppercase hover:bg-hover"
           >
             Taste
           </Link>

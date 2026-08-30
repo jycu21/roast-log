@@ -258,7 +258,7 @@ export function PlanStep({
               table is still empty, and a copied plan says which batch it came
               from rather than repeating the heuristic's name. */}
           {hasResolvedPlan ? (
-            <span className="font-mono text-11 text-brass">
+            <span className="font-mono text-11 text-brown">
               {copiedFrom
                 ? `copied from batch ${copiedFrom.sourceBatch}`
                 : "starting estimate · heuristic"}
@@ -1057,7 +1057,7 @@ function ExperimentStep({
                 onClick={() =>
                   onChange({ ...experiment, intendedChange: suggestedChange })
                 }
-                className="w-fit cursor-pointer text-10 text-brass underline"
+                className="w-fit cursor-pointer text-10 text-brown underline"
               >
                 Use {suggestedChange}
               </button>

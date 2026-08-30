@@ -24,7 +24,7 @@ const openPlanStep = async () => {
   const user = userEvent.setup();
   renderApp("/roasts");
 
-  await user.click(await screen.findByRole("button", { name: /^log roast$/i }));
+  await user.click(await screen.findByRole("button", { name: /^quick entry$/i }));
   const bean = await screen.findByPlaceholderText(/search your green lots/i);
   await user.type(bean, "Brazil");
   const option = await screen.findByRole("button", { name: /Brazil/ });

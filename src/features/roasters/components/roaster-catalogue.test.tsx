@@ -102,7 +102,10 @@ describe("maintaining the machine catalogue", () => {
     )!;
     expect(authored.roastCount).toBe(0);
     const row = await screen.findByRole("button", { name: `Edit ${authored.name}` });
-    expect(within(row).getByText("Active")).toHaveClass("w-[104px]");
+    // The row states the machine's status as a badge in its own grid track;
+    // the sheet's two controls are a segmented pair and still share one width,
+    // which is what keeps them from jumping as you toggle between them.
+    expect(within(row).getByText("Active")).toBeInTheDocument();
 
     const sheet = await open(user, authored.name);
     expect(sheet.getByRole("button", { name: "Active" })).toHaveClass("w-[104px]");

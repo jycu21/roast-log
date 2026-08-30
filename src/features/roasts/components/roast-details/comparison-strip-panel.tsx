@@ -56,7 +56,7 @@ export function ComparisonStripPanel({
           <button
             type="button"
             onClick={onRunSheet}
-            className="cursor-pointer border border-brass bg-transparent px-2.5 py-1 text-9 font-semibold tracking-label-md uppercase text-brass"
+            className="cursor-pointer border border-brown bg-transparent px-2.5 py-1 text-9 font-semibold tracking-label-md uppercase text-brown"
           >
             Run sheet
           </button>

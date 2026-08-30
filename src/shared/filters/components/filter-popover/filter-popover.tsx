@@ -207,7 +207,7 @@ export function FilterPopover({
                   onApply(draft);
                   setOpen(false);
                 }}
-                className="cursor-pointer bg-ink px-2.5 py-3 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brass"
+                className="cursor-pointer bg-ink px-2.5 py-3 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brown-dark"
               >
                 Apply filter
               </button>

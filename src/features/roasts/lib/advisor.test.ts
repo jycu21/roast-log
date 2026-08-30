@@ -58,7 +58,7 @@ describe("advisor card", () => {
     ).toMatchObject({
       pending: false,
       stateLabel: "Accepted · carried into the next roast of this lot",
-      stateToneClass: "text-brass",
+      stateToneClass: "text-brown",
     });
     expect(
       advisorCard({

@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { ChevronRight } from "lucide-react";
 import { useRoastList } from "../../hooks/use-roast-api";
 import { toRoastFilter, toRoastSort } from "../../lib/roast-filter";
 import { nextSortState, sortIndicator } from "../../lib/sort-cycle";
@@ -9,6 +9,9 @@ import {
 } from "../../schemas/roast-search";
 import { formatDtr } from "../../lib/roast-metrics";
 import { PageHeader } from "../../../../shared/ui/page-header";
+import { Section } from "../../../../shared/ui/section";
+import { Badge, type BadgeTone } from "../../../../shared/ui/badge";
+import { QuickEntryButton } from "../../../../shared/nav/quick-entry-button";
 import { RoutePending } from "../../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
 import {
@@ -26,66 +29,62 @@ import {
 import { scoreColorClass } from "../../../../entities/roast/score";
 import { useQuickEntryIntent } from "../../../../shared/nav/quick-entry-intent";
 import { QuickEntry } from "../quick-entry/quick-entry";
-import { usePaneWidth } from "./use-pane-width";
 import { SourceBadge } from "../roast-details/source-badge";
 
 /**
- * The roast log.
+ * The roast log — the dependable historical memory of the operation.
  *
  * All filter and sort state lives in the URL (§4). This component reads it,
  * writes it, and owns none of it — which is what makes a filtered view
- * shareable, refresh-proof and back-button-correct.
+ * shareable, refresh-proof and back-button-correct, and what makes opening a
+ * roast and coming back land on the same view you left.
  *
- * Ported from the design's log page, with one structural change the scaffold
- * mandates (§5): the canvas kept a 460px selected-roast pane pinned beside the
- * table. Details are a child route rendered over the table instead, so the
- * table runs full width and a roast has its own URL.
+ * The redesign gives the ledger the whole page. It used to share the width with
+ * a pinned 460px detail pane, which left the table roughly 700px to draw eleven
+ * columns in — every roast was read through a horizontal scrollbar. A roast is
+ * now its own screen, reached from a row, and the ledger scrolls sideways only
+ * on a phone.
  */
 
 /**
- * Written out in full at both breakpoints rather than interpolated.
+ * Written out in full rather than interpolated: Tailwind v4 scans source TEXT,
+ * so a template literal like `lg:${COLUMNS}` produces a class the compiler
+ * never sees and never generates.
  *
- * Tailwind v4 scans source TEXT for candidate class names, so a template
- * literal like `lg:${COLUMNS}` produces a class the compiler never sees and
- * never generates — the row silently keeps its mobile grid on desktop and the
- * columns stop lining up with their own header.
+ * `min-w-[1080px]` inside an `overflow-x-auto` parent is what makes the ledger
+ * dense on desktop and swipeable on a phone, instead of collapsing eleven
+ * columns into three and hiding the numbers you came here for.
  */
-const ROW_GRID =
-  "grid grid-cols-[52px_1fr_76px] lg:grid-cols-[52px_74px_1fr_66px_70px_70px_68px_76px]";
-const HEADER_GRID =
-  "grid-cols-[52px_74px_1fr_66px_70px_70px_68px_76px]";
+const LEDGER_GRID =
+  "grid min-w-[1080px] grid-cols-[70px_88px_1.25fr_0.75fr_1.25fr_58px_58px_58px_70px_104px_18px] items-center gap-3";
 
 /**
- * Only two columns sort, and that is the design's decision, not an omission:
- * DTR and Cup are plain `<span>`s in the canvas. Roast dates and bean names are
- * how you find a roast; DTR and score are how you judge one, and the pane
- * already ranks a lot's batches by score without touching the table's order.
- *
- * The URL schema still accepts `sort=dtr`, so a link that predates this keeps
- * working — there is simply no header that writes it.
+ * Which headers sort. The list matches what the server can order by — a header
+ * that quietly sorted one page of a paged list would be a lie.
  */
 const SORTABLE: Partial<Record<string, RoastSortField>> = {
   roasted: "roastDate",
   bean: "bean",
+  dtr: "dtr",
+  cup: "score",
 };
 
-/**
- * `pane` is the selected-roast column, handed in by the route so routing stays
- * in the route file. It has to render INSIDE this component: the design splits
- * into two columns only at the table header row — the masthead, status chips
- * and filter bar all run full width above it.
- */
-export function RoastTable({ pane }: { pane?: ReactNode }) {
+/** Status → badge tone. Sage is work you can do; brown is waiting on time. */
+const STATUS_TONE: Record<RoastStatusValue, BadgeTone> = {
+  DRAFT: "neutral",
+  RESTING: "brown",
+  READY: "sage",
+  CUPPED: "neutral",
+  ABORTED: "neutral",
+};
+
+export function RoastTable() {
   const search = useSearch({ from: "/roasts" });
   const navigate = useNavigate({ from: "/roasts" });
-  // Which row the pane is showing. `strict: false` because /roasts itself has
-  // no roastId — the pane falls back to the first row there.
-  const { roastId } = useParams({ strict: false });
-  const pane_ = usePaneWidth();
   // Quick entry is state, not a route: the design opens it over whatever you
   // were doing and discards the draft on cancel. There is nothing in a
   // half-typed bean name worth putting in a URL. The state is shared rather
-  // than local only because Today's identical button lives in another feature
+  // than local only because Home's identical button lives in another feature
   // — see quick-entry-intent.
   const quickEntry = useQuickEntryIntent();
 
@@ -103,10 +102,7 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
   };
 
   const cycleSort = (column: RoastSortField) => {
-    const next = nextSortState(
-      { sort: search.sort, dir: search.dir },
-      column,
-    );
+    const next = nextSortState({ sort: search.sort, dir: search.dir }, column);
     void navigate({
       search: (current) => ({ ...current, sort: next.sort, dir: next.dir }),
     });
@@ -116,26 +112,12 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
 
   if (error) return <AppErrorBoundary error={error} />;
   const rows = connection?.rows ?? [];
-  // Mirrors the design: with no roast in the URL the pane shows the first row,
-  // so the first row is what reads as selected.
-  const selectedId = roastId ?? rows[0]?.id;
   const fields = toFilterFields(connection?.facets);
 
   return (
     <div>
-      <PageHeader eyebrow="Production log · 2026" title="Roast log">
-        {/* Mobile gets the count here and the action at the foot of the list,
-            where the thumb already is; desktop gets the action here. */}
-        <span className="font-mono text-11 text-muted lg:hidden">
-          {connection?.unfilteredCount ?? 0} total
-        </span>
-        <button
-          type="button"
-          onClick={quickEntry.request}
-          className="hidden cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass lg:block"
-        >
-          Log roast
-        </button>
+      <PageHeader eyebrow="Production log" title="Roast log">
+        <QuickEntryButton />
       </PageHeader>
 
       {quickEntry.requested ? (
@@ -169,197 +151,211 @@ export function RoastTable({ pane }: { pane?: ReactNode }) {
         />
       ) : null}
 
-      {/* No `items-start`: the columns stretch, so the ink rule runs the full
-          height of the row rather than stopping at the last table row. The
-          pane width is a CSS variable so the divider can drag it. */}
-      <div
-        ref={pane_.containerRef}
-        style={{ "--pane-w": `${pane_.width}px` } as React.CSSProperties}
-        className="lg:grid lg:grid-cols-[1fr_var(--pane-w)] lg:min-h-[660px]"
-      >
-      {/* min-w-0: a grid item's automatic minimum is its content, so without it
-          a wide row could push the track past the width the divider set. */}
-      <div className="min-w-0 lg:rule-r-ink">
-      <div className="flex items-center gap-4 px-6 pt-4 sm:px-10">
-        <input
-          value={search.q ?? ""}
-          onChange={(event) => patch({ q: event.target.value || undefined })}
-          placeholder="Search bean, origin, batch, roaster…"
-          aria-label="Search roasts"
-          className="flex-1 rule-b-ink bg-transparent py-2 text-15 outline-none"
-        />
-        {hasAnyFilter(search) ? (
-          <button
-            type="button"
-            onClick={() =>
-              void navigate({ search: {}, replace: true })
-            }
-            className="cursor-pointer rule-soft px-3 py-1.5 text-9 font-semibold tracking-label-lg whitespace-nowrap uppercase text-muted hover:border-ink hover:text-ink"
-          >
-            Clear all
-          </button>
-        ) : null}
+      <div className="mb-10 max-w-[620px]">
+        <p className="text-18 leading-[1.45] tracking-snug">
+          Search and inspect every roast record.
+        </p>
+        <p className="mt-2.5 text-13 text-muted">
+          Plan and actual stay separate. Nothing here is inferred from a curve.
+        </p>
       </div>
 
-      <div className="relative flex flex-wrap items-center gap-2 rule-b-ink px-6 pt-3 pb-3.5 sm:px-10">
-        <FilterTokens fields={fields} values={search} onChange={patch} />
-        <FilterPopover fields={fields} values={search} onApply={patch} />
-        <span className="ml-auto font-mono text-11 text-muted">
-          {connection
-            ? `${connection.totalCount} / ${connection.unfilteredCount} roasts shown`
-            : "…"}
-        </span>
-      </div>
-
-      <div
-        className={`hidden ${HEADER_GRID} rule-b-ink py-2.5 pr-6 pl-10 text-9 font-semibold tracking-caps-md uppercase text-muted lg:grid`}
-      >
-        <span>Batch</span>
-        <SortHeader label="Roasted" column={SORTABLE["roasted"]!} search={search} onClick={cycleSort} />
-        <SortHeader label="Bean / lot" column={SORTABLE["bean"]!} search={search} onClick={cycleSort} />
-        <span className="text-right">Size</span>
-        <span className="text-right">FC</span>
-        <span className="text-right">Drop</span>
-        <span className="text-right">DTR</span>
-        <span className="text-right">Cup</span>
-      </div>
-
-      {loading && !data ? <RoutePending /> : null}
-
-      {!loading && rows.length === 0 ? (
-        <div className="flex flex-col items-start gap-3.5 px-6 py-16 sm:px-10">
-          <span className="text-22 font-bold tracking-snug">
-            {search.q
-              ? `No roasts match “${search.q}”`
-              : "No roasts match these filters"}
-          </span>
-          <span className="text-13 text-muted">
-            Nothing logged for this lot yet.
-          </span>
-          <div className="flex gap-2.5 pt-1.5">
-            <button
-              type="button"
-              onClick={quickEntry.request}
-              className="cursor-pointer bg-ink px-5 py-3.5 text-10 font-semibold tracking-label-lg uppercase text-paper"
-            >
-              Log roast
-            </button>
+      {/* Eyebrow only — the page title above already says "Roast log". */}
+      <Section eyebrow="Search">
+        <div className="relative flex flex-wrap items-center gap-2.5">
+          <input
+            value={search.q ?? ""}
+            onChange={(event) => patch({ q: event.target.value || undefined })}
+            placeholder="Search coffee, origin, roast number, roaster…"
+            aria-label="Search roasts"
+            className="min-w-0 flex-1 rule-hair bg-white px-3.5 py-3 text-14 outline-none focus:border-brown"
+          />
+          <FilterPopover fields={fields} values={search} onApply={patch} />
+          {hasAnyFilter(search) ? (
             <button
               type="button"
               onClick={() => void navigate({ search: {}, replace: true })}
-              className="cursor-pointer rule-ink px-5 py-3.5 text-10 font-semibold tracking-label-lg uppercase"
+              className="cursor-pointer rule-hair px-3 py-2.5 font-mono text-10 whitespace-nowrap uppercase text-muted hover:border-ink hover:text-ink"
             >
-              Clear filters
+              Clear all
+            </button>
+          ) : null}
+        </div>
+
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <FilterTokens fields={fields} values={search} onChange={patch} />
+        </div>
+
+        <div className="mt-6 mb-2.5 flex items-center justify-between font-mono text-11 text-muted">
+          <span>
+            {connection
+              ? `${connection.totalCount} / ${connection.unfilteredCount} roasts`
+              : "…"}
+          </span>
+          <span>
+            {search.sort
+              ? `Sorted by ${search.sort} ${search.dir === "desc" ? "↓" : "↑"}`
+              : "Sorted newest first"}
+          </span>
+        </div>
+
+        {/* The one horizontally scrolling container on the page. The rule above
+            the head is ink and 2px so the ledger reads as its own object even
+            when it is scrolled halfway across. */}
+        <div className="overflow-x-auto rule-t-heavy">
+          <div
+            className={`${LEDGER_GRID} rule-b-ink py-3 font-mono text-10 tracking-mono uppercase text-muted`}
+          >
+            <span className="text-brown">Roast</span>
+            <SortHeader label="Date" column={SORTABLE["roasted"]!} search={search} onClick={cycleSort} />
+            <SortHeader label="Green lot" column={SORTABLE["bean"]!} search={search} onClick={cycleSort} />
+            <span>Process</span>
+            <span>Roaster / batch</span>
+            <span className="text-right">FC</span>
+            <span className="text-right">Drop</span>
+            <SortHeader label="DTR" column={SORTABLE["dtr"]!} search={search} onClick={cycleSort} align="right" />
+            <SortHeader label="Cup" column={SORTABLE["cup"]!} search={search} onClick={cycleSort} align="right" />
+            <span>Status</span>
+            <span />
+          </div>
+
+          {loading && !data ? <RoutePending /> : null}
+
+          {!loading && rows.length === 0 ? (
+            <div className="grid min-h-[210px] place-content-center justify-items-center gap-2 py-10 text-center">
+              {/* The query is quoted back: "nothing matches" is a different
+                  sentence from "nothing matches THIS", and the second one tells
+                  you where the typo is. */}
+              <b className="text-16">
+                {search.q
+                  ? `No roasts match \u201C${search.q}\u201D`
+                  : hasAnyFilter(search)
+                    ? "No roasts match these filters"
+                    : "No roasts yet"}
+              </b>
+              <span className="text-12 text-muted">
+                {search.q || hasAnyFilter(search)
+                  ? "No roasts match these filters."
+                  : "Your roast history will appear here."}
+              </span>
+              <div className="mt-2 flex gap-2.5">
+                <button
+                  type="button"
+                  onClick={quickEntry.request}
+                  className="cursor-pointer rule-ink bg-ink px-3.5 py-2.5 text-11 font-bold text-paper hover:bg-brown-dark"
+                >
+                  Quick entry
+                </button>
+                {hasAnyFilter(search) ? (
+                  <button
+                    type="button"
+                    onClick={() => void navigate({ search: {}, replace: true })}
+                    className="cursor-pointer rule-ink px-3.5 py-2.5 text-11 font-bold"
+                  >
+                    Clear filters
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {rows.map((node) => {
+            const meta = ROAST_STATUS_META[node.status as RoastStatusValue];
+            const score = node.cupping?.total ?? null;
+
+            return (
+              <Link
+                key={node.id}
+                to="/roasts/$roastId"
+                params={{ roastId: node.id }}
+                // Carry the current filters into the detail route. Without this
+                // the router drops them and coming back lands on an unfiltered
+                // log — which is the failure §4 exists to prevent.
+                search={true}
+                resetScroll={false}
+                className={`${LEDGER_GRID} rule-b-hair py-3.5 text-11 hover:bg-hover`}
+              >
+                <span className="font-mono">
+                  <b className="block text-18 font-bold">{node.batch}</b>
+                </span>
+                <span className="font-mono text-muted">
+                  {formatDayMonth(node.roastDate)}
+                </span>
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2">
+                    <b className="truncate font-bold">{node.greenLot.name}</b>
+                    {/* Lightweight, and only where it changes the reading: real
+                        evidence carries no badge, because it is the baseline.
+                        Anything that is NOT trustworthy evidence says so. */}
+                    {node.sourceClassification !== "REAL_ARTIFACT" ? (
+                      <SourceBadge source={node.sourceClassification} />
+                    ) : null}
+                  </span>
+                  <small className="mt-1 block text-10 text-muted">
+                    {node.greenLot.origin ?? EMPTY}
+                  </small>
+                </span>
+                <span>{node.greenLot.process ?? EMPTY}</span>
+                <span className="min-w-0">
+                  <b className="block truncate font-bold">
+                    {node.roaster?.name ?? EMPTY}
+                  </b>
+                  {/* The batch WEIGHT, not a profile name: the backend exposes
+                      `machineBatchProfileId` but no human label for it, and
+                      inventing one here would put a second name on the record
+                      the planner reads. */}
+                  <small className="mt-1 block font-mono text-10 text-muted">
+                    {node.greenInGrams
+                      ? formatGramsCompact(node.greenInGrams)
+                      : EMPTY}
+                  </small>
+                </span>
+                <span className="text-right font-mono">
+                  {node.timing.firstCrackSeconds != null
+                    ? formatClock(node.timing.firstCrackSeconds)
+                    : EMPTY}
+                </span>
+                <span className="text-right font-mono">
+                  {node.timing.dropSeconds != null
+                    ? formatClock(node.timing.dropSeconds)
+                    : EMPTY}
+                </span>
+                <span className="text-right font-mono text-muted">
+                  {formatDtr(node.metrics.dtrPct)}
+                </span>
+                <span
+                  className={`text-right font-mono text-15 font-bold ${scoreColorClass(score)}`}
+                >
+                  {score == null ? EMPTY : formatScore(score)}
+                </span>
+                <span className="flex flex-col items-start gap-1">
+                  <Badge tone={STATUS_TONE[node.status as RoastStatusValue]}>
+                    {meta.label}
+                  </Badge>
+                  {/* Promotion is a deliberate human act, never inferred from a
+                      score — so it is its own mark, not a fifth status. */}
+                  {node.isReference ? (
+                    <Badge tone="sage">Reference</Badge>
+                  ) : null}
+                </span>
+                <ChevronRight size={15} aria-hidden className="text-muted" />
+              </Link>
+            );
+          })}
+        </div>
+
+        {connection?.pageInfo.hasNextPage ? (
+          <div className="flex justify-center py-8">
+            <button
+              type="button"
+              onClick={() => void loadMore()}
+              className="cursor-pointer rule-ink px-5 py-3 text-11 font-bold uppercase hover:bg-hover"
+            >
+              Load more
             </button>
           </div>
-        </div>
-      ) : null}
-
-      {rows.map((node) => {
-        const meta = ROAST_STATUS_META[node.status as RoastStatusValue];
-        const score = node.cupping?.total ?? null;
-
-        return (
-          <Link
-            key={node.id}
-            to="/roasts/$roastId"
-            params={{ roastId: node.id }}
-            // Carry the current filters into the modal route. Without this the
-            // router drops them, and closing the modal lands on an unfiltered
-            // log — which is the failure §4 exists to prevent.
-            search={true}
-            // Selecting a row is not a page change — keep the scroll position
-            // so the table stays where you were reading it.
-            resetScroll={false}
-            className={`${ROW_GRID} items-center rule-b-hair py-3 pr-6 pl-6 hover:bg-surface lg:pl-10 ${
-              node.id === selectedId ? "bg-surface" : "bg-transparent"
-            }`}
-          >
-            <span className="font-mono text-12 text-muted">{node.batch}</span>
-            <span className="hidden font-mono text-12 lg:block">
-              {formatDayMonth(node.roastDate)}
-            </span>
-            <span className="flex flex-col gap-0.5 pr-4">
-              <span className="flex items-center gap-2">
-                <span className="text-15 font-semibold tracking-slight">
-                  {node.greenLot.name}
-                </span>
-                {/* Lightweight, and only where it changes the reading: real
-                    evidence carries no badge, because it is the baseline.
-                    Anything that is NOT trustworthy evidence says so. */}
-                {node.sourceClassification !== "REAL_ARTIFACT" ? (
-                  <SourceBadge source={node.sourceClassification} />
-                ) : null}
-              </span>
-              <span
-                className={`text-10 font-semibold tracking-label-md uppercase ${meta.colorClass}`}
-              >
-                {meta.label} · {node.greenLot.process ?? EMPTY} ·{" "}
-                {node.roaster?.name ?? EMPTY}
-              </span>
-            </span>
-            <span className="hidden text-right font-mono text-12 text-muted lg:block">
-              {node.greenInGrams ? formatGramsCompact(node.greenInGrams) : EMPTY}
-            </span>
-            <span className="hidden text-right font-mono text-12 lg:block">
-              {node.timing.firstCrackSeconds != null
-                ? formatClock(node.timing.firstCrackSeconds)
-                : EMPTY}
-            </span>
-            <span className="hidden text-right font-mono text-12 lg:block">
-              {node.timing.dropSeconds != null ? formatClock(node.timing.dropSeconds) : EMPTY}
-            </span>
-            <span className="hidden text-right font-mono text-12 lg:block">
-              {formatDtr(node.metrics.dtrPct)}
-            </span>
-            <span
-              className={`text-right font-mono text-17 font-semibold ${scoreColorClass(score)}`}
-            >
-              {score == null ? EMPTY : formatScore(score)}
-            </span>
-          </Link>
-        );
-      })}
-
-      {connection?.pageInfo.hasNextPage ? (
-        <div className="flex justify-center px-6 py-8 sm:px-10">
-          <button
-            type="button"
-            onClick={() => void loadMore()}
-            className="cursor-pointer rule-ink px-6 py-3.5 text-10 font-semibold tracking-label-lg uppercase hover:bg-signal"
-          >
-            Load more
-          </button>
-        </div>
-      ) : null}
-
-      <button
-        type="button"
-        onClick={quickEntry.request}
-        className="w-full cursor-pointer bg-ink px-5 py-4.5 text-12 font-semibold tracking-label-lg uppercase text-paper lg:hidden"
-      >
-        + Log roast
-      </button>
-      </div>
-
-      {/* `self-start` opts the pane out of stretching so it can stick; the
-          height cap gives it its own scrollbar when the roast is taller than
-          the viewport, and none at all when it fits. */}
-      {/* A container, so the pane's own contents respond to the width the
-          divider set rather than to the viewport. A 460px pane on a 1900px
-          screen is still a narrow column, and `lg:` cannot see that. */}
-      <div className="@container relative min-w-0 lg:sticky lg:top-0 lg:max-h-screen lg:self-start lg:overflow-y-auto lg:[scrollbar-gutter:stable]">
-        {/* Sits over the ink rule. 9px of grab area for a 1px line, because a
-            1px target is not a target. */}
-        <div
-          {...pane_.handleProps}
-          onDoubleClick={pane_.reset}
-          title="Drag to resize · double-click to reset"
-          className="absolute inset-y-0 -left-1 z-10 hidden w-2.5 cursor-col-resize hover:bg-brass/30 focus-visible:bg-brass/40 lg:block"
-        />
-        {pane}
-      </div>
-      </div>
+        ) : null}
+      </Section>
     </div>
   );
 }
@@ -395,12 +391,16 @@ function SortHeader({
 type Facets = Record<string, { value: string; label: string; count: number }[]>;
 
 /**
- * The design's `FIELDS`, in its order and with nothing added.
+ * The filterable fields, and nothing the backend cannot actually filter on.
  *
- * There is deliberately no "Bean / lot" field: the design filters to a lot
- * through the search box, which is what the green-lot sheet's "See its roasts"
- * writes. A sixth field here would be an invention, and the `bean` search param
- * would have two owners.
+ * The redesign's filter menu also lists MachineBatchProfile, cup goal, cupping
+ * status and reference/decision. None of those are in `RoastListRequest.filter`
+ * or in the facets the list endpoint returns, so they are NOT offered here — a
+ * filter that silently narrows nothing is worse than an absent one. See the
+ * migration notes; each needs a server-side facet before it can appear.
+ *
+ * There is deliberately no "Bean / lot" field: the log filters to a lot through
+ * the search box, which is what the green-lot sheet's "See its roasts" writes.
  */
 function toFilterFields(data: Facets | undefined): FilterField[] {
   const facets = data;
@@ -414,8 +414,8 @@ function toFilterFields(data: Facets | undefined): FilterField[] {
       label: "Status",
       kind: "list",
       // Slug for the URL, label from the entity table rather than the server's
-      // — the design reads these off its own STATUS map, and the four words
-      // are a display decision the schema has no opinion about.
+      // — the four words are a display decision the schema has no opinion
+      // about.
       options: (facets?.["statuses"] ?? []).map((option) => ({
         ...option,
         value: option.value.toLowerCase(),

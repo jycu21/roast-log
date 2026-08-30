@@ -19,7 +19,7 @@ describe("roast log", () => {
   it("renders the seeded log newest first, with no sort in the URL", async () => {
     const { router } = renderApp("/roasts");
 
-    await screen.findByText("14 / 14 roasts shown");
+    await screen.findByText("14 / 14 roasts");
     // The tab default is applied in the query layer, never written to the URL.
     expect(router.state.location.search).toEqual({});
     expect(rows()[0]).toHaveTextContent("Kenya Kiambu AA");
@@ -28,13 +28,13 @@ describe("roast log", () => {
   it("opens a filtered log straight from the URL", async () => {
     renderApp("/roasts?bean=kenya-kiambu-aa");
 
-    await screen.findByText("3 / 14 roasts shown");
+    await screen.findByText("3 / 14 roasts");
     expect(rows()).toHaveLength(3);
   });
 
   it("AND-s different fields and OR-s values within one", async () => {
     renderApp("/roasts?bean=kenya-kiambu-aa,ethiopia-guji-uraga");
-    await screen.findByText("7 / 14 roasts shown");
+    await screen.findByText("7 / 14 roasts");
   });
 
   it("round-trips a status filter through the URL", async () => {
@@ -43,7 +43,7 @@ describe("roast log", () => {
     // so the popover is now the only way in — and it writes the same param.
     const user = userEvent.setup();
     const { router } = renderApp("/roasts");
-    await screen.findByText("14 / 14 roasts shown");
+    await screen.findByText("14 / 14 roasts");
 
     await user.click(screen.getByRole("button", { name: /Add filter/i }));
     await user.click(await screen.findByRole("button", { name: "Status" }));
@@ -55,21 +55,21 @@ describe("roast log", () => {
     await waitFor(() =>
       expect(router.state.location.search).toMatchObject({ status: "cupped" }),
     );
-    await screen.findByText("11 / 14 roasts shown");
+    await screen.findByText("11 / 14 roasts");
 
     // Clear again, so this test leaves the log the way it found it.
     await user.click(screen.getByRole("button", { name: "Clear all" }));
-    await screen.findByText("14 / 14 roasts shown");
+    await screen.findByText("14 / 14 roasts");
   });
 
   it("cycles a column through asc, desc and back to no sort at all", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/roasts");
-    await screen.findByText("14 / 14 roasts shown");
+    await screen.findByText("14 / 14 roasts");
 
-    // Roasted and Bean are the only sortable headers — the design leaves DTR
-    // and Cup as plain text.
-    const roasted = screen.getByRole("button", { name: "Sort by Roasted" });
+    // Date, Green lot, DTR and Cup sort; the rest are plain text because the
+    // server has no ordering for them.
+    const roasted = screen.getByRole("button", { name: "Sort by Date" });
 
     await user.click(roasted);
     await waitFor(() =>
@@ -100,7 +100,7 @@ describe("roast log", () => {
 
   it("actually reorders the rows when sorted, not just the URL", async () => {
     renderApp("/roasts?sort=score&dir=desc");
-    await screen.findByText("14 / 14 roasts shown");
+    await screen.findByText("14 / 14 roasts");
 
     // Batch 08 scored 88.00 — the highest in the seed.
     await waitFor(() =>
@@ -111,7 +111,7 @@ describe("roast log", () => {
   it("removes one token without disturbing the others", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/roasts?process=washed,natural&status=cupped");
-    await screen.findByText(/roasts shown/);
+    await screen.findByText(/roasts/);
 
     await user.click(screen.getByRole("button", { name: "Remove Process Washed" }));
 
@@ -126,54 +126,55 @@ describe("roast log", () => {
   it("clears every filter at once", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/roasts?bean=kenya-kiambu-aa&q=kenya");
-    await screen.findByText(/roasts shown/);
+    await screen.findByText(/roasts/);
 
     await user.click(screen.getByRole("button", { name: "Clear all" }));
 
     await waitFor(() => expect(router.state.location.search).toEqual({}));
-    await screen.findByText("14 / 14 roasts shown");
+    await screen.findByText("14 / 14 roasts");
   });
 
   it("degrades a malformed URL instead of throwing", async () => {
     renderApp("/roasts?sort=vibes&dir=sideways&from=last-tuesday&bean=,,,");
 
     // Every bad param is dropped by `.catch(undefined)`; the log still opens.
-    await screen.findByText("14 / 14 roasts shown");
+    await screen.findByText("14 / 14 roasts");
     expect(screen.queryByText("This page could not load.")).toBeNull();
   });
 
-  it("keeps the filters alive while a roast is selected", async () => {
+  it("keeps the filters alive through a roast and back", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/roasts?bean=kenya-kiambu-aa");
-    await screen.findByText("3 / 14 roasts shown");
+    await screen.findByText("3 / 14 roasts");
 
     await user.click(rows()[0]!);
 
-    // The pane replaced the overlay (the design's two-column layout), so this
-    // asserts the pane's own eyebrow rather than a dialog role.
-    //
-    // waitFor, not a bare findByText: the FIRST selection swaps the index
-    // route's fallback pane for the $roastId route, so the node carrying this
-    // text is destroyed and rebuilt. findByText can resolve against the
-    // outgoing node microseconds before it detaches. Row-to-row selection
-    // afterwards is only a param change and does not remount.
+    // A roast REPLACES the ledger now — eleven columns do not fit beside a
+    // detail pane — so the table is gone and the roast is on screen.
     await waitFor(() =>
       expect(screen.getByText(/Batch 14 · 01 AUG/)).toBeInTheDocument(),
     );
 
-    // The schema lives on the parent route, so the child inherits it — the
-    // filter is still in the URL and the table beside it is still filtered.
+    // The schema lives on the parent route, so the child inherits it: the
+    // filter is still in the URL while the roast is open.
     expect(router.state.location.search).toMatchObject({
       bean: "kenya-kiambu-aa",
     });
-    expect(screen.getByText("3 / 14 roasts shown")).toBeInTheDocument();
+
+    // And going back lands on the SAME filtered view, which is the whole point
+    // of keeping the state in the URL.
+    await user.click(screen.getByRole("link", { name: /Back to the log/ }));
+    expect(await screen.findByText("3 / 14 roasts")).toBeInTheDocument();
+    expect(router.state.location.search).toMatchObject({
+      bean: "kenya-kiambu-aa",
+    });
   });
 
-  it("shows the newest roast in the pane before anything is clicked", async () => {
+  it("shows the ledger, not a roast, until a row is chosen", async () => {
     renderApp("/roasts");
-    // The design's `sel` falls back to rows[0]; the pane is never blank while
-    // the log has rows.
-    expect(await screen.findByText(/Batch 14 · 01 AUG/)).toBeInTheDocument();
+    await screen.findByText("14 / 14 roasts");
+    // No auto-selection: the log opens as a log.
+    expect(screen.queryByText(/Batch 14 · 01 AUG/)).toBeNull();
   });
 
   it("404s on a roast id that is not in the log", async () => {
@@ -184,7 +185,7 @@ describe("roast log", () => {
   it("reads a date range as one token, and says which end is set", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/roasts?from=2026-07-24&to=2026-08-01");
-    await screen.findByText(/roasts shown/);
+    await screen.findByText(/roasts/);
 
     expect(screen.getByText("is between")).toBeInTheDocument();
     // One chip covering both ends, not one per param.
@@ -203,7 +204,7 @@ describe("roast log", () => {
 
   it("says 'is after' when only the start of the range is set", async () => {
     renderApp("/roasts?from=2026-07-24");
-    await screen.findByText(/roasts shown/);
+    await screen.findByText(/roasts/);
     expect(screen.getByText("is after")).toBeInTheDocument();
   });
 
@@ -213,6 +214,6 @@ describe("roast log", () => {
     expect(
       await screen.findByText("No roasts match \u201Czzzznothing\u201D"),
     ).toBeInTheDocument();
-    expect(screen.getByText("0 / 14 roasts shown")).toBeInTheDocument();
+    expect(screen.getByText("0 / 14 roasts")).toBeInTheDocument();
   });
 });

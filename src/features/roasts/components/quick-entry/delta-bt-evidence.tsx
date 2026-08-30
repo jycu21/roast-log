@@ -46,7 +46,7 @@ export function DeltaBtEvidence({
 
   return (
     <div className="flex flex-col gap-1.5 px-6 pb-3.5 sm:px-8">
-      <Line label="Approved" group={approved} tone="text-brass" />
+      <Line label="Approved" group={approved} tone="text-brown" />
       <Line label="Rejected · under" group={rejectedUnder} tone="text-muted" />
       <Line label="Rejected · over" group={rejectedOver} tone="text-muted" />
 
@@ -58,7 +58,7 @@ export function DeltaBtEvidence({
           <button
             type="button"
             onClick={() => onAdopt(suggestion)}
-            className="cursor-pointer rule-ink bg-transparent px-2.5 py-1 text-9 font-semibold tracking-label-md uppercase hover:bg-signal"
+            className="cursor-pointer rule-ink bg-transparent px-2.5 py-1 text-9 font-semibold tracking-label-md uppercase hover:bg-hover"
           >
             Use suggested range
           </button>

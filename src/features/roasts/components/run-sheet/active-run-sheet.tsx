@@ -127,7 +127,7 @@ export function ActiveRunSheet({
     <div className="flex min-h-screen flex-col bg-paper">
       <div className="grid grid-cols-[1fr_auto] items-start gap-5 rule-b-heavy px-6 pt-5 pb-4 sm:px-8">
         <div className="flex flex-col gap-1.5">
-          <span className="text-9 font-semibold tracking-caps-md uppercase text-brass">
+          <span className="text-9 font-semibold tracking-caps-md uppercase text-brown">
             {mode === "READY"
               ? "Run sheet · ready"
               : mode === "ACTIVE"
@@ -427,7 +427,7 @@ function FinishedPanel({
   const abort = eventFor(events, "ABORT");
   return (
     <section className="flex flex-col items-start gap-3.5 rule-b-ink px-6 py-6 sm:px-8">
-      <span className="text-22 font-bold tracking-snug text-brass">
+      <span className="text-22 font-bold tracking-snug text-brown">
         {abort ? "Roast aborted." : "Dropped."}
       </span>
       <p className="max-w-140 text-13 text-muted">

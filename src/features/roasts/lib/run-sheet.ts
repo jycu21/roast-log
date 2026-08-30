@@ -176,7 +176,7 @@ export function buildRunSheet({
     // Brass when it came from a real roast, amber when there is no plan at all
     // — the reader should know at a glance how much to trust the sheet.
     derivationToneClass: reference
-      ? "text-brass"
+      ? "text-brown"
       : plan.saved
         ? "text-muted"
         : "text-status-resting",

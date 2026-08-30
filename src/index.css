@@ -14,7 +14,7 @@ html {
 
 /* ---------------------------------------------------------------------------
    Design tokens, ported from Roast Log.dc.html (Claude Design).
-   Swiss-minimalist: Müller-Brockmann grid, 1/2/3px rules, brass accent,
+   Swiss-minimalist: Müller-Brockmann grid, 1/2/3px rules, brown accent,
    IBM Plex Mono for anything numeric.
 
    The type scale and colour palette are CLOSED SETS — the defaults are cleared
@@ -26,36 +26,50 @@ html {
   /* -- Palette ------------------------------------------------------------ */
   --color-*: initial;
 
-  --color-ink: #111110; /* primary text, heavy rules, filled buttons */
-  --color-paper: #f2f1ee; /* page ground */
-  --color-brass: #9c7c33; /* accent: eyebrows, keep-threshold scores */
-  --color-signal: #ffe01b; /* score panels, active cupping affordances */
-  --color-signal-rule: #d6bc18; /* separators inside a signal panel */
-  --color-signal-ink: #6b5c10; /* muted text on signal */
+  --color-ink: #211f1b; /* primary text, heavy rules, filled buttons */
+  --color-paper: #f4f1ea; /* page ground */
+  --color-white: #fbfaf7; /* raised cards and inputs sitting on the paper */
 
-  --color-muted: #6e6c64; /* secondary text, column headers */
+  /* The accent. Brown carries emphasis, brown-dark is its pressed/link state.
+     Sage and blue are the two secondary evidence tones — sage for something
+     established, blue for something configured. Nothing here is decorative:
+     a colour on this page is a claim about where a number came from. */
+  --color-brown: #8a5035;
+  --color-brown-dark: #623822;
+  --color-sage: #607765;
+  --color-blue: #61768d;
+
+  /* Badge borders. A source badge is a hairline box in its own hue, and the
+     text colour is too dark to double as the border without shouting. */
+  --color-brown-rule: #c9a895;
+  --color-sage-rule: #aebcad;
+  --color-blue-rule: #afbdc9;
+
+  --color-muted: #726f67; /* secondary text, column headers */
   --color-slate: #4a4842; /* filter menu idle text */
-  --color-dim: #9a968a; /* empty states, inactive tabs */
-  --color-faint: #b4b0a6; /* placeholder units, unscored */
-  --color-bar: #b9b4a6; /* idle score bar fill */
-  --color-ring: #b8b4a9; /* radio ring, unselected */
-  --color-flag: #e8140c; /* out of range: comparison strip, stalled roasts */
+  --color-dim: #9b978e; /* empty states, inactive tabs, version stamp */
+  --color-faint: #b4afa4; /* placeholder units, unscored */
+  --color-bar: #bdb7a9; /* idle score bar fill */
+  --color-ring: #b9b3a7; /* radio ring, unselected */
+  --color-flag: #9a3d2f; /* abort, out of range */
 
-  --color-hair: #dddad1; /* 1px row separators */
-  --color-soft: #cfccc2; /* 1px input underlines, nav dividers */
-  --color-surface: #e9e7e0; /* hover ground, inset panels */
-  --color-chip: #edeae1; /* active filter token ground */
-  --color-track: #e2dfd6; /* score bar track */
+  --color-hair: #d8d3c9; /* 1px row separators — the design's `--rule` */
+  --color-soft: #cfc9bd; /* 1px input underlines, nav dividers */
+  --color-surface: #ebe7de; /* sidebar ground, notices, inset panels */
+  --color-hover: #eeeae2; /* row hover — one step off the paper, no more */
+  --color-chip: #e3ded4; /* active tab / segmented-control ground */
+  --color-track: #e2ddd2; /* score bar track */
+  --color-nav: #e1dbd0; /* active sidebar item */
 
-  --color-white: #ffffff;
   --color-transparent: transparent;
 
-  /* Roast status — draft/resting are their own hues; ready is brass,
-     cupped is ink. Kept as tokens so the four surfaces cannot disagree. */
+  /* Roast status. Resting is brown because it is waiting on the roaster;
+     ready is sage because it is work that can be done now; cupped is ink
+     because it is finished. Kept as tokens so the surfaces cannot disagree. */
   --color-status-draft: #8a8a80;
-  --color-status-resting: #8a6d1f;
-  --color-status-ready: #9c7c33;
-  --color-status-cupped: #111110;
+  --color-status-resting: #8a5035;
+  --color-status-ready: #607765;
+  --color-status-cupped: #211f1b;
 
   /* -- Type --------------------------------------------------------------- */
   --font-sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -77,35 +91,47 @@ html {
   --text-18: 18px;
   --text-19: 19px;
   --text-20: 20px;
+  --text-21: 21px;
   --text-22: 22px;
+  --text-25: 25px;
   --text-26: 26px;
   --text-30: 30px;
   --text-32: 32px;
   --text-34: 34px;
   --text-36: 36px;
   --text-38: 38px;
+  --text-39: 39px;
   --text-40: 40px;
+  --text-42: 42px;
+  --text-48: 48px;
   --text-56: 56px;
+  --text-60: 60px;
 
   --tracking-*: initial;
-  --tracking-display: -0.035em; /* 56px page titles */
-  --tracking-title: -0.03em; /* 34–38px */
-  --tracking-heading: -0.025em; /* 26–32px */
-  --tracking-snug: -0.02em; /* 22px */
-  --tracking-tight: -0.015em; /* 18px */
+  --tracking-hero: -0.055em; /* 39px topline title */
+  --tracking-display: -0.06em; /* 42px page display titles */
+  --tracking-title: -0.04em; /* 25px card and machine headings */
+  --tracking-heading: -0.035em; /* 21px section headings */
+  --tracking-snug: -0.02em; /* 18px, brand */
+  --tracking-tight: -0.015em;
   --tracking-slight: -0.01em; /* 15px row names */
   --tracking-normal: 0;
+  --tracking-badge: 0.07em; /* source badges */
+  --tracking-mono: 0.08em; /* monospace field labels, date stamps */
   --tracking-label: 0.1em;
   --tracking-label-md: 0.12em;
+  --tracking-eyebrow: 0.13em; /* the eyebrow above every title */
   --tracking-label-lg: 0.14em;
   --tracking-caps: 0.16em;
   --tracking-caps-md: 0.18em;
   --tracking-caps-lg: 0.2em;
   --tracking-caps-xl: 0.22em;
 
-  /* The one shadow in the system — a hard offset block, no blur, under the
-     click-to-open (i) panels. Not a soft drop shadow; the grid has no depth. */
-  --shadow-panel: 6px 6px 0 rgb(17 17 16 / 0.12);
+  /* The one shadow in the system — used by the filter menu and the quick-entry
+     modal, which float above the grid. Everything flat on the page has none. */
+  --shadow-panel: 0 12px 24px rgb(33 31 27 / 0.13);
+  --shadow-modal: 0 20px 60px rgb(33 31 27 / 0.2);
+  --shadow-drawer: 8px 0 20px rgb(33 31 27 / 0.13);
 
   /* -- Rules -------------------------------------------------------------- */
   /* Pinned as tokens rather than ad-hoc border-2: the grid falls apart fast
@@ -175,11 +201,11 @@ html {
   border-bottom: var(--rule-heavy) solid var(--color-ink);
 }
 
-@utility rule-b-signal {
-  border-bottom: var(--rule-hair) solid var(--color-signal-rule);
+@utility rule-t-brown {
+  border-top: var(--rule-hair) solid var(--color-brown);
 }
-@utility rule-t-signal {
-  border-top: var(--rule-hair) solid var(--color-signal-rule);
+@utility rule-l-brown {
+  border-left: var(--rule-tab) solid var(--color-brown);
 }
 
 /* Mobile detail tabs: 3px underline, transparent when inactive. */
@@ -224,8 +250,8 @@ html {
   }
 
   ::selection {
-    background: var(--color-signal);
-    color: var(--color-ink);
+    background: var(--color-brown);
+    color: var(--color-white);
   }
 
   /* The design draws its own focus affordances via rules; keep a visible

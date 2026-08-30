@@ -6,13 +6,13 @@ import { SOURCE_LABEL } from "../../lib/source-label";
  *
  * An unknown historical roast must not look identical to trusted real evidence
  * — that is the whole reason this exists. It stays LIGHTWEIGHT: a short token,
- * no sentence, no colour beyond the palette's existing muted/brass split. The
+ * no sentence, no colour beyond the palette's existing muted/brown split. The
  * explanation belongs on Roast Detail, not in every row of a list.
  */
 /** Brass marks evidence; muted marks everything that is not. */
 const TONE: Record<SourceClassification, string> = {
-  REAL_ARTIFACT: "border-brass text-brass",
-  MANUALLY_ATTESTED_REAL: "border-brass text-brass",
+  REAL_ARTIFACT: "border-brown text-brown",
+  MANUALLY_ATTESTED_REAL: "border-brown text-brown",
   DEMO_FIXTURE: "rule-soft text-dim",
   GENERATED_EXAMPLE: "rule-soft text-dim",
   UNVERIFIED_HISTORICAL: "rule-soft text-muted",

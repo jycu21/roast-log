@@ -18,7 +18,7 @@ import { queryRoasts } from "../../../test/db";
  *  user does rather than navigating to a URL it no longer has. */
 async function openQuickEntry(user: ReturnType<typeof userEvent.setup>) {
   renderApp("/roasts");
-  await user.click(await screen.findByRole("button", { name: "Log roast" }));
+  await user.click(await screen.findByRole("button", { name: "Quick entry" }));
   return screen.findByPlaceholderText("Search your green lots…");
 }
 
@@ -61,7 +61,7 @@ describe("logging a roast", () => {
 
     // The list field is keyed by filter + sort, so the unfiltered entry gets
     // the new row prepended and every filtered entry is dropped to re-read.
-    await screen.findByText("15 / 15 roasts shown");
+    await screen.findByText("15 / 15 roasts");
 
     const lot = queryRoasts({ first: 1 }).edges[0]?.node.greenLot;
     expect(lot?.name).toBe("Kenya Kiambu AA");

@@ -152,7 +152,13 @@ describe("the curve screenshot", () => {
     );
 
     // No plotted series, no rate of rise, no extracted milestone.
-    expect(document.querySelector("svg")).toBeNull();
+    // Icons are not data. Every decorative glyph in the shell is an inline
+    // <svg class="lucide">, so the assertion scopes to anything that is NOT
+    // one — a plotted series, an axis, a sparkline.
+    const plotted = Array.from(document.querySelectorAll("svg")).filter(
+      (node) => !node.classList.contains("lucide"),
+    );
+    expect(plotted).toEqual([]);
     expect(document.querySelector("canvas")).toBeNull();
     expect(screen.queryByText(/rate of rise|\bRoR\b|detected|extracted/i)).toBeNull();
     const review = empiricalStore.reviewFor(ROAST);

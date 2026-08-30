@@ -18,7 +18,7 @@ import type { ResolvedPlan } from "./roast-plan";
  * The comparison strip — planned versus actual.
  *
  * A ledger row on roast details, under Green in | Roasted out | Weight loss,
- * separated by a 2px top rule. Four cells, brass when good, flag red when out
+ * separated by a 2px top rule. Four cells, brown when good, flag red when out
  * of range.
  *
  * WEIGHT LOSS IS NEVER FLAGGED. It is present as a cross-check only — it is an
@@ -34,7 +34,7 @@ import type { ResolvedPlan } from "./roast-plan";
 export type StripTone = "good" | "flag" | "muted" | "neutral";
 
 const TONE_CLASS: Record<StripTone, string> = {
-  good: "text-brass",
+  good: "text-brown",
   flag: "text-flag",
   muted: "text-dim",
   neutral: "text-ink",
@@ -168,7 +168,7 @@ export function comparisonStrip(
       subTone: dbtTone,
     },
     {
-      // Cross-check only. Never brass, never flagged — see the note above.
+      // Cross-check only. Never brown, never flagged — see the note above.
       label: "Weight loss",
       value: loss === undefined ? EMPTY : `${loss.toFixed(1)}%`,
       sub: "cross-check",

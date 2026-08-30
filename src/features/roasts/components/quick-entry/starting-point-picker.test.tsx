@@ -98,7 +98,7 @@ beforeEach(() => resetDb());
 const openPlanFor = async (lotName: string) => {
   const user = userEvent.setup();
   renderApp("/roasts");
-  await user.click(await screen.findByRole("button", { name: /^log roast$/i }));
+  await user.click(await screen.findByRole("button", { name: /^quick entry$/i }));
   const dialog = await screen.findByRole("dialog");
   await user.type(
     within(dialog).getByPlaceholderText(/search your green lots/i),

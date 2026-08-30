@@ -35,3 +35,7 @@ dist-ssr
 .tanstack/
 .wrangler/
 .pnpm-store/
+
+# The supplied Next.js redesign, kept locally as the visual reference for the
+# UI migration. It is NOT a second application — nothing in src/ imports it.
+roast-log(1)/

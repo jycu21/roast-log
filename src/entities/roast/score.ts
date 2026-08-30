@@ -15,7 +15,7 @@ export function scoreColorClass(
   keepThreshold = KEEP_THRESHOLD,
 ): string {
   if (score == null) return "text-faint";
-  if (score >= keepThreshold) return "text-brass";
+  if (score >= keepThreshold) return "text-brown";
   if (score < MISS_THRESHOLD) return "text-dim";
   return "text-ink";
 }

@@ -24,7 +24,7 @@ export function RouteNotFound({
 }) {
   return (
     <div className="flex min-h-[50vh] flex-col items-start justify-center gap-5 px-10 py-16">
-      <span className="text-11 font-semibold tracking-caps-xl uppercase text-brass">
+      <span className="text-11 font-semibold tracking-caps-xl uppercase text-brown">
         404
       </span>
       <h1 className="max-w-[18ch] text-40 leading-[0.95] font-bold tracking-title">
@@ -35,7 +35,7 @@ export function RouteNotFound({
       ) : null}
       <Link
         to="/roasts"
-        className="cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass"
+        className="cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brown-dark"
       >
         Back to the log
       </Link>

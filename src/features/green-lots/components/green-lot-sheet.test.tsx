@@ -76,7 +76,7 @@ describe("the lot sheet", () => {
     await waitFor(() =>
       expect(router.state.location.search).toEqual({ q: "Kenya Kiambu AA" }),
     );
-    expect(await screen.findByText("3 / 14 roasts shown")).toBeInTheDocument();
+    expect(await screen.findByText("3 / 14 roasts")).toBeInTheDocument();
   });
 
   it("will not save a lot with no name", async () => {

@@ -15,9 +15,9 @@ import { api } from "../../../../shared/api/client";
  */
 const openQuickEntry = async (user: ReturnType<typeof userEvent.setup>) => {
   renderApp("/roasts");
-  // Exact: the mobile foot button reads "+ Log roast" and both trees render
+  // Exact: one Quick entry button per page, in the masthead.
   // in jsdom, so a loose matcher finds two.
-  await user.click(await screen.findByRole("button", { name: "Log roast" }));
+  await user.click(await screen.findByRole("button", { name: "Quick entry" }));
   return screen.findByRole("dialog");
 };
 

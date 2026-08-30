@@ -1,11 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Worklist } from "../features/worklist/components/worklist";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 /**
- * §2's feature list omits `worklist/` while §8's build order includes it as
- * step 4. Read as a feature: the four tabs are the four features, and the
- * worklist is one of the four tabs.
+ * The todo board used to be its own tab. The redesign folds it into Home, and
+ * this stays so that a bookmark or a pasted link from before the move still
+ * lands somewhere correct.
  */
 export const Route = createFileRoute("/worklist")({
-  component: Worklist,
+  beforeLoad: () => {
+    throw redirect({ to: "/", replace: true });
+  },
 });

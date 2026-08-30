@@ -83,7 +83,7 @@ export function advisorCard(input: AdvisorInput): AdvisorCard | null {
           : null,
     stateToneClass:
       state === "ACCEPTED"
-        ? "text-brass"
+        ? "text-brown"
         : state === "DISMISSED"
           ? "text-dim"
           : null,

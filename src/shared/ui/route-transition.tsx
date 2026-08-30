@@ -123,7 +123,7 @@ function Curtain({
           same baseline. When the curtain lifts, the title does not move. */}
       <div className="grid grid-cols-[1fr_auto] items-end gap-4 rule-b-heavy px-6 pt-8 pb-6 sm:gap-6 sm:px-10 sm:pt-9">
         <div className="flex flex-col gap-2.5">
-          <span className="text-11 font-semibold tracking-caps-xl uppercase text-brass">
+          <span className="text-11 font-semibold tracking-caps-xl uppercase text-brown">
             Loading
           </span>
           <div className="text-34 leading-[0.9] font-bold tracking-display sm:text-56">
@@ -162,7 +162,7 @@ const stagger = (t: number, index: number, count: number) =>
 const GROUNDS = {
   surface: "bg-surface",
   hair: "bg-hair",
-  signal: "bg-signal",
+  accent: "bg-chip",
   ink: "bg-ink",
 } as const;
 
@@ -215,12 +215,12 @@ function Comb({ t }: { t: number }) {
   );
 }
 
-/** Todo: the three-column board, signal column and all. */
+/** Home: the todo board, emphasised column and all. */
 function BoardWipe({ t }: { t: number }) {
   const columns = [
-    { cards: 3, signal: false },
-    { cards: 2, signal: false },
-    { cards: 2, signal: true },
+    { cards: 3, accent: false },
+    { cards: 2, accent: false },
+    { cards: 2, accent: true },
   ];
 
   return (
@@ -229,7 +229,7 @@ function BoardWipe({ t }: { t: number }) {
         <div
           key={index}
           className={`flex flex-col gap-6 rule-r-ink rule-b-hair px-6 py-7 last:border-r-0 sm:px-8 ${
-            column.signal ? "bg-signal" : ""
+            column.accent ? "bg-surface" : ""
           }`}
         >
           <Block
@@ -335,7 +335,7 @@ function RowsWipe({ t, pane }: { t: number; pane: boolean }) {
               height="h-3.5"
               // One row lit, the way the real table marks the roast that wants
               // attention. A skeleton with no accent reads as dead.
-              tone={row === 2 ? "signal" : "hair"}
+              tone={row === 2 ? "accent" : "hair"}
             />
           </div>
         ))}
@@ -350,7 +350,7 @@ function RowsWipe({ t, pane }: { t: number; pane: boolean }) {
             <Block t={t} index={4} count={count} cell="w-[86%]" height="h-2.5" tone="hair" />
             <Block t={t} index={5} count={count} cell="w-[54%]" height="h-2.5" tone="hair" />
           </div>
-          <Block t={t} index={6} count={count} cell="w-[40%]" height="h-14" tone="signal" />
+          <Block t={t} index={6} count={count} cell="w-[40%]" height="h-14" tone="accent" />
         </div>
       ) : null}
     </div>

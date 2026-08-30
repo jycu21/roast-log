@@ -17,5 +17,5 @@
       }
     }
   ],
-  "ignorePatterns": ["src/routeTree.gen.ts", "dist/**"]
+  "ignorePatterns": ["src/routeTree.gen.ts", "dist/**", "roast-log(1)/**"]
 }

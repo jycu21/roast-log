@@ -72,10 +72,10 @@ describe("outcome toggle", () => {
 });
 
 describe("outcome hint", () => {
-  it("says a primary is required, in brass, until one is picked", () => {
+  it("says a primary is required, in brown, until one is picked", () => {
     expect(outcomeHint(EMPTY_OUTCOME)).toEqual({
       text: "primary outcome required to save",
-      toneClass: "text-brass",
+      toneClass: "text-brown",
     });
   });
 

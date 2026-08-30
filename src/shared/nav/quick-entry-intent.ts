@@ -1,10 +1,10 @@
 import { createContext, useContext } from "react";
 
 /**
- * "Log roast" sits on two pages owned by two different features.
+ * "Quick entry" sits in every masthead, on pages owned by different features.
  *
- * The design puts the button on Today and on the roast log, and both open the
- * same overlay. Features never import each other (§2), so the worklist cannot
+ * The design puts the button in every section's masthead, and all of them open
+ * the same overlay. Features never import each other (§2), so Home cannot
  * render the roast feature's form — and the form is state, not a route, so
  * there is no URL to link at either.
  *

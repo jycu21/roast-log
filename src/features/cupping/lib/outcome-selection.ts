@@ -58,7 +58,7 @@ export function outcomeHint(selection: OutcomeSelection): {
   if (!primary) {
     return {
       text: "primary outcome required to save",
-      toneClass: "text-brass",
+      toneClass: "text-brown",
     };
   }
   return {

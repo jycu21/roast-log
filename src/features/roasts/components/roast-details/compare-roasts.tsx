@@ -79,7 +79,7 @@ export function CompareRoasts({
     <Modal onDismiss={onDismiss} labelledBy="compare-title" width="max-w-[720px]">
       <div className="grid grid-cols-[1fr_auto] items-end gap-5 rule-b-heavy px-6 pt-6 pb-5 sm:px-8">
         <div className="flex flex-col gap-2">
-          <span className="text-9 font-semibold tracking-caps-md uppercase text-brass">
+          <span className="text-9 font-semibold tracking-caps-md uppercase text-brown">
             Controlled comparison
           </span>
           <h2 id="compare-title" className="text-30 leading-none font-bold tracking-heading">

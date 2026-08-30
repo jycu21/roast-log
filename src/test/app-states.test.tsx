@@ -27,7 +27,7 @@ describe("application states", () => {
     renderApp("/roasts");
 
     expect(await screen.findByText("Loading…")).toBeInTheDocument();
-    await screen.findByText("14 / 14 roasts shown");
+    await screen.findByText("14 / 14 roasts");
   });
 
   it("renders a failure state instead of an empty table when a REST read fails", async () => {
@@ -74,39 +74,41 @@ describe("application states", () => {
     expect(await screen.findByText("No such page.")).toBeInTheDocument();
   });
 
-  it("opens on the worklist rather than a blank home page", async () => {
+  it("opens on Home rather than a blank page", async () => {
     const { router } = renderApp("/");
-    await waitFor(() =>
-      expect(router.state.location.pathname).toBe("/worklist"),
-    );
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Todo" }),
+      await screen.findByRole("heading", { level: 1, name: "Home" }),
     ).toBeInTheDocument();
   });
 
-  it("renders the worklist columns the server decided on", async () => {
-    renderApp("/worklist");
-
-    expect(await screen.findByText("Needs details")).toBeInTheDocument();
-    expect(screen.getByText("Resting")).toBeInTheDocument();
-    expect(screen.getByText("Ready to cup")).toBeInTheDocument();
-
-    // One draft, one resting, one ready in the seed. The bean also appears in
-    // the "average score by lot" panel below the board, so this asserts the
-    // card rather than the name — and scopes to the desktop tree, because the
-    // mobile board renders the same items alongside it (the breakpoint is CSS,
-    // which jsdom does not apply).
-    const board = document.querySelector('[data-layout="board-desktop"]');
-    expect(board).not.toBeNull();
+  it("still resolves the old worklist URL, which links point at", async () => {
+    const { router } = renderApp("/worklist");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     expect(
-      within(board as HTMLElement).getByRole("link", {
-        name: /14\s*Kenya Kiambu AA/,
-      }),
+      await screen.findByRole("heading", { level: 1, name: "Home" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders the work items the server decided on", async () => {
+    renderApp("/");
+
+    // One draft, one resting, one ready in the seed. Each carries the kind the
+    // SERVER assigned it, never a client-side partition of roast status.
+    const todo = await screen.findByRole("region", { name: "Todo" });
+    expect(within(todo).getByText("Needs details")).toBeInTheDocument();
+    expect(within(todo).getByText("Resting")).toBeInTheDocument();
+    expect(within(todo).getByText("Ready to cup")).toBeInTheDocument();
+
+    // The bean also appears in the "average score by lot" panel further down,
+    // so this scopes to the list rather than to the name.
+    expect(
+      within(todo).getByRole("link", { name: /Kenya Kiambu AA · Roast 14/ }),
     ).toBeInTheDocument();
   });
 
   it("shows the two summary panels under the board", async () => {
-    renderApp("/worklist");
+    renderApp("/");
 
     expect(await screen.findByText("Recently cupped")).toBeInTheDocument();
     expect(screen.getByText("Average score by lot")).toBeInTheDocument();

@@ -1,11 +1,11 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { Home } from "../features/worklist/components/home";
 
 /**
- * There is no home page — the app opens on the worklist, which is the question
- * the user actually has ("what needs doing today?").
+ * Home is the first item in the sidebar and the app's root, so it is the root
+ * route rather than a redirect to a sibling. `/worklist` still resolves — see
+ * that route — because links to it exist.
  */
 export const Route = createFileRoute("/")({
-  beforeLoad: () => {
-    throw redirect({ to: "/worklist", replace: true });
-  },
+  component: Home,
 });

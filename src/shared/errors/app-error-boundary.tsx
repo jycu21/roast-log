@@ -16,7 +16,7 @@ export function AppErrorBoundary({
 
   return (
     <div className="flex min-h-[60vh] flex-col items-start justify-center gap-5 px-6 py-16 sm:px-10">
-      <span className="text-11 font-semibold tracking-caps-xl uppercase text-brass">
+      <span className="text-11 font-semibold tracking-caps-xl uppercase text-brown">
         Something broke
       </span>
       <h1 className="max-w-[18ch] text-30 leading-[0.95] font-bold tracking-title text-balance sm:text-40">
@@ -30,7 +30,7 @@ export function AppErrorBoundary({
           <button
             type="button"
             onClick={reset}
-            className="cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brass"
+            className="cursor-pointer bg-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase text-paper hover:bg-brown-dark"
           >
             Try again
           </button>
@@ -38,7 +38,7 @@ export function AppErrorBoundary({
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="cursor-pointer rule-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase hover:bg-signal"
+          className="cursor-pointer rule-ink px-6 py-4 text-12 font-semibold tracking-label-md uppercase hover:bg-hover"
         >
           Reload
         </button>

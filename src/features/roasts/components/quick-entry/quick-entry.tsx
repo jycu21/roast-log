@@ -560,7 +560,7 @@ export function QuickEntry({
               </>
             )}
           </span>
-          <span className="bg-signal px-2 py-1 text-11 font-semibold tracking-label-lg uppercase">
+          <span className="bg-surface px-2 py-1 text-11 font-semibold tracking-label-lg uppercase">
             Batch {data?.nextBatch ?? "··"}
           </span>
         </div>
@@ -633,7 +633,7 @@ export function QuickEntry({
                   type="button"
                   onClick={() => setBean(lot.name)}
                   className={`grid w-full cursor-pointer grid-cols-[1fr_auto] items-baseline gap-3 rule-b-hair px-3 py-2.5 text-left hover:bg-surface ${
-                    typed === lot.name ? "bg-signal" : "bg-transparent"
+                    typed === lot.name ? "bg-surface" : "bg-transparent"
                   }`}
                 >
                   <span className="text-14 font-semibold">{lot.name}</span>
@@ -646,7 +646,7 @@ export function QuickEntry({
           ) : null}
 
           {isNewLot ? (
-            <span className="font-mono text-11 text-brass">
+            <span className="font-mono text-11 text-brown">
               New lot — add its origin and process later in Green lots.
             </span>
           ) : null}
@@ -668,7 +668,7 @@ export function QuickEntry({
             attach(event.dataTransfer.files[0]);
           }}
           className={`flex cursor-pointer flex-col gap-1.5 rule-dashed-ink p-7.5 text-center ${
-            dragging ? "bg-signal" : "bg-transparent"
+            dragging ? "bg-surface" : "bg-transparent"
           }`}
         >
           <input

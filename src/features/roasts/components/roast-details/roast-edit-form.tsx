@@ -411,7 +411,7 @@ export function RoastEditForm({
         <button
           type="button"
           onClick={onDismiss}
-          className="cursor-pointer rule-ink bg-transparent px-5 py-3.5 text-11 font-semibold tracking-label-md uppercase hover:bg-signal"
+          className="cursor-pointer rule-ink bg-transparent px-5 py-3.5 text-11 font-semibold tracking-label-md uppercase hover:bg-hover"
         >
           Close
         </button>
@@ -430,7 +430,7 @@ export function RoastEditForm({
           <span className="text-9 font-semibold tracking-caps-md uppercase text-muted">
             Processing — from the lot
           </span>
-          <span className="rule-b-soft py-2.5 text-20 font-medium text-brass">
+          <span className="rule-b-soft py-2.5 text-20 font-medium text-brown">
             {roast.greenLot.process ?? EMPTY}
           </span>
         </div>
@@ -630,7 +630,7 @@ export function RoastEditForm({
           type="button"
           onClick={() => void save("READY")}
           disabled={saving}
-          className="cursor-pointer bg-ink px-5 py-3.5 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brass disabled:opacity-50"
+          className="cursor-pointer bg-ink px-5 py-3.5 text-10 font-semibold tracking-label-lg uppercase text-paper hover:bg-brown-dark disabled:opacity-50"
         >
           Save as ready
         </button>

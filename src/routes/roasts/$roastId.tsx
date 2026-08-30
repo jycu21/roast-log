@@ -1,17 +1,13 @@
-import {
-  Link,
-  Outlet,
-  createFileRoute,
-  useChildMatches,
-} from "@tanstack/react-router";
+import { Link, Outlet, createFileRoute, useChildMatches } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
 import { RoastDetails } from "../../features/roasts/components/roast-details/roast-details";
 
 /**
- * The selected roast. A pane beside the table on desktop, a full-screen sheet
- * below `lg` where 460px of column does not exist.
+ * One roast, on its own screen.
  *
- * Same markup either way — only the wrapper differs, so there is no duplicated
- * DOM and no JavaScript breakpoint detection.
+ * It replaces the ledger rather than sitting beside it — see the parent route.
+ * The back link returns to the log with its filters intact, which is what
+ * `search={true}` carries.
  */
 export const Route = createFileRoute("/roasts/$roastId")({
   component: SelectedRoast,
@@ -20,24 +16,21 @@ export const Route = createFileRoute("/roasts/$roastId")({
 function SelectedRoast() {
   const { roastId } = Route.useParams();
 
-  // The cupping sheet and edit form are child routes and present as their own
-  // overlays. Stacking them on top of this sheet would put two scroll
+  // The cupping sheet, run sheet and edit form are child routes and present as
+  // their own overlays. Stacking them on top of this page would put two scroll
   // containers and two dimming layers on a phone.
   const hasChild = useChildMatches().length > 0;
 
   return (
     <>
-      <div
-        className={`fixed inset-0 z-40 overflow-y-auto bg-paper lg:static lg:z-auto lg:overflow-visible ${
-          hasChild ? "hidden lg:block" : ""
-        }`}
-      >
+      <div className={hasChild ? "hidden" : ""}>
         <Link
           to="/roasts"
           search={true}
-          className="flex items-center gap-2 rule-b-hair px-6 py-3 text-10 font-semibold tracking-label-lg uppercase text-muted lg:hidden"
+          className="mb-8 flex w-max items-center gap-2 text-12 text-muted hover:text-brown-dark"
         >
-          ← Back to the log
+          <ArrowLeft size={16} aria-hidden />
+          Back to the log
         </Link>
         <RoastDetails roastId={roastId} />
       </div>

@@ -252,7 +252,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
         <span className="text-30 leading-[1.02] font-bold tracking-heading">
           {roast.greenLot.name}
         </span>
-        <span className="text-15 font-medium tracking-[0.01em] text-brass">
+        <span className="text-15 font-medium tracking-[0.01em] text-brown">
           {roast.greenLot.origin ?? EMPTY} — {roast.greenLot.process ?? EMPTY}
         </span>
         <div className="flex gap-2 pt-2">
@@ -270,7 +270,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
             params={{ roastId: roast.id }}
             search={true}
             resetScroll={false}
-            className="cursor-pointer rule-ink bg-signal px-4 py-2.5 text-10 font-semibold tracking-label-lg uppercase"
+            className="cursor-pointer rule-ink bg-surface px-4 py-2.5 text-10 font-semibold tracking-label-lg uppercase"
           >
             Record cupping
           </Link>
@@ -281,7 +281,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
             params={{ roastId: roast.id }}
             search={true}
             resetScroll={false}
-            className="cursor-pointer border border-brass px-4 py-2.5 text-10 font-semibold tracking-label-lg uppercase text-brass hover:bg-brass hover:text-paper"
+            className="cursor-pointer border border-brown px-4 py-2.5 text-10 font-semibold tracking-label-lg uppercase text-brown hover:bg-brown-dark hover:text-paper"
           >
             Run sheet
           </Link>
@@ -293,12 +293,12 @@ export function RoastDetails({ roastId }: { roastId: string }) {
             <span className="text-9 font-semibold tracking-caps-lg uppercase text-muted">
               Cupping score · SCA 100-pt
             </span>
-            <span className="bg-signal px-3 py-1.5 font-mono text-22 font-semibold tracking-snug">
+            <span className="bg-surface px-3 py-1.5 font-mono text-22 font-semibold tracking-snug">
               {formatScore(roast.cupping.total)}
             </span>
             <span className="font-mono text-11 text-muted">{beanRank}</span>
             <span className="flex flex-wrap gap-3 text-9 font-semibold tracking-label uppercase @[620px]:justify-end">
-              <span className="text-brass">■ {KEEP_THRESHOLD}+ keep</span>
+              <span className="text-brown">■ {KEEP_THRESHOLD}+ keep</span>
               <span className="text-ink">■ {MISS_THRESHOLD}–86.75</span>
               <span className="text-dim">■ under {MISS_THRESHOLD}</span>
             </span>
@@ -396,7 +396,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
                 <span className="relative block h-1.5 bg-track">
                   <span
                     className={`absolute inset-y-0 left-0 block ${
-                      node.cupping.total === best ? "bg-brass" : "bg-bar"
+                      node.cupping.total === best ? "bg-brown" : "bg-bar"
                     }`}
                     style={{
                       width: `${Math.min(100, Math.max(0, ((node.cupping.total - 80) / 10) * 100)).toFixed(1)}%`,

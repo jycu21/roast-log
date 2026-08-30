@@ -233,7 +233,7 @@ export function GreenLotSheet({
             <button
               type="submit"
               disabled={saving || form.watch("name").trim() === ""}
-              className="h-12 cursor-pointer bg-ink px-6 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-paper hover:bg-brass disabled:opacity-40"
+              className="h-12 cursor-pointer bg-ink px-6 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-paper hover:bg-brown-dark disabled:opacity-40"
             >
               {saving ? "Saving…" : lot ? "Save changes" : "Save lot"}
             </button>
@@ -326,7 +326,7 @@ function ProcessField({
           <button
             type="button"
             onClick={create}
-            className="cursor-pointer rule-ink bg-signal px-4 py-2.5 text-10 font-semibold tracking-label-md whitespace-nowrap uppercase"
+            className="cursor-pointer rule-ink bg-surface px-4 py-2.5 text-10 font-semibold tracking-label-md whitespace-nowrap uppercase"
           >
             {`Create "${trimmed}"`}
           </button>

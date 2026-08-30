@@ -48,7 +48,7 @@ export function AttentionBand({
   recheckTolerance: readonly ToleranceRecheckItem[];
 }) {
   return (
-    <div className="grid grid-cols-1 rule-b-ink md:grid-cols-2">
+    <div className="mb-10 grid grid-cols-1 rule-t-heavy md:grid-cols-2">
       <Panel
         title="Cup this reference roast"
         why="reference roasts that have not been cupped yet"
@@ -124,12 +124,12 @@ function Panel({
 }) {
   return (
     <section
-      className={`flex flex-col ${rule ? "md:rule-r-ink" : ""}`}
+      className={`flex flex-col ${rule ? "md:rule-r-hair md:pr-6" : "md:pl-6"}`}
       aria-label={title}
     >
-      <div className="grid grid-cols-[1fr_auto] items-baseline gap-3.5 px-6 pt-4.5 pb-3.5 sm:pl-10">
+      <div className="grid grid-cols-[1fr_auto] items-baseline gap-3.5 pt-3.5 pb-3.5">
         <span className="flex flex-col gap-1.5">
-          <span className="text-10 font-semibold tracking-caps-lg uppercase">
+          <span className="text-10 font-bold tracking-eyebrow uppercase text-muted">
             {title}
           </span>
           <span className="text-11 text-muted">{why}</span>
@@ -137,7 +137,7 @@ function Panel({
         <span className="font-mono text-22 font-semibold">{pad2(count)}</span>
       </div>
       {count === 0 ? (
-        <div className="px-6 pb-4.5 sm:pl-10">
+        <div className="pb-4.5">
           <span className="text-12 text-dim">Nothing pending.</span>
         </div>
       ) : (
@@ -153,7 +153,7 @@ function Panel({
  * route typing that makes a renamed route a compile error.
  */
 const ROW_CLASS =
-  "grid grid-cols-[34px_1fr_auto] items-center gap-3 rule-t px-6 py-3 hover:bg-surface sm:pl-10";
+  "grid grid-cols-[34px_1fr_auto] items-center gap-3 rule-t-hair py-3 hover:bg-hover";
 
 function Row({
   tag,

@@ -145,7 +145,7 @@ export function RoasterSheet({
                   className={`w-[104px] cursor-pointer rule-ink py-2.5 text-center text-10 font-semibold tracking-label-md indent-[0.06em] uppercase ${
                     active === choice.value
                       ? "bg-ink text-paper"
-                      : "bg-transparent text-muted hover:bg-signal hover:text-ink"
+                      : "bg-transparent text-muted hover:bg-hover hover:text-ink"
                   }`}
                 >
                   {choice.label}
@@ -212,7 +212,7 @@ export function RoasterSheet({
             <button
               type="submit"
               disabled={busy || name.trim() === ""}
-              className="h-12 cursor-pointer bg-ink px-6 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-paper hover:bg-brass disabled:opacity-40"
+              className="h-12 cursor-pointer bg-ink px-6 text-11 font-semibold tracking-label-md whitespace-nowrap uppercase text-paper hover:bg-brown-dark disabled:opacity-40"
             >
               {busy ? "Saving…" : roaster ? "Save changes" : "Add roaster"}
             </button>

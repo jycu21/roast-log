@@ -15,7 +15,7 @@ beforeEach(() => resetDb());
 
 const openPlan = async (user: ReturnType<typeof userEvent.setup>) => {
   renderApp("/roasts");
-  await user.click(await screen.findByRole("button", { name: "Log roast" }));
+  await user.click(await screen.findByRole("button", { name: "Quick entry" }));
   const dialog = await screen.findByRole("dialog");
   await user.type(
     within(dialog).getByLabelText(/Bean \/ lot/),

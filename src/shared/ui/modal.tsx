@@ -81,7 +81,7 @@ export function ModalHeader({
       <button
         type="button"
         onClick={onDismiss}
-        className="cursor-pointer rule-ink bg-transparent px-5 py-3.5 text-11 font-semibold tracking-label-md uppercase hover:bg-signal"
+        className="cursor-pointer rule-ink bg-transparent px-5 py-3.5 text-11 font-semibold tracking-label-md uppercase hover:bg-hover"
       >
         {dismissLabel}
       </button>
