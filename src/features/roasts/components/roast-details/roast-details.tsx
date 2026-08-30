@@ -354,6 +354,7 @@ export function RoastDetails({ roastId }: { roastId: string }) {
         <WhatHappened
           events={record.events}
           plan={roast.plan ?? null}
+          stored={{ dryEndSeconds: roast.dryEndSeconds }}
           attachments={record.review?.attachments ?? []}
           curvePhotoUrl={roast.curvePhotoUrl ?? null}
           source={record.review?.outcome.sourceClassification ?? null}

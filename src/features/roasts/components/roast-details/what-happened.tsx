@@ -39,6 +39,7 @@ import { SectionHeading } from "./section-heading";
 export function WhatHappened({
   events,
   plan,
+  stored,
   attachments,
   curvePhotoUrl,
   source,
@@ -51,6 +52,8 @@ export function WhatHappened({
 }: {
   events: readonly RoastEvent[];
   plan: Parameters<typeof planVsActual>[0];
+  /** Timings the roast holds as plain fields; an observation still wins. */
+  stored: Parameters<typeof planVsActual>[2];
   attachments: readonly RoastAttachment[];
   curvePhotoUrl: string | null;
   source: SourceClassification | null;
@@ -62,7 +65,7 @@ export function WhatHappened({
   error: string | null;
 }) {
   const entries = eventTimeline(events);
-  const rows = planVsActual(plan, events);
+  const rows = planVsActual(plan, events, stored);
   const aborted = isAborted(events);
   const missing = recoverableMilestones(events);
   const charged = events.some((event) => event.milestone === "CHARGE");

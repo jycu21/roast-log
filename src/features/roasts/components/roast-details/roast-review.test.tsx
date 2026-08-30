@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../../test/render";
-import { empiricalStore, resetDb } from "../../../../test/db";
+import { db, empiricalStore, resetDb } from "../../../../test/db";
 import { api } from "../../../../shared/api/client";
 
 /**
@@ -121,8 +121,30 @@ describe("missing stays missing", () => {
       expect(timeline().getByText("Sustained first crack")).toBeInTheDocument(),
     );
 
-    // Development is derivable; drying is not, and is left empty rather than
-    // estimated from its target.
+    /**
+     * Nobody marked a dry end, so the drying figure can only be this roast's
+     * OWN stored value — never the plan's target and never something worked
+     * out from the phases either side of it.
+     */
+    const roast = db.roasts.find((record) => record.id === ROAST)!;
+    const drying = screen.getByText("Drying").closest("div")!;
+    expect(roast.dryEndSeconds).toBe(346);
+    expect(drying.textContent).toContain("5:46");
+    // The plan's drying target, which must never become the actual.
+    expect(drying.textContent).not.toContain("5:15");
+  });
+
+  it("leaves drying empty when the roast holds no dry end at all", async () => {
+    const roast = db.roasts.find((record) => record.id === ROAST)!;
+    roast.dryEndSeconds = null;
+    await charge();
+    await mark("FIRST_CRACK_START", 516);
+    await mark("DROP", 598);
+    await open();
+    await waitFor(() =>
+      expect(timeline().getByText("Sustained first crack")).toBeInTheDocument(),
+    );
+
     const drying = screen.getByText("Drying").closest("div")!;
     expect(drying.textContent).not.toMatch(/\d+:\d{2}\s*$/);
   });

@@ -7,10 +7,17 @@ import type { RoastEvent } from "../../../shared/api/contracts";
  *
  * THREE RULES, and every one of them is about not saying more than is known.
  *
- * 1. AN ACTUAL EXISTS OR IT DOES NOT. Every value below is computed from
- *    captured observations only. Nothing is interpolated, nothing is inferred
+ * 1. AN ACTUAL EXISTS OR IT DOES NOT. Every value below is computed from what
+ *    somebody actually wrote down. Nothing is interpolated, nothing is inferred
  *    from a neighbouring phase, and a missing dry end does not become a
  *    plausible number derived from drying's target. Missing stays missing.
+ *
+ *    "Wrote down" includes the roast's OWN STORED FIELDS, not only its events.
+ *    A dry end typed into Roast details is a real thing the operator recorded;
+ *    it simply lives as a number on the roast rather than as an observation,
+ *    because dry end has never been an event. Reading events alone made this
+ *    table announce "no dry end recorded" about a value sitting in the
+ *    database — a worse lie than the one rule 1 exists to prevent.
  *
  * 2. DIFFERENT FROM PLAN IS NOT BAD. There is no verdict field here, no
  *    pass/fail, and deliberately no colour. A roast can leave its window for
@@ -36,6 +43,18 @@ export interface PlanVsActualRow {
    * is one.
    */
   missingBecause: string | null;
+}
+
+/**
+ * Timings the roast holds as plain fields rather than as observations.
+ *
+ * An EVENT STILL WINS where one exists: an observation carries a capture source
+ * and a correction history, and a scalar carries neither. This is a fallback
+ * for the roasts that have no observation at all, not a second opinion about
+ * the ones that do.
+ */
+export interface StoredTimings {
+  dryEndSeconds: number | null;
 }
 
 interface PlanTargets {
@@ -65,8 +84,10 @@ const planText = (range: TargetRange | null | undefined): string =>
 export const planVsActual = (
   plan: PlanTargets | null,
   events: readonly RoastEvent[],
+  stored: StoredTimings | null = null,
 ): readonly PlanVsActualRow[] => {
-  const dryEnd = at(events, "DRY_END");
+  // Observation first, stored field second, nothing third.
+  const dryEnd = at(events, "DRY_END") ?? stored?.dryEndSeconds ?? null;
   const firstCrack = at(events, "FIRST_CRACK_START");
   const drop = at(events, "DROP");
   const firstCrackTemp = temperatureOn(events, "FIRST_CRACK_START");

@@ -147,6 +147,55 @@ describe("missing stays missing", () => {
   });
 });
 
+/**
+ * A dry end typed into Roast details is a real thing the operator recorded. It
+ * lives as a number on the roast rather than as an observation, because dry end
+ * has never been an event — and reading events alone made this table announce
+ * "no dry end recorded" about a value sitting in the database.
+ */
+describe("a dry end the roast holds as a plain field", () => {
+  it("is shown rather than reported as absent", () => {
+    const rows = planVsActual(PLAN, [], { dryEndSeconds: 315 });
+    expect(rowFor(rows, "Drying")).toMatchObject({
+      actual: "5:15",
+      missingBecause: null,
+    });
+  });
+
+  it("never reads as no dry end recorded", () => {
+    const rows = planVsActual(PLAN, [], { dryEndSeconds: 315 });
+    expect(
+      rows.map((row) => row.missingBecause).join(" "),
+    ).not.toContain("no dry end recorded");
+  });
+
+  it("carries Maillard once a first crack observation exists beside it", () => {
+    const rows = planVsActual(
+      PLAN,
+      [event("FIRST_CRACK_START", 545)],
+      { dryEndSeconds: 315 },
+    );
+    expect(rowFor(rows, "Maillard")).toMatchObject({
+      actual: "3:50",
+      missingBecause: null,
+    });
+  });
+
+  it("yields to a real observation, which carries a source and a history", () => {
+    const rows = planVsActual(PLAN, [event("DRY_END", 324)], { dryEndSeconds: 315 });
+    expect(rowFor(rows, "Drying").actual).toBe("5:24");
+  });
+
+  it("still says absent when the roast holds nothing either way", () => {
+    const rows = planVsActual(PLAN, [], { dryEndSeconds: null });
+    expect(rowFor(rows, "Drying")).toMatchObject({
+      actual: null,
+      missingBecause: "no dry end recorded",
+    });
+    expect(planVsActual(PLAN, [])).toEqual(rows);
+  });
+});
+
 describe("the plan side", () => {
   it("still lists every phase when the roast has no plan at all", () => {
     const rows = planVsActual(null, [event("CHARGE", 0), event("DRY_END", 324)]);
