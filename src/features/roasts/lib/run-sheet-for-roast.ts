@@ -62,25 +62,44 @@ export interface RunSheetForRoast {
 export function runSheetForRoast(roast: RunSheetRoast): RunSheetForRoast | null {
   const reference = roast.plan?.referenceRoast ?? null;
   const profile = roast.batchProfile ?? null;
+  const accepted = roast.savedPlan ?? null;
   const plan = resolvePlan(roast.plan ?? null, profile);
-  // No plan and no profile means no targets. A sheet built from nothing would
-  // look exactly like a sheet built from something.
-  if (!plan || !profile) return null;
 
-  // The executable sequence, resolved from the profile the roast ran on. The
-  // sheet's columns and cells come from this — nothing here reconstructs an
-  // M10-shaped table.
-  const resolved = roast.savedPlan?.resolution.resolvedPlan ?? resolveMachinePlan({
-    machine: M10_CONFIG,
-    profile,
-    chargeBias: plan.chargeBias,
-    earlyEnergyBias: "STANDARD",
-    cupGoal: CUP_GOAL_OFFSETS[plan.cupGoal],
-    heuristic: GENERIC_V1,
-  });
+  /**
+   * THE ACCEPTED PLAN IS THE SHEET, WHERE THERE IS ONE.
+   *
+   * Its `resolvedPlan` holds the sequence and the cues, and its
+   * `machineSnapshot` holds the channels those setpoints were written for. Both
+   * are read from the snapshot rather than rebuilt, so a sheet opened months
+   * later shows the plan that was accepted — not what today's profile or
+   * today's machine configuration would produce.
+   *
+   * Only a roast with NO accepted plan falls back to resolving its batch
+   * profile, and that path is still M10-shaped: it is the legacy route for
+   * roasts logged before plans were snapshotted, and there is no machine
+   * snapshot to read for them.
+   */
+  const resolved =
+    accepted?.resolution.resolvedPlan ??
+    (profile
+      ? resolveMachinePlan({
+          machine: M10_CONFIG,
+          profile,
+          chargeBias: plan?.chargeBias ?? "STANDARD",
+          earlyEnergyBias: "STANDARD",
+          cupGoal: CUP_GOAL_OFFSETS[plan?.cupGoal ?? "OMNI"],
+          heuristic: GENERIC_V1,
+        })
+      : null);
+
+  // No targets and no sequence means no sheet. One built from nothing would
+  // look exactly like one built from something.
+  if (!plan || !resolved) return null;
 
   const sheet = buildRunSheet({
-    machine: M10_CONFIG,
+    machine: accepted
+      ? { controlChannels: accepted.resolution.machineSnapshot.controlChannels }
+      : M10_CONFIG,
     sequence: resolved.resolvedSequence,
     cues: resolved.resolvedCues,
     // A roast with no plan still gets a sheet off its BATCH PROFILE's own

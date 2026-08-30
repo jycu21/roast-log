@@ -1,8 +1,8 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../../../test/render";
-import { resetDb } from "../../../../test/db";
+import { resetDb, roastEventStore } from "../../../../test/db";
 
 /**
  * The active run sheet, through the real router and the real mock API.
@@ -21,9 +21,13 @@ beforeEach(() => {
   resetDb();
 });
 
-const startRoast = async (user: ReturnType<typeof userEvent.setup>) => {
-  await screen.findByRole("button", { name: /start roast/i });
-  await user.click(screen.getByRole("button", { name: /start roast/i }));
+/**
+ * The route opens straight onto the operational sheet now — pre-charge is a
+ * STATE of it ("ready to charge") rather than a document you press past. This
+ * just waits for that state to be on screen.
+ */
+const startRoast = async (_user: ReturnType<typeof userEvent.setup>) => {
+  await screen.findByRole("region", { name: "Ready to charge" });
 };
 
 const mark = async (
@@ -34,17 +38,22 @@ const mark = async (
   await user.click(button);
 };
 
+
 const liveButton = (name: RegExp) =>
   screen.getAllByRole("button", { name }).at(-1)!;
 
 describe("entering the active sheet", () => {
-  it("opens as a document with a way in", async () => {
+  it("opens ready to charge, claiming no roast has started", async () => {
     renderApp(ROAST);
     expect(
-      await screen.findByRole("button", { name: /start roast/i }),
+      await screen.findByRole("region", { name: "Ready to charge" }),
     ).toBeInTheDocument();
-    // Nothing claims a roast is running yet.
-    expect(screen.queryByTestId("elapsed")).not.toBeInTheDocument();
+    // The clock is on screen and says there is no elapsed time yet — never
+    // 0:00, which would claim a roast that has not started.
+    expect(screen.getByTestId("elapsed")).toHaveTextContent("—");
+    expect(
+      screen.getByRole("button", { name: /charge \/ start roast/i }),
+    ).toBeInTheDocument();
   });
 
   it("shows no elapsed time before charge — not zero", async () => {
@@ -195,6 +204,120 @@ describe("marking milestones", () => {
   });
 });
 
+describe("reopening a roast that is already running", () => {
+  it("puts the guide where the marks say it is, not back at step one", async () => {
+    const user = userEvent.setup();
+    renderApp(ROAST);
+    await startRoast(user);
+    await mark(user, /^Charge/);
+    await waitFor(() =>
+      expect(screen.getByTestId("elapsed")).toHaveTextContent("0:00"),
+    );
+    const advanced = screen.getByText(/Guide step \d+ of \d+/).textContent;
+
+    // A second device opening the same roast. The marks are fetched AFTER the
+    // sheet mounts, so a cursor seeded only at mount would sit on step one.
+    const { unmount } = renderApp(ROAST);
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/Guide step \d+ of \d+/).at(-1)?.textContent,
+      ).toBe(advanced),
+    );
+    unmount();
+  });
+});
+
+describe("the whole plan stays on screen while the roast runs", () => {
+  it("keeps every step visible, and moves the current marker as the guide moves", async () => {
+    const user = userEvent.setup();
+    renderApp(ROAST);
+    await startRoast(user);
+    await mark(user, /^Charge/);
+    await waitFor(() =>
+      expect(screen.getByTestId("elapsed")).toHaveTextContent("0:00"),
+    );
+
+    const plan = screen.getByRole("region", { name: "Every step" });
+    const rows = plan.querySelectorAll("[data-step]");
+    expect(rows.length).toBeGreaterThan(5);
+
+    const currentStep = () =>
+      plan
+        .querySelector('[data-row-state="current"]')
+        ?.getAttribute("data-step");
+    const before = currentStep();
+    expect(before).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /next step/i }));
+
+    // The marker moved and the table did not shrink — completed rows stay so
+    // an operator who looked away can find their place by reading.
+    expect(currentStep()).not.toBe(before);
+    expect(plan.querySelectorAll("[data-step]")).toHaveLength(rows.length);
+    expect(
+      plan.querySelectorAll('[data-row-state="done"]').length,
+    ).toBeGreaterThan(0);
+  });
+});
+
+describe("live capture", () => {
+  const chargeThen = async (
+    user: ReturnType<typeof userEvent.setup>,
+    milestone: RegExp,
+  ) => {
+    renderApp(ROAST);
+    await startRoast(user);
+    await mark(user, /^Charge/);
+    await waitFor(() =>
+      expect(screen.getByTestId("elapsed")).toHaveTextContent("0:00"),
+    );
+    await mark(user, milestone);
+  };
+
+  it("captures dry end live, on the roast's own clock", async () => {
+    const user = userEvent.setup();
+    await chargeThen(user, /^Dry end/);
+    await waitFor(() =>
+      expect(screen.getByTestId("marks")).toHaveTextContent(/dry end/i),
+    );
+    const stored = roastEventStore.forRoast("roast-01").find((e) => e.milestone === "DRY_END");
+    expect(stored?.captureSource).toBe("CAPTURED_LIVE");
+  });
+
+  it("captures the isolated pops live", async () => {
+    const user = userEvent.setup();
+    await chargeThen(user, /^First isolated crack/);
+    const stored = roastEventStore.forRoast("roast-01").find(
+      (e) => e.milestone === "FIRST_ISOLATED_CRACK",
+    );
+    await waitFor(() => expect(stored?.captureSource).toBe("CAPTURED_LIVE"));
+  });
+
+  it("captures sustained first crack live", async () => {
+    const user = userEvent.setup();
+    await chargeThen(user, /^Sustained first crack/);
+    await waitFor(() =>
+      expect(
+        roastEventStore.forRoast("roast-01").find((e) => e.milestone === "FIRST_CRACK_START")
+          ?.captureSource,
+      ).toBe("CAPTURED_LIVE"),
+    );
+  });
+
+  it("records charge as the roast's factual zero", async () => {
+    const user = userEvent.setup();
+    renderApp(ROAST);
+    await startRoast(user);
+    await mark(user, /^Charge/);
+    await waitFor(() =>
+      expect(screen.getByTestId("elapsed")).toHaveTextContent("0:00"),
+    );
+    const charge = roastEventStore.forRoast("roast-01").find((e) => e.milestone === "CHARGE");
+    expect(charge?.atSeconds).toBe(0);
+    expect(charge?.captureSource).toBe("CAPTURED_LIVE");
+  });
+});
+
 describe("dry end is optional", () => {
   it("reaches drop with no dry end marked, and says nothing about it", async () => {
     const user = userEvent.setup();
@@ -294,8 +417,12 @@ describe("what the sheet claims", () => {
     renderApp(ROAST);
     await startRoast(user);
     await screen.findByTestId("cue");
-    const current = screen.getByText(/Guide step 1 of \d+/).closest("section")!;
-    for (const label of ["Heat", "Air", "Drum"])
-      expect(within(current).getByText(label)).toBeInTheDocument();
+    // The current step's controls, one per channel the machine exposes. Scoped
+    // to the focus panel: the full plan below repeats the same column labels.
+    const focus = screen.getByRole("region", { name: "Ready to charge" });
+    const controls = focus.querySelectorAll("[data-channel]");
+    expect(
+      [...controls].map((node) => node.querySelector("dt")?.textContent),
+    ).toEqual(["Heat", "Air", "Drum", "Heat", "Air", "Drum"]);
   });
 });

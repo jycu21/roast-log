@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRoastDetail } from "../../hooks/use-roast-api";
 import { runSheetForRoast } from "../../lib/run-sheet-for-roast";
-import { runSheetMode } from "../../lib/active-roast";
-import { RunSheetView } from "./run-sheet";
 import { ActiveRunSheet } from "./active-run-sheet";
+import { planBasis } from "../../lib/plan-basis";
 import { RouteNotFound, RoutePending } from "../../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
-import { Modal } from "../../../../shared/ui/modal";
 import { profileById } from "../../../../entities/roast/batch-profile";
 import { M10_CONFIG } from "../../../../entities/roast/machine";
 import { api } from "../../../../shared/api/client";
@@ -42,7 +40,6 @@ export function RoastRunSheet({
   const { data: roast, loading, error } = useRoastDetail(roastId);
 
   const [events, setEvents] = useState<RoastEvent[]>([]);
-  const [startedInUi, setStartedInUi] = useState(false);
   const [recording, setRecording] = useState<RoastMilestone | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
 
@@ -98,69 +95,58 @@ export function RoastRunSheet({
     [recording, roastId],
   );
 
-  if (error) {
+  if (error) return <AppErrorBoundary error={error} />;
+  if (loading && !roast) return <RoutePending />;
+  if (!roast)
     return (
-      <Modal onDismiss={onDismiss}>
-        <AppErrorBoundary error={error} />
-      </Modal>
+      <RouteNotFound
+        title="No such roast."
+        detail={`Nothing is on the books under ${roastId}.`}
+      />
     );
-  }
 
-  if (loading && !roast) {
-    return (
-      <Modal onDismiss={onDismiss}>
-        <RoutePending />
-      </Modal>
-    );
-  }
-
-  if (!roast) {
-    return (
-      <Modal onDismiss={onDismiss}>
-        <RouteNotFound
-          title="No such roast."
-          detail={`Nothing is on the books under ${roastId}.`}
-        />
-      </Modal>
-    );
-  }
-
-  const built = runSheetForRoast({
-    ...roast,
-    batchProfile: profileById(M10_CONFIG, roast.machineBatchProfileId),
-  });
+  // The profile the roast RAN ON. Still looked up against the M10's authored
+  // configuration — that is the pre-existing shape of this adapter and no other
+  // machine has authored profiles yet — but it is only a fallback now: a roast
+  // with an accepted plan reads its sequence and its columns from the snapshot.
+  const batchProfile = profileById(M10_CONFIG, roast.machineBatchProfileId);
+  const built = runSheetForRoast({ ...roast, batchProfile });
 
   // No plan and no recorded batch profile means no targets — and a sheet built
   // from nothing would look exactly like a sheet built from something.
-  if (!built) {
+  if (!built)
     return (
-      <Modal onDismiss={onDismiss}>
-        <RouteNotFound
-          title="No run sheet for this roast."
-          detail="It has no plan, and no batch profile was recorded — so there is nothing to build a sheet from."
-        />
-      </Modal>
-    );
-  }
-
-  const mode = runSheetMode(events, startedInUi);
-
-  if (mode === "DOCUMENT") {
-    return (
-      <RunSheetView
-        sheet={built.sheet}
-        onDismiss={onDismiss}
-        onStart={() => setStartedInUi(true)}
+      <RouteNotFound
+        title="No run sheet for this roast."
+        detail="It has no plan, and no batch profile was recorded — so there is nothing to build a sheet from."
       />
     );
-  }
+
+  const snapshot = roast.savedPlan?.resolution ?? null;
 
   return (
     <ActiveRunSheet
       sheet={built.sheet}
       sequence={built.sequence}
+      context={{
+        machineName: snapshot?.machineSnapshot.name ?? roast.roaster?.name ?? null,
+        // Machine plus the batch WEIGHT the plan was accepted at. The backend
+        // publishes no durable display label for a MachineBatchProfile, so
+        // nothing here invents one.
+        profileLabel: profileLabel(
+          snapshot?.machineSnapshot.name ?? roast.roaster?.name ?? null,
+          batchProfile?.nominalBatchSizeG ?? null,
+        ),
+        plannedGrams: roast.plannedGreenInGrams ?? roast.greenInGrams,
+        // The plan's own basis, named once at the top of the sheet.
+        basis: snapshot ? planBasis(snapshot) : null,
+      }}
       events={events}
-      startedInUi={startedInUi}
+      // The route ALWAYS shows the operational sheet. Pre-charge is a state of
+      // that screen — "ready to charge" — rather than a separate document you
+      // have to press past; the document view survives for the plan preview
+      // inside quick entry, where there is no roast to charge.
+      startedInUi={true}
       onRecord={record}
       onExit={onDismiss}
       onFinish={onFinish}
@@ -169,3 +155,21 @@ export function RoastRunSheet({
     />
   );
 }
+
+/**
+ * How the batch profile is named on this sheet.
+ *
+ * Two facts that already exist on the record: the machine the plan was accepted
+ * against, and that profile's own nominal batch size. Never a name this app
+ * invented, and never the weight that actually went on the scale — that is a
+ * separate fact and it has its own line.
+ */
+const profileLabel = (
+  machineName: string | null,
+  nominalBatchSizeG: number | null,
+): string | null =>
+  machineName === null
+    ? null
+    : nominalBatchSizeG === null
+      ? machineName
+      : `${machineName} · ${nominalBatchSizeG} g batch profile`;

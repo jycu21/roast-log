@@ -103,8 +103,14 @@ export const RUN_SHEET_CUE =
 
 export { RUN_SHEET_RULES };
 
-/** A window is worth showing only if the plan actually holds one. */
+/**
+ * A window is worth showing only if the plan actually holds one.
+ *
+ * Equal bounds collapse to one number. The profile holds a SINGLE charge target
+ * per bias, and printing "211–211" would advertise a tolerance nobody set.
+ */
 const phaseWindow = (range: { low: string; high: string }): string | null => {
+  if (range.low && range.low === range.high) return range.low;
   const text = formatRange(range);
   return text && rangeNumbers(range) !== null ? text : (text || null);
 };
@@ -122,8 +128,12 @@ export function buildRunSheet({
   /**
    * The machine this sheet is for. Its channels ARE the columns — there is no
    * fixed set, and no role-to-column mapping.
+   *
+   * Only the channels, so an accepted plan's own machine SNAPSHOT can be passed
+   * straight in. A sheet read months later must show the columns the plan was
+   * written against, not the ones the machine has been reconfigured to since.
    */
-  machine: Machine;
+  machine: Pick<Machine, "controlChannels">;
   /**
    * The resolved control sequence. Setpoints are matched to columns by
    * `channelId`, and an explicit null stays "leave this channel alone".

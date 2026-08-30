@@ -60,28 +60,29 @@ describe("the run sheet from the pane", () => {
 
     await user.click(await screen.findByRole("link", { name: "Run sheet" }));
 
-    // Anchor on the content, not the dialog: the pending state is a dialog
-    // too, so findByRole resolves against it before the query lands.
-    expect(await screen.findByText("Preheat")).toBeInTheDocument();
+    // The sheet is a page now, not an overlay — so anchor on its own region
+    // rather than on a dialog role.
+    expect(
+      await screen.findByRole("region", { name: "Ready to charge" }),
+    ).toBeInTheDocument();
     // Crucially not the form.
     expect(screen.queryByRole("button", { name: /Save as ready/ })).toBeNull();
   });
 
   it("has its own URL, so a refresh keeps it", async () => {
     renderApp("/roasts/roast-10/run-sheet");
-    const preheat = await screen.findByText("Preheat");
-    const sheet = preheat.closest('[role="dialog"]') as HTMLElement;
-    // Scoped: "Drop" is also a metric label in the pane behind.
-    expect(within(sheet).getByText("Drop")).toBeInTheDocument();
+    const plan = await screen.findByRole("region", { name: "Every step" });
+    // The whole accepted plan is on the page, not behind a disclosure.
+    expect(within(plan).getByText("Preheat")).toBeInTheDocument();
+    expect(within(plan).getByText("Drop")).toBeInTheDocument();
   });
 
   it("closes back to the roast", async () => {
     const user = userEvent.setup();
     const { router } = renderApp("/roasts/roast-10/run-sheet");
-    const preheat = await screen.findByText("Preheat");
-    const sheet = preheat.closest('[role="dialog"]') as HTMLElement;
+    await screen.findByRole("region", { name: "Ready to charge" });
 
-    await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
 
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/roasts/roast-10"),
