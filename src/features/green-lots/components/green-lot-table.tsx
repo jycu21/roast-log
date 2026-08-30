@@ -20,7 +20,6 @@ import { RoutePending, EmptyState } from "../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../shared/errors/app-error-boundary";
 import {
   EMPTY,
-  formatBatch,
   formatDayMonth,
   formatScore,
 } from "../../../shared/lib/format";
@@ -28,12 +27,19 @@ import {
 /**
  * Green lots — every bean you have bought, and how its roasts have scored.
  *
- * The coffee is the anchor of the whole product loop, so this reads as an
- * inventory rather than a spreadsheet: the bean's own name and its physical
- * measurements lead, and the scoring columns follow on a wide screen.
+ * AN INVENTORY, NOT A SPREADSHEET. The redesign reads this as a list of
+ * coffees: the bean's name leads, its identity sits under it, and the numbers
+ * follow on the right. The wide sortable grid it replaces put origin, process,
+ * roasts, scored and spread in five separate tracks, which on a full-width page
+ * spread one lot across an arm's length of screen.
+ *
+ * Sorting did not go with it. It moved to the bar above the list, which is the
+ * redesign's own idiom for exactly this and keeps the three-state cycle and the
+ * URL contract untouched — the header row was the affordance, never the
+ * behaviour.
  *
  * Density and moisture are shown as MEASUREMENTS, not as bands. Null means
- * unmeasured and prints an em dash — this screen never infers a value from
+ * unmeasured and prints an em dash; this screen never infers a value from
  * origin or process, and never renders a bucket the planner might later stop
  * using.
  *
@@ -45,8 +51,8 @@ import {
  * Written out in full at both breakpoints rather than interpolated: Tailwind v4
  * scans source text, so a computed class name is never generated.
  */
-const COLUMNS =
-  "grid-cols-[34px_1fr_auto] lg:grid-cols-[34px_1fr_132px_104px_92px_64px_82px_74px_116px_16px]";
+const ROW =
+  "grid grid-cols-[34px_1fr_auto] gap-3.5 lg:grid-cols-[34px_1fr_128px_80px_104px_16px] lg:gap-5";
 
 const SORT_FIELD: Record<GreenLotSortParam, GreenLotSortField> = {
   name: "NAME",
@@ -58,25 +64,15 @@ const SORT_FIELD: Record<GreenLotSortParam, GreenLotSortField> = {
   avg: "AVERAGE_SCORE",
 };
 
-/**
- * One entry per rendered column, in row order — a header that sorts a column
- * two places to its right is worse than no header at all. `column: null` is a
- * fact you cannot sort by: the server has no ordering for a pair of physical
- * readings, and inventing a client-side one would sort a page of a paged list.
- */
-const HEADERS: {
-  column: GreenLotSortParam | null;
-  label: string;
-  align: "left" | "right";
-}[] = [
-  { column: "name", label: "Bean / lot", align: "left" },
-  { column: null, label: "Measured", align: "left" },
-  { column: "origin", label: "Origin", align: "left" },
-  { column: "process", label: "Process", align: "left" },
-  { column: "roasts", label: "Roasts", align: "right" },
-  { column: "scored", label: "Scored", align: "right" },
-  { column: "spread", label: "Spread", align: "right" },
-  { column: "avg", label: "Avg", align: "right" },
+/** Every ordering the server can actually produce, in the order they read. */
+const SORTS: { column: GreenLotSortParam; label: string }[] = [
+  { column: "name", label: "Bean" },
+  { column: "origin", label: "Origin" },
+  { column: "process", label: "Process" },
+  { column: "roasts", label: "Roasts" },
+  { column: "scored", label: "Scored" },
+  { column: "spread", label: "Spread" },
+  { column: "avg", label: "Avg" },
 ];
 
 function toSort(search: GreenLotSearch): GreenLotSort | undefined {
@@ -87,13 +83,20 @@ function toSort(search: GreenLotSearch): GreenLotSort | undefined {
   };
 }
 
+/** The lot's own identity, in the redesign's order. Facts, never inferences. */
+function identity(lot: GreenLot): string {
+  return (
+    [lot.origin, lot.process, lot.variety].filter(Boolean).join(" · ") || EMPTY
+  );
+}
+
 /**
- * The line under the bean name. Three states, and which one you get says what
- * the lot is for: a scored lot advertises its best batch, an unscored one says
- * how much you have roasted without judging it, and a fresh one says when it
- * arrived. Stock is deliberately not in here — weights come later.
+ * The second line under the bean name. Three states, and which one you get says
+ * what the lot is for: a scored lot advertises its best batch, an unscored one
+ * says how much you have roasted without judging it, and a fresh one says when
+ * it arrived. Stock is deliberately not in here — weights come later.
  */
-function subLine(lot: GreenLot): string {
+function history(lot: GreenLot): string {
   const { stats } = lot;
   const last = stats.lastRoastedAt ? formatDayMonth(stats.lastRoastedAt) : EMPTY;
 
@@ -105,15 +108,7 @@ function subLine(lot: GreenLot): string {
   }
   return lot.arrivalDate
     ? `Arrived ${formatDayMonth(lot.arrivalDate)} · not roasted yet`
-    : "not roasted yet";
-}
-
-/** Physical measurements as recorded. Never derived, never bucketed here. */
-function measurements(lot: GreenLot): string {
-  const density =
-    lot.densityGramsPerLitre == null ? EMPTY : `${lot.densityGramsPerLitre} g/L`;
-  const moisture = lot.moisturePct == null ? EMPTY : `${lot.moisturePct}%`;
-  return `${density} · ${moisture}`;
+    : "Not roasted yet";
 }
 
 export function GreenLotTable() {
@@ -161,39 +156,32 @@ export function GreenLotTable() {
           </span>
         }
       >
-        <div
-          // Same gap as the rows. Without it the header drifts left by one
-          // gap per column and every label sits over the wrong values.
-          className={`hidden ${COLUMNS} gap-3.5 rule-b-ink pb-2.5 font-mono text-10 tracking-mono uppercase text-muted lg:grid`}
-        >
-          <span />
-          {HEADERS.map((header) =>
-            header.column === null ? (
-              <span
-                key={header.label}
-                className={header.align === "right" ? "text-right" : "text-left"}
-              >
-                {header.label}
-              </span>
-            ) : (
+        {/* Capped, not full-bleed. A bean's name and its readings sitting an
+            arm's length apart is not a row — it is two columns pretending to be
+            one. The section's own rule still spans the page. */}
+        <div className="max-w-[1100px]">
+        <div className="mb-5 flex flex-wrap items-center gap-2 rule-b-hair pb-4">
+          <span className="mr-2 font-mono text-10 tracking-mono uppercase text-muted">
+            Sort
+          </span>
+          {SORTS.map(({ column, label }) => {
+            const on = search.sort === column;
+            return (
               <button
-                key={header.label}
+                key={column}
                 type="button"
-                onClick={() => cycle(header.column as GreenLotSortParam)}
-                aria-label={`Sort by ${header.label}`}
-                className={`cursor-pointer bg-transparent p-0 font-[inherit] tracking-[inherit] uppercase ${
-                  header.align === "right" ? "text-right" : "text-left"
-                } ${search.sort === header.column ? "text-ink" : "text-muted"}`}
+                onClick={() => cycle(column)}
+                aria-label={`Sort by ${label}`}
+                aria-pressed={on}
+                className={`cursor-pointer rule-hair px-2.5 py-1.5 font-mono text-10 tracking-mono uppercase ${
+                  on ? "border-ink text-ink" : "text-muted hover:border-ink"
+                }`}
               >
-                {header.label}{" "}
-                {sortIndicator(
-                  { sort: search.sort, dir: search.dir },
-                  header.column,
-                )}
+                {label}{" "}
+                {sortIndicator({ sort: search.sort, dir: search.dir }, column)}
               </button>
-            ),
-          )}
-          <span />
+            );
+          })}
         </div>
 
         {loading && lots.length === 0 ? <RoutePending /> : null}
@@ -212,45 +200,35 @@ export function GreenLotTable() {
               // Keep the table's sort while the sheet is open, so closing it
               // returns to the same view (§4).
               search={true}
-              className={`grid ${COLUMNS} items-center gap-3.5 rule-b-hair py-4 hover:bg-hover`}
+              className={`${ROW} items-center rule-b-hair py-4 hover:bg-hover`}
             >
               <span className="grid h-8.5 w-8.5 place-items-center bg-surface text-brown">
                 <Coffee size={17} aria-hidden />
               </span>
 
-              <span className="flex flex-col gap-1">
+              <span className="flex min-w-0 flex-col gap-1">
                 <b className="text-15 font-bold tracking-slight">{lot.name}</b>
-                <small className="text-11 text-muted">{subLine(lot)}</small>
+                <small className="text-11 text-muted">{identity(lot)}</small>
+                <small className="text-11 text-dim">{history(lot)}</small>
               </span>
 
-              <span className="hidden font-mono text-11 text-muted lg:block">
-                {measurements(lot)}
-              </span>
-              <span className="hidden text-13 lg:block">
-                {lot.origin ?? EMPTY}
-              </span>
-              {/* Caps in the accent, not body text: the process is a category,
-                  and the accent makes the column scannable without a rule
-                  between it and the origin beside it. */}
-              <span className="hidden text-10 font-bold tracking-label-md uppercase text-brown lg:block">
-                {lot.process ?? EMPTY}
-              </span>
-              <span className="hidden text-right font-mono text-13 lg:block">
-                {formatBatch(lot.stats.roastCount)}
-              </span>
-              <span className="hidden text-right font-mono text-12 text-muted lg:block">
-                {lot.stats.scoredCount} scored
-              </span>
-              <span className="hidden text-right font-mono text-12 text-muted lg:block">
-                {lot.stats.spread == null
+              {/* Two readings, stacked and right-aligned so the units line up
+                  down the column rather than ragging against the names. */}
+              <span className="hidden text-right font-mono text-11 leading-[1.6] text-muted lg:block">
+                {lot.densityGramsPerLitre == null
                   ? EMPTY
-                  : `±${lot.stats.spread.toFixed(2)}`}
+                  : `${lot.densityGramsPerLitre} g/L`}
+                <br />
+                {lot.moisturePct == null ? EMPTY : `${lot.moisturePct}%`}
               </span>
 
-              <span className="flex items-center justify-end gap-3">
-                <span className="font-mono text-18 font-bold">
-                  {average == null ? EMPTY : formatScore(average)}
-                </span>
+              <span className="hidden text-right font-mono text-18 font-bold lg:block">
+                {average == null ? EMPTY : formatScore(average)}
+              </span>
+
+              {/* Fixed track, so the badges form a straight edge instead of
+                  ragging with the length of the word. */}
+              <span className="flex lg:justify-start">
                 <Badge tone={lot.stats.roastCount > 0 ? "sage" : "neutral"}>
                   {lot.stats.roastCount}{" "}
                   {lot.stats.roastCount === 1 ? "roast" : "roasts"}
@@ -265,6 +243,7 @@ export function GreenLotTable() {
             </Link>
           );
         })}
+        </div>
       </Section>
     </div>
   );
