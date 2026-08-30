@@ -9,10 +9,13 @@
 -- existing row already satisfies one of the two original branches, so no row is
 -- rewritten and no evidence changes classification.
 --
--- SQLite cannot alter a CHECK in place, so the table is rebuilt. The column
--- list, types and order are unchanged.
-
-PRAGMA foreign_keys = OFF;
+-- SQLite cannot alter a CHECK in place, so the table is rebuilt. Column names,
+-- types, order, primary key, foreign key and both indexes are unchanged, and
+-- the copy names every column on both sides rather than trusting position.
+--
+-- No PRAGMA here on purpose: nothing references roast_events, so foreign key
+-- state cannot affect this rebuild, and one fewer parser-sensitive construct is
+-- one fewer way to repeat 0003.
 
 CREATE TABLE roast_events_new (
   id TEXT PRIMARY KEY,
@@ -51,11 +54,15 @@ CREATE TABLE roast_events_new (
   )
 );
 
-INSERT INTO roast_events_new
-  SELECT id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
-         capture_source, initial_capture_source, corrected_at, retracted_at,
-         observations_json, abort_reason, note
-    FROM roast_events;
+INSERT INTO roast_events_new (
+  id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
+  capture_source, initial_capture_source, corrected_at, retracted_at,
+  observations_json, abort_reason, note
+)
+SELECT id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
+       capture_source, initial_capture_source, corrected_at, retracted_at,
+       observations_json, abort_reason, note
+  FROM roast_events;
 
 DROP TABLE roast_events;
 ALTER TABLE roast_events_new RENAME TO roast_events;
@@ -65,5 +72,3 @@ CREATE UNIQUE INDEX roast_events_one_live_observation
   WHERE initial_capture_source = 'CAPTURED_LIVE';
 CREATE INDEX roast_events_by_roast_occurred
   ON roast_events(roast_id, at_seconds, occurred_at, id);
-
-PRAGMA foreign_keys = ON;
