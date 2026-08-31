@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "../../test/render";
 import { routeViewTransition } from "./route-transition";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(document, "startViewTransition");
+});
 
 const transitionTypes = (
   from: string,
@@ -62,5 +65,52 @@ describe("the shared route transition", () => {
     expect(transitionTypes("/roasts", "/roasts/roast-13")).toEqual([
       "route-forward",
     ]);
+  });
+  /**
+   * The regression this guards: a routed page that decides what to render from
+   * the router's CURRENT pathname unmounts itself as soon as a navigation
+   * starts — which is before the browser captures the outgoing snapshot. The
+   * old page then leaves in a hard cut rather than animating out, and the whole
+   * transition reads as broken. Roast Log was the one layout doing this.
+   */
+  it("still holds the outgoing page when the browser takes its snapshot", async () => {
+    vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+
+    const outgoing: string[] = [];
+    Object.defineProperty(document, "startViewTransition", {
+      configurable: true,
+      writable: true,
+      value: (arg: unknown) => {
+        outgoing.push(document.querySelector("main")?.textContent ?? "");
+        const update =
+          typeof arg === "function"
+            ? (arg as () => unknown)
+            : (arg as { update: () => unknown }).update;
+        const done = Promise.resolve(update());
+        return {
+          updateCallbackDone: done,
+          ready: done,
+          finished: done,
+          skipTransition: () => undefined,
+          types: new Set<string>(),
+        };
+      },
+    });
+
+    const { router } = renderApp("/roasts", { viewTransition: true });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Roast log" }),
+    ).toBeInTheDocument();
+
+    // Only the navigation itself is under test; the first mount has no
+    // outgoing page to hold on to.
+    outgoing.length = 0;
+
+    await act(async () => {
+      await router.navigate({ to: "/roasters" });
+    });
+
+    expect(outgoing).toHaveLength(1);
+    expect(outgoing[0]).toContain("Roast log");
   });
 });

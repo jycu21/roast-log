@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Outlet, createFileRoute, useRouterState } from "@tanstack/react-router";
+import { Outlet, createFileRoute, useChildMatches } from "@tanstack/react-router";
 import { RoastTable } from "../../features/roasts/components/roast-table/roast-table";
 import { roastSearchSchema } from "../../features/roasts/schemas/roast-search";
 
@@ -19,12 +19,29 @@ export const Route = createFileRoute("/roasts")({
   component: RoastsLayout,
 });
 
+/**
+ * What this layout shows is decided by the child route that MATCHED, never by
+ * reading the router's current pathname.
+ *
+ * The distinction is the whole reason this reads matches: `state.location`
+ * turns into the destination as soon as a navigation starts, which is before
+ * the browser takes its outgoing view-transition snapshot. A layout that
+ * branched on the pathname therefore unmounted the ledger one frame early and
+ * the page animated out of an empty `main` — the ledger vanished in a hard cut
+ * instead of sliding away. Child matches change when the new route commits,
+ * which is inside the transition, so both snapshots hold a real page.
+ */
 function RoastsLayout() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const showWorkspace = useMediaQuery("(min-width: 640px)");
-  const selected = /^\/roasts\/([^/]+)\/?$/.exec(pathname)?.[1] ?? null;
-  if (/^\/roasts\/?$/.test(pathname)) return <RoastTable />;
-  if (selected && showWorkspace) return <RoastTable selectedRoastId={selected} />;
+  const children = useChildMatches();
+
+  // A deeper match — the cupping sheet, run sheet or edit form — is its own
+  // screen, so only a lone leaf can be the ledger or its side-by-side panel.
+  const leaf = children.length === 1 ? children[0] : undefined;
+
+  if (leaf?.routeId === "/roasts/") return <RoastTable />;
+  if (leaf?.routeId === "/roasts/$roastId" && showWorkspace)
+    return <RoastTable selectedRoastId={leaf.params.roastId} />;
   return <Outlet />;
 }
 
