@@ -5,6 +5,7 @@ import { photoRejection } from "../../lib/curve-photo";
 import { useModalShell } from "../../../../shared/ui/use-modal-shell";
 import { api } from "../../../../shared/api/client";
 import type {
+  MachineBatchProfileSummary,
   ResolvePlanResponse,
   RoastListRow,
 } from "../../../../shared/api/contracts";
@@ -35,11 +36,10 @@ import {
  * worth deep-linking to or restoring after a refresh — unlike the roast and
  * cupping sheets, which are routes precisely because there is.
  *
- * The locked decision it implements: a roast is logged with a bean and a photo
- * of the curve, mid-roast, standing at the machine. Every measurable number
- * waits for the edit form. So this asks for the two things you have in your
- * hands and nothing else — no roaster, no weights, no date picker. That is
- * also exactly what the design draws.
+ * The fast path captures only facts already in hand: coffee, exact machine and
+ * batch profile when known, actual green weight when known, and an optional
+ * artifact. Everything remains optional except the coffee identity, so an
+ * interrupted roast can still be saved honestly as a draft.
  *
  * Typing a bean that matches no lot creates the lot too: the server does it and
  * returns the new lot in the payload, so the client never has to guess.
@@ -64,6 +64,11 @@ export function QuickEntry({
   const [error, setError] = useState<Error | null>(null);
 
   const [bean, setBean] = useState("");
+  const [entryMachineId, setEntryMachineId] = useState<string | null>(null);
+  const [entryProfileId, setEntryProfileId] = useState<string | null>(null);
+  const [profiles, setProfiles] = useState<MachineBatchProfileSummary[]>([]);
+  const [entryProfilesError, setEntryProfilesError] = useState(false);
+  const [greenWeight, setGreenWeight] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -95,6 +100,28 @@ export function QuickEntry({
     .slice(0, 8);
 
   const isNewLot = typed !== "" && matched === undefined;
+
+  useEffect(() => {
+    setEntryProfileId(null);
+    setProfiles([]);
+    setEntryProfilesError(false);
+    if (!entryMachineId) return;
+    let current = true;
+    void api
+      .profilesFor(entryMachineId)
+      .then((rows) => {
+        if (current) setProfiles(rows);
+      })
+      .catch(() => {
+        if (current) {
+          setProfiles([]);
+          setEntryProfilesError(true);
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [entryMachineId]);
 
   // The plan is a second STEP of the same overlay, not a route: the design
   // draws one dialog that swaps its body, and the draft has to survive the
@@ -243,6 +270,14 @@ export function QuickEntry({
   };
 
   const submit = async (attach: PlanDraft | null = null) => {
+    const actualGreenWeight = greenWeight.trim() === "" ? null : Number(greenWeight);
+    if (
+      actualGreenWeight !== null &&
+      (!Number.isFinite(actualGreenWeight) || actualGreenWeight <= 0)
+    ) {
+      setError(new Error("Actual green weight must be greater than zero."));
+      return;
+    }
     // A plan's numbers all belong to a batch profile. Saving one without it
     // would store figures with nothing to say where they came from.
     const planToSave =
@@ -261,10 +296,11 @@ export function QuickEntry({
           await api.createRoast({
             greenLotId: matched?.id ?? null,
             newLotName: matched ? null : typed || "Untitled lot",
-            roasterId: planToSave?.machineId ?? null,
-            machineBatchProfileId: planToSave?.machineBatchProfileId ?? null,
+            roasterId: planToSave?.machineId ?? entryMachineId,
+            machineBatchProfileId: planToSave?.machineBatchProfileId ?? entryProfileId,
             roastDate: new Date().toISOString().slice(0, 10),
-            greenInGrams: null,
+            greenInGrams:
+              actualGreenWeight === null ? null : Math.round(actualGreenWeight),
             // The curve is an ARTIFACT, uploaded below once the roast exists.
             // The legacy URL field stays null for anything logged from here.
             curvePhotoUrl: null,
@@ -344,7 +380,7 @@ export function QuickEntry({
               // scrolls inside it. Unpadded because the plan step draws its own
               // full-bleed rules.
               "sm:max-h-[88vh] sm:max-w-[760px] gap-0 p-0 sm:overflow-hidden"
-            : "gap-5.5 p-6 sm:max-w-[560px] sm:p-8.5"
+            : "gap-5.5 p-6 sm:max-w-[680px] sm:p-8.5"
         }`}
       >
         <div
@@ -447,6 +483,75 @@ export function QuickEntry({
           ) : null}
         </div>
 
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="grid gap-1.5">
+            <span className="font-mono text-9 font-bold tracking-label uppercase text-muted">
+              Roaster
+            </span>
+            <select
+              aria-label="Roaster"
+              value={entryMachineId ?? ""}
+              onChange={(event) => setEntryMachineId(event.target.value || null)}
+              className="h-11 rule-hair bg-white px-3 text-13"
+            >
+              <option value="">Unknown / choose later</option>
+              {(data?.machines ?? []).filter((machine) => machine.active).map((machine) => (
+                <option key={machine.id} value={machine.id}>{machine.name}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="grid gap-1.5">
+            <span className="font-mono text-9 font-bold tracking-label uppercase text-muted">
+              Batch profile
+            </span>
+            <select
+              aria-label="Batch profile"
+              value={entryProfileId ?? ""}
+              onChange={(event) => setEntryProfileId(event.target.value || null)}
+              disabled={!entryMachineId || profiles.length === 0}
+              className="h-11 rule-hair bg-white px-3 text-13 disabled:text-dim"
+            >
+              <option value="">
+                {!entryMachineId
+                  ? "Choose a roaster first"
+                  : entryProfilesError
+                    ? "Profiles could not be loaded"
+                  : profiles.length === 0
+                    ? "No profiles configured"
+                    : "Choose exact profile"}
+              </option>
+              {profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.nominalBatchSizeG} g · revision {profile.revision}
+                </option>
+              ))}
+            </select>
+            {entryProfilesError ? (
+              <span className="font-mono text-9 text-status-resting">
+                Batch profiles are temporarily unavailable. The draft can still be saved.
+              </span>
+            ) : null}
+          </label>
+        </div>
+
+        <label className="grid gap-1.5">
+          <span className="font-mono text-9 font-bold tracking-label uppercase text-muted">
+            Actual green weight · g
+          </span>
+          <input
+            type="number"
+            min="1"
+            step="1"
+            inputMode="numeric"
+            value={greenWeight}
+            onChange={(event) => setGreenWeight(event.target.value)}
+            placeholder="Unknown"
+            aria-label="Actual green weight"
+            className="h-11 rule-hair bg-white px-3 font-mono text-13"
+          />
+        </label>
+
         {/* The design draws this as a static panel. It is the one thing on the
             form that has to actually work, so it is a label over a file input
             that also accepts a drop — same box, same two lines, until a photo
@@ -511,7 +616,12 @@ export function QuickEntry({
               draft rather than replacing it. */}
           <button
             type="button"
-            onClick={() => setPlan(newPlanDraft())}
+            onClick={() =>
+              setPlan({
+                ...newPlanDraft(entryMachineId),
+                machineBatchProfileId: entryProfileId,
+              })
+            }
             disabled={saving}
             className="cursor-pointer bg-ink px-6 py-3.25 text-11 font-semibold tracking-label-md uppercase text-paper disabled:opacity-40"
           >

@@ -10,13 +10,20 @@ import { useQuickEntryIntent } from "./quick-entry-intent";
  * log cannot render it. This raises the intent and navigates to the page that
  * owns the form — which is why one button works from all four sections.
  */
-export function QuickEntryButton({ label = "Quick entry" }: { label?: string }) {
+export function QuickEntryButton({
+  label = "Quick entry",
+  ariaLabel,
+}: {
+  label?: string;
+  ariaLabel?: string;
+}) {
   const quickEntry = useQuickEntryIntent();
   const navigate = useNavigate();
 
   return (
     <button
       type="button"
+      aria-label={ariaLabel}
       onClick={() => {
         quickEntry.request();
         void navigate({ to: "/roasts" });

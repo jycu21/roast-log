@@ -1,29 +1,28 @@
-import { useState } from "react";
 import {
   Link,
   Outlet,
   createRootRoute,
   useRouterState,
 } from "@tanstack/react-router";
-import { Coffee, Flame, LayoutDashboard, Menu, Settings2 } from "lucide-react";
+import { Coffee, Flame, Home, Settings2 } from "lucide-react";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
 import { QuickEntryIntentProvider } from "../shared/nav/quick-entry-intent-provider";
 import { RouteNotFound } from "../shared/ui/route-states";
 import { RouteTransition } from "../shared/ui/route-transition";
+import { QuickEntryButton } from "../shared/nav/quick-entry-button";
 
 /**
  * The persistent shell. Four sections, four top-level routes — the design's own
  * organising concept, so nothing else belongs up here.
  *
- * The redesign moves navigation from a top strip to a left sidebar, which is
- * what lets the sections keep their names at every width instead of fighting a
- * 390px row for them. Below `lg` the sidebar becomes a drawer behind a
- * hamburger, because 236px of a phone is most of the phone.
+ * Desktop uses the reference's persistent sidebar. Mobile gets its own top
+ * application bar and bottom primary navigation rather than a shrunken or
+ * hidden desktop control.
  */
 
 /**
  * Routes that take over the screen on mobile, where the design hides the
- * drawer's trigger row (`showChrome`). These are the forms — entry, edit,
+ * application bars (`showChrome`). These are the forms — entry, edit,
  * cupping, lot — and the reason is that each one has its own pinned action bar;
  * a masthead above a form the user is already inside is one bar too many.
  *
@@ -41,7 +40,7 @@ const isFullScreenForm = (pathname: string): boolean =>
  * have left the app.
  */
 const SECTIONS = [
-  { to: "/", label: "Home", Icon: LayoutDashboard, match: /^\/$/ },
+  { to: "/", label: "Home", Icon: Home, match: /^\/$/ },
   { to: "/green-lots", label: "Green lots", Icon: Coffee, match: /^\/green-lots/ },
   { to: "/roasts", label: "Roast log", Icon: Flame, match: /^\/roasts/ },
   { to: "/roasters", label: "Roasters", Icon: Settings2, match: /^\/roasters/ },
@@ -61,48 +60,31 @@ export const Route = createRootRoute({
 });
 
 function RootShell() {
+  return (
+    <QuickEntryIntentProvider>
+      <ApplicationShell />
+    </QuickEntryIntentProvider>
+  );
+}
+
+function ApplicationShell() {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
-  const [drawer, setDrawer] = useState(false);
   const showChrome = !isFullScreenForm(pathname);
 
   return (
-    <QuickEntryIntentProvider>
-      <div className="min-h-screen bg-paper text-ink lg:flex">
+    <div className={`min-h-screen bg-paper text-ink lg:flex ${showChrome ? "pb-14 lg:pb-0" : ""}`}>
         {showChrome ? (
-          <header className="flex h-[58px] items-center gap-3 rule-b-hair px-4 lg:hidden">
-            <button
-              type="button"
-              onClick={() => setDrawer((open) => !open)}
-              aria-label="Open navigation"
-              aria-expanded={drawer}
-              className="cursor-pointer bg-transparent p-1.5"
-            >
-              <Menu size={20} aria-hidden />
-            </button>
-            {/* Once, beside the mark. The sidebar's own brand is off-screen at
-                this width, so this is the only wordmark on the page. */}
+          <header className="sticky top-0 z-30 flex h-[58px] items-center justify-between gap-3 rule-b-hair bg-paper-2 px-3.5 lg:hidden">
             <Brand />
+            <QuickEntryButton label="Quick entry" ariaLabel="Mobile quick entry" />
           </header>
-        ) : null}
-
-        {/* The scrim is the drawer's dismiss target. It exists only while the
-            drawer is open, so it can never swallow a tap on the page. */}
-        {drawer ? (
-          <button
-            type="button"
-            aria-label="Close navigation"
-            onClick={() => setDrawer(false)}
-            className="fixed inset-0 z-20 cursor-default bg-ink/40 lg:hidden"
-          />
         ) : null}
 
         <aside
           aria-label="Sections"
-          className={`fixed inset-y-0 z-30 flex w-[236px] shrink-0 flex-col rule-r-hair bg-surface px-4.5 pt-7 pb-5 transition-[left] duration-200 lg:static lg:left-0 lg:min-h-screen ${
-            drawer ? "left-0 shadow-drawer" : "-left-[240px]"
-          }`}
+          className="sticky top-0 hidden h-screen w-[220px] shrink-0 flex-col rule-r-hair bg-paper-2 px-4.5 pt-7 pb-5 lg:flex"
         >
           <Brand />
 
@@ -113,19 +95,13 @@ function RootShell() {
                 <Link
                   key={to}
                   to={to}
-                  onClick={() => setDrawer(false)}
                   aria-current={active ? "page" : undefined}
-                  className={`relative flex cursor-pointer items-center gap-3 px-2.5 py-2.75 text-13 hover:bg-nav hover:text-ink ${
-                    active ? "bg-nav font-bold text-ink" : "text-muted"
+                  className={`relative flex min-h-[42px] cursor-pointer items-center gap-3 border-l-[3px] px-2.5 text-13 hover:bg-nav hover:text-ink ${
+                    active ? "border-l-brown bg-nav font-bold text-ink" : "border-l-transparent text-muted"
                   }`}
                 >
                   <Icon size={17} aria-hidden />
                   {label}
-                  {/* A 5px square, not a chevron. It marks the row you are on
-                      without implying the row goes anywhere further. */}
-                  {active ? (
-                    <span className="absolute right-2.75 block h-[5px] w-[5px] bg-brown" />
-                  ) : null}
                 </Link>
               );
             })}
@@ -145,12 +121,35 @@ function RootShell() {
             roast ledger is eleven columns and a wide screen is the only place
             they all fit — so the page takes the room it is given and the
             passages that must stay readable cap themselves instead. */}
-        <main className="relative w-full min-w-0 flex-1 px-5 pt-7 pb-16 sm:px-8 lg:px-14 lg:pt-10">
+        <main className="relative w-full min-w-0 flex-1 px-4 pt-5 pb-12 sm:px-6 lg:px-8 lg:pt-9 lg:pb-18 xl:px-12">
           <RouteTransition />
           <Outlet />
         </main>
-      </div>
-    </QuickEntryIntentProvider>
+
+        {showChrome ? (
+          <nav
+            aria-label="Primary navigation"
+            className="fixed inset-x-0 bottom-0 z-30 grid h-14 grid-cols-4 rule-t-hair bg-paper-2 lg:hidden"
+          >
+            {SECTIONS.map(({ to, label, Icon, match }) => {
+              const active = match.test(pathname);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  aria-current={active ? "page" : undefined}
+                  className={`grid place-items-center content-center gap-1 text-9 ${
+                    active ? "bg-nav font-bold text-ink" : "text-muted"
+                  }`}
+                >
+                  <Icon size={16} aria-hidden />
+                  <span>{label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        ) : null}
+    </div>
   );
 }
 

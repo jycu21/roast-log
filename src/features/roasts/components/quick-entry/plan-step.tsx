@@ -127,7 +127,7 @@ export function PlanStep({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* No batch chip here: the dialog header two lines up already shows it,
-          and two identical yellow chips read as two different batches. */}
+          and duplicated chips read as two different batches. */}
       <div className="rule-b px-6 py-3 sm:px-8">
         <span className="text-12 text-muted">
           {lotName}

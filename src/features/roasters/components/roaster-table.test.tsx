@@ -11,7 +11,7 @@ describe("roasters", () => {
     expect(screen.getByText("Probat P12")).toBeInTheDocument();
     expect(screen.getAllByText("Active")).toHaveLength(2);
     expect(screen.getByText("Retired")).toBeInTheDocument();
-    expect(screen.getByText("14")).toBeInTheDocument();
+    expect(screen.getByText(/14 roasts/)).toBeInTheDocument();
   });
 
   it("does not offer unsupported catalogue mutations", async () => {

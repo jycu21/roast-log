@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronRight, Flame, Plus } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { useRoasters } from "../hooks/use-roasters";
 import { RoasterSheet } from "./roaster-sheet";
 import { PageHeader } from "../../../shared/ui/page-header";
@@ -31,7 +32,13 @@ import type { Machine } from "../../../shared/api/contracts";
  */
 
 const GRID =
-  "grid grid-cols-[40px_1fr_auto] gap-3.5 sm:grid-cols-[40px_1fr_120px_170px_104px_18px]";
+  "grid grid-cols-[40px_1fr_auto_18px] gap-3.5 sm:grid-cols-[40px_1fr_auto_170px_18px]";
+
+const capacity = (minimum: number, maximum: number): string => {
+  const grams = (value: number) =>
+    value >= 1000 && value % 1000 === 0 ? `${value / 1000} kg` : `${value} g`;
+  return minimum === maximum ? grams(maximum) : `${grams(minimum)}–${grams(maximum)}`;
+};
 
 /** Manual, hybrid and profile-driven machines are different kinds of thing. */
 const traitTone = (machine: Machine): BadgeTone =>
@@ -59,8 +66,9 @@ export function RoasterTable() {
         <QuickEntryButton />
       </PageHeader>
 
-      <p className="mb-10 max-w-[620px] text-18 leading-[1.45] tracking-snug">
-        Machines are context, not the starting point. Configure what exists.
+      <p className="mb-10 max-w-[700px] text-18 leading-[1.45] tracking-snug">
+        Machines are not interchangeable. Configure what exists, then plan
+        within those boundaries.
       </p>
 
       <Section
@@ -76,9 +84,8 @@ export function RoasterTable() {
         >
           <span />
           <span>Machine</span>
-          <span>Roasts</span>
-          <span>Channels</span>
-          <span>Status</span>
+          <span>Execution / status</span>
+          <span>Configuration</span>
           <span />
         </div>
 
@@ -87,53 +94,62 @@ export function RoasterTable() {
         ) : null}
 
         {roasters.map((roaster) => (
-          <button
-            key={roaster.id}
-            type="button"
-            onClick={() => setSheet(roaster)}
-            aria-label={`Edit ${roaster.name}`}
-            className={`${GRID} w-full cursor-pointer items-center rule-b-hair bg-transparent py-4 text-left hover:bg-hover`}
-          >
-            <span className="grid h-8.5 w-8.5 place-items-center bg-surface text-brown">
-              <Flame size={18} aria-hidden />
-            </span>
+          <div key={roaster.id} className="relative rule-b-hair">
+            <Link
+              to="/roasters/$roasterId"
+              params={{ roasterId: roaster.id }}
+              className={`${GRID} w-full items-center py-4 pr-14 text-left hover:bg-hover`}
+            >
+              <span className="grid h-8.5 w-8.5 place-items-center bg-surface-soft text-brown">
+                <Flame size={18} aria-hidden />
+              </span>
 
-            <span className="min-w-0">
-              <b className="block text-14 font-bold">{roaster.name}</b>
-              <small className="mt-1 block text-11 text-muted">
-                {roaster.legacyTypeText ||
-                  [roaster.manufacturer, roaster.model]
+              <span className="min-w-0">
+                <b className="block text-14 font-bold">{roaster.name}</b>
+                <small className="mt-1 block text-11 text-muted">
+                  {[roaster.manufacturer, roaster.model]
                     .filter(Boolean)
-                    .join(" ") ||
-                  "—"}
-              </small>
-            </span>
+                    .join(" · ") || roaster.legacyTypeText || "—"}
+                  {roaster.nominalCapacityMaxG > 0
+                    ? ` · ${capacity(roaster.nominalCapacityMinG, roaster.nominalCapacityMaxG)}`
+                    : ""}
+                </small>
+              </span>
 
-            <span className="hidden font-mono text-13 sm:block">
-              {formatBatch(roaster.roastCount)}
-            </span>
+              <span className="flex flex-col items-start gap-1">
+                {roaster.legacyTypeText ? (
+                  <Badge tone={traitTone(roaster)}>{roaster.legacyTypeText}</Badge>
+                ) : null}
+                <Badge tone={roaster.active ? "sage" : "neutral"}>
+                  {roaster.active ? "Active" : "Retired"}
+                </Badge>
+              </span>
 
-            {/* Counted from the machine's own configuration. A machine with no
-                configured channels says so rather than borrowing another
-                machine's. */}
-            <span className="hidden font-mono text-10 text-muted sm:block">
-              {roaster.controlChannels.length} controls ·{" "}
-              {roaster.sensors.length} sensors
-            </span>
+              <span className="hidden font-mono text-10 text-muted sm:block">
+                {roaster.controlChannels.length} controls ·{" "}
+                {roaster.sensors.length} sensors · {formatBatch(roaster.roastCount)} roasts
+              </span>
 
-            <span className="flex sm:justify-start">
-              <Badge tone={roaster.active ? traitTone(roaster) : "neutral"}>
-                {roaster.active ? "Active" : "Retired"}
-              </Badge>
-            </span>
-
-            <ChevronRight
-              size={16}
-              aria-hidden
-              className="hidden text-muted sm:block"
-            />
-          </button>
+              <ChevronRight size={16} aria-hidden className="text-muted" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => setSheet(roaster)}
+              aria-label={`Edit ${roaster.name}`}
+              className="absolute top-1/2 right-8 -translate-y-1/2 cursor-pointer rule-hair bg-paper px-2 py-1.5 text-9 font-bold uppercase text-muted hover:border-ink hover:text-ink"
+            >
+              Edit
+            </button>
+          </div>
         ))}
+      </Section>
+
+      <Section eyebrow="Unknown machine" title="Log without false precision">
+        <p className="max-w-[760px] border-l-[3px] border-l-brown bg-surface-soft px-4 py-3 text-11">
+          <b>Custom or unconfigured machine.</b> Manual roast logging remains
+          available while capabilities are being defined. Planning support is
+          shown only when the machine has an authored batch profile and rule.
+        </p>
       </Section>
 
       {sheet !== undefined ? (

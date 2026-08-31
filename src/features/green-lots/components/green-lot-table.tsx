@@ -1,5 +1,5 @@
 import { Link, useSearch } from "@tanstack/react-router";
-import { ChevronRight, Coffee, Plus } from "lucide-react";
+import { ArrowRight, Coffee, Plus } from "lucide-react";
 import { useGreenLots } from "../hooks/use-green-lots";
 import type {
   GreenLot,
@@ -22,27 +22,16 @@ import { EMPTY } from "../../../shared/lib/format";
 /**
  * Green lots — the inventory, laid out as the redesign draws it.
  *
- * FIVE TRACKS, AND THE REDESIGN'S OWN: an icon, the bean and its identity, the
- * two physical readings, the roast count, a chevron. That is the whole row. The
- * wide sortable grid it replaces put origin, process, roasts, scored and spread
- * in five separate columns, which on a full-width page spread one lot across an
- * arm's length of screen.
- *
- * Its geometry is the redesign's `.machine-row`, the sibling this row has no
- * stylesheet of its own for: 40px / 1fr / auto / auto / 18px, and below `lg` the
- * two middle tracks drop out exactly as that row's do.
+ * Two-column development-object cards follow the supplied inventory screen.
+ * Each keeps coffee identity, measurements, history and the next useful action
+ * together without changing the underlying lot query or planner hand-off.
  *
  * Density and moisture are shown as MEASUREMENTS, not as bands. Null means
  * unmeasured and prints an em dash; this screen never infers a value from
  * origin or process, and never renders a bucket the planner might later stop
  * using.
  *
- * Written out in full at both breakpoints rather than interpolated: Tailwind v4
- * scans source text, so a computed class name is never generated.
  */
-const ROW =
-  "grid grid-cols-[34px_1fr_18px] items-center gap-3.5 lg:grid-cols-[40px_1fr_auto_auto_18px]";
-
 const SORT_FIELD: Record<GreenLotSortParam, GreenLotSortField> = {
   name: "NAME",
   origin: "ORIGIN",
@@ -90,69 +79,109 @@ export function GreenLotTable() {
         more specific.
       </p>
 
-      <Section eyebrow="Inventory" title="Green lots">
-        {/* Capped, not full-bleed. A bean's name and its readings sitting an
-            arm's length apart is not a row — it is two columns pretending to be
-            one. The section's own rule still spans the page. */}
-        <div className="grid max-w-[1100px]">
+      <Section
+        eyebrow="Inventory"
+        title="Active green lots"
+        action={
+          <Link
+            to="/green-lots/new"
+            search={true}
+            className="flex cursor-pointer items-center gap-2 rule-ink bg-ink px-4 py-3 text-12 font-bold text-paper hover:bg-brown-dark"
+          >
+            <Plus size={15} aria-hidden />
+            Add green lot
+          </Link>
+        }
+      >
+        <div className="grid max-w-[1080px] gap-3.5 sm:grid-cols-2">
           {loading && lots.length === 0 ? <RoutePending /> : null}
           {!loading && lots.length === 0 ? (
             <EmptyState>No green coffee on the books yet.</EmptyState>
           ) : null}
 
           {lots.map((lot) => (
-            <Link
+            <article
               key={lot.id}
-              to="/green-lots/$lotId"
-              params={{ lotId: lot.id }}
-              // Keep the list's order while the sheet is open, so closing it
-              // returns to the same view (§4).
-              search={true}
-              className={`${ROW} rule-b-hair py-4 text-left hover:bg-hover`}
+              className="flex min-h-[250px] shrink-0 flex-col justify-between rule-hair bg-white p-5"
             >
-              <span className="grid h-8.5 w-8.5 place-items-center bg-surface text-brown">
-                <Coffee size={18} aria-hidden />
-              </span>
+              <div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="grid h-8 w-8 place-items-center rule-hair bg-paper text-brown">
+                    <Coffee size={17} aria-hidden />
+                  </span>
+                  <Badge tone={lot.stats.roastCount > 0 ? "sage" : "blue"}>
+                    {lot.stats.roastCount > 0 ? "Roast history" : "New lot"}
+                  </Badge>
+                </div>
 
-              <span className="min-w-0">
-                <b className="block text-14 font-bold">{lot.name}</b>
-                <small className="mt-1 block text-11 text-muted">
-                  {identity(lot)}
-                </small>
-              </span>
+                <Link
+                  to="/green-lots/$lotId"
+                  params={{ lotId: lot.id }}
+                  search={true}
+                  className="mt-5 block hover:text-brown-dark"
+                >
+                  <h3 className="text-20 font-bold tracking-heading">{lot.name}</h3>
+                </Link>
+                <p className="mt-1 text-11 text-muted">{identity(lot)}</p>
+                {lot.producer ? (
+                  <p className="mt-1 text-11 text-muted">{lot.producer}</p>
+                ) : null}
 
-              {/* Two readings, one above the other, as the redesign sets them. */}
-              <span className="hidden font-mono text-10 leading-[1.7] text-muted lg:block">
-                {lot.densityGramsPerLitre == null
-                  ? EMPTY
-                  : `${lot.densityGramsPerLitre} g/L`}
-                <br />
-                {lot.moisturePct == null ? EMPTY : `${lot.moisturePct}%`}
-              </span>
+                <dl className="mt-5 flex flex-wrap gap-x-4 gap-y-2 font-mono text-10 text-muted">
+                  <div>
+                    <dt className="inline">Density </dt>
+                    <dd className="inline text-ink">
+                      {lot.densityGramsPerLitre == null
+                        ? EMPTY
+                        : `${lot.densityGramsPerLitre} g/L`}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="inline">Moisture </dt>
+                    <dd className="inline text-ink">
+                      {lot.moisturePct == null ? EMPTY : `${lot.moisturePct}%`}
+                    </dd>
+                  </div>
+                  {lot.arrivalDate ? (
+                    <div>
+                      <dt className="inline">Received </dt>
+                      <dd className="inline text-ink">{lot.arrivalDate}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </div>
 
-              <span className="hidden lg:block">
-                <Badge tone="sage">
-                  {lot.stats.roastCount}{" "}
-                  {lot.stats.roastCount === 1 ? "roast" : "roasts"}
-                </Badge>
-              </span>
-
-              <ChevronRight size={16} aria-hidden className="text-muted" />
-            </Link>
+              <div className="mt-6">
+                <p className="mb-3 text-11 text-muted">
+                  {lot.stats.roastCount === 0
+                    ? "No roast history on this lot yet"
+                    : `${lot.stats.roastCount} ${lot.stats.roastCount === 1 ? "roast" : "roasts"}${
+                        lot.stats.bestBatch ? ` · Best scored batch ${lot.stats.bestBatch}` : ""
+                      }`}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    to="/roasts/plan"
+                    search={{ lot: lot.id }}
+                    className="flex min-h-9 items-center gap-1.5 bg-ink px-3 text-10 font-bold text-paper hover:bg-brown-dark"
+                  >
+                    Plan {lot.stats.roastCount === 0 ? "first" : "next"} roast
+                    <ArrowRight size={13} aria-hidden />
+                  </Link>
+                  <Link
+                    to="/green-lots/$lotId"
+                    params={{ lotId: lot.id }}
+                    search={true}
+                    className="flex min-h-9 items-center rule-hair bg-white px-3 text-10 font-bold hover:border-ink"
+                  >
+                    Open lot
+                  </Link>
+                </div>
+              </div>
+            </article>
           ))}
         </div>
       </Section>
-
-      {/* Below the list, where the redesign puts it: adding a coffee is what
-          you do after reading the ones you have, not instead of. */}
-      <Link
-        to="/green-lots/new"
-        search={true}
-        className="flex w-max cursor-pointer items-center gap-2 rule-ink bg-ink px-4 py-3 text-12 font-bold text-paper hover:bg-brown-dark"
-      >
-        <Plus size={15} aria-hidden />
-        Add green lot
-      </Link>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { api } from "../../../shared/api/client";
 import type {
   CreateMachineRequest,
   Machine,
+  MachineBatchProfileSummary,
   PatchMachineRequest,
 } from "../../../shared/api/contracts";
 
@@ -66,4 +67,42 @@ export function useRoasters() {
   );
 
   return { roasters, loading, error, reload: load, add, save, remove };
+}
+
+export function useMachineProfiles(machineId: string | null) {
+  const [profiles, setProfiles] = useState<MachineBatchProfileSummary[]>([]);
+  const [loading, setLoading] = useState(machineId !== null);
+  const [error, setError] = useState<Error | null>(null);
+
+  useEffect(() => {
+    if (!machineId) {
+      setProfiles([]);
+      setLoading(false);
+      return;
+    }
+    let current = true;
+    setLoading(true);
+    setError(null);
+    void api
+      .profilesFor(machineId)
+      .then((rows) => {
+        if (current) setProfiles(rows);
+      })
+      .catch((reason: unknown) => {
+        if (!current) return;
+        setError(
+          reason instanceof Error
+            ? reason
+            : new Error("Could not load this machine's batch profiles."),
+        );
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [machineId]);
+
+  return { profiles, loading, error };
 }

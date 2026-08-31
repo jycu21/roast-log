@@ -30,6 +30,7 @@ import { scoreColorClass } from "../../../../entities/roast/score";
 import { useQuickEntryIntent } from "../../../../shared/nav/quick-entry-intent";
 import { QuickEntry } from "../quick-entry/quick-entry";
 import { SourceBadge } from "../roast-details/source-badge";
+import { RoastSummaryPanel } from "../roast-details/roast-summary-panel";
 
 /**
  * The roast log — the dependable historical memory of the operation.
@@ -39,11 +40,10 @@ import { SourceBadge } from "../roast-details/source-badge";
  * shareable, refresh-proof and back-button-correct, and what makes opening a
  * roast and coming back land on the same view you left.
  *
- * The redesign gives the ledger the whole page. It used to share the width with
- * a pinned 460px detail pane, which left the table roughly 700px to draw eleven
- * columns in — every roast was read through a horizontal scrollbar. A roast is
- * now its own screen, reached from a row, and the ledger scrolls sideways only
- * on a phone.
+ * On wide screens a selected roast sits beside the ledger. At intermediate
+ * widths those surfaces stack, and on phones the selected roast becomes the
+ * existing full-width detail route. The table remains the same server-backed,
+ * pageable ledger in every layout.
  */
 
 /**
@@ -78,7 +78,7 @@ const STATUS_TONE: Record<RoastStatusValue, BadgeTone> = {
   ABORTED: "neutral",
 };
 
-export function RoastTable() {
+export function RoastTable({ selectedRoastId = null }: { selectedRoastId?: string | null }) {
   const search = useSearch({ from: "/roasts" });
   const navigate = useNavigate({ from: "/roasts" });
   // Quick entry is state, not a route: the design opens it over whatever you
@@ -161,7 +161,8 @@ export function RoastTable() {
       </div>
 
       {/* Eyebrow only — the page title above already says "Roast log". */}
-      <Section eyebrow="Search">
+      <div className={selectedRoastId ? "grid overflow-hidden rule-hair 2xl:grid-cols-[minmax(720px,1.1fr)_minmax(430px,.9fr)]" : ""}>
+        <Section eyebrow="Search" className={selectedRoastId ? "mb-0 min-w-0 p-4" : ""}>
         <div className="relative flex flex-wrap items-center gap-2.5">
           <input
             value={search.q ?? ""}
@@ -273,7 +274,7 @@ export function RoastTable() {
                 // log — which is the failure §4 exists to prevent.
                 search={true}
                 resetScroll={false}
-                className={`${LEDGER_GRID} rule-b-hair py-3.5 text-11 hover:bg-hover`}
+                className={`${LEDGER_GRID} rule-b-hair py-3.5 text-11 hover:bg-hover ${selectedRoastId === node.id ? "bg-nav shadow-[inset_4px_0_0_var(--color-brown)]" : ""}`}
               >
                 <span className="font-mono">
                   <b className="block text-18 font-bold">{node.batch}</b>
@@ -355,7 +356,9 @@ export function RoastTable() {
             </button>
           </div>
         ) : null}
-      </Section>
+        </Section>
+        {selectedRoastId ? <RoastSummaryPanel roastId={selectedRoastId} /> : null}
+      </div>
     </div>
   );
 }

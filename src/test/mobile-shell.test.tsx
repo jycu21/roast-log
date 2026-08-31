@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { renderApp } from "./render";
 
 /**
@@ -13,8 +12,8 @@ import { renderApp } from "./render";
  * each section link goes.
  */
 const sidebar = () => screen.queryByRole("complementary", { name: "Sections" });
-const drawerTrigger = () =>
-  screen.queryByRole("button", { name: "Open navigation" });
+const mobileNav = () =>
+  screen.queryByRole("navigation", { name: "Primary navigation" });
 
 describe("the shell", () => {
   it("offers the four sections in the design's order", async () => {
@@ -48,13 +47,13 @@ describe("the shell", () => {
     expect(current).toHaveTextContent("Roast log");
   });
 
-  it("keeps the drawer trigger on the roast detail route, which is browsing", async () => {
+  it("keeps mobile primary navigation on the roast detail route", async () => {
     renderApp("/roasts/roast-10");
     await screen.findAllByRole("link", { name: "Home" });
-    expect(drawerTrigger()).not.toBeNull();
+    expect(mobileNav()).not.toBeNull();
   });
 
-  it("hides the drawer trigger on the forms, which pin their own action bars", async () => {
+  it("hides mobile primary navigation on forms that pin their own action bars", async () => {
     for (const path of [
       "/roasts/roast-10/edit",
       "/roasts/roast-12/cupping",
@@ -63,18 +62,19 @@ describe("the shell", () => {
     ]) {
       const { unmount } = renderApp(path);
       await screen.findByRole("dialog");
-      expect(drawerTrigger()).toBeNull();
+      expect(mobileNav()).toBeNull();
       unmount();
     }
   });
 
-  it("closes the drawer once a section is chosen", async () => {
-    const user = userEvent.setup();
+  it("renders the four mobile destinations without a desktop drawer interaction", async () => {
     renderApp("/");
-    await user.click(await screen.findByRole("button", { name: "Open navigation" }));
-    expect(drawerTrigger()).toHaveAttribute("aria-expanded", "true");
-
-    await user.click(screen.getByRole("link", { name: "Roasters" }));
-    expect(drawerTrigger()).toHaveAttribute("aria-expanded", "false");
+    const nav = await screen.findByRole("navigation", { name: "Primary navigation" });
+    expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Home",
+      "Green lots",
+      "Roast log",
+      "Roasters",
+    ]);
   });
 });

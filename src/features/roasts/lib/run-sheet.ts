@@ -183,8 +183,8 @@ export function buildRunSheet({
       : plan.saved
         ? "Derived from the plan"
         : `Batch profile defaults · ${bias.toLowerCase()} charge — no plan saved`,
-    // Brass when it came from a real roast, amber when there is no plan at all
-    // — the reader should know at a glance how much to trust the sheet.
+    // Brown when it came from a real roast, the resting-status tone when there
+    // is no plan at all — enough to communicate evidence without loud badges.
     derivationToneClass: reference
       ? "text-brown"
       : plan.saved

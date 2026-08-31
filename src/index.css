@@ -28,7 +28,9 @@ html {
 
   --color-ink: #211f1b; /* primary text, heavy rules, filled buttons */
   --color-paper: #f4f1ea; /* page ground */
-  --color-white: #fbfaf7; /* raised cards and inputs sitting on the paper */
+  --color-paper-2: #efebe3; /* persistent application chrome */
+  --color-white: #fbfaf6; /* raised cards and inputs sitting on the paper */
+  --color-surface-soft: #eee9df; /* quiet grouped controls and inset panels */
 
   /* The accent. Brown carries emphasis, brown-dark is its pressed/link state.
      Sage and blue are the two secondary evidence tones — sage for something
@@ -55,7 +57,7 @@ html {
 
   --color-hair: #d8d3c9; /* 1px row separators — the design's `--rule` */
   --color-soft: #cfc9bd; /* 1px input underlines, nav dividers */
-  --color-surface: #ebe7de; /* sidebar ground, notices, inset panels */
+  --color-surface: #eee9df; /* backwards-compatible quiet inset surface */
   --color-hover: #eeeae2; /* row hover — one step off the paper, no more */
   --color-chip: #e3ded4; /* active tab / segmented-control ground */
   --color-track: #e2ddd2; /* score bar track */
@@ -260,13 +262,4 @@ html {
     outline: var(--rule-heavy) solid var(--color-ink);
     outline-offset: 1px;
   }
-}
-
-/* Roast-curve placeholder hatch, used by the detail pane and mobile detail. */
-@utility curve-hatch {
-  background: repeating-linear-gradient(
-    45deg,
-    var(--color-paper) 0 7px,
-    var(--color-surface) 7px 14px
-  );
 }
