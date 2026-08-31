@@ -1,8 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { screen } from "@testing-library/react";
+import { delay, http, HttpResponse } from "msw";
 import { renderApp } from "../../../test/render";
+import { server } from "../../../test/server";
 
 describe("roasters", () => {
+  it("keeps the page structure visible while the catalogue loads", async () => {
+    server.use(
+      http.get("/api/machines", async () => {
+        await delay(500);
+        return HttpResponse.json([]);
+      }),
+    );
+
+    renderApp("/roasters");
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Roasters" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Machines are not interchangeable. Configure what exists, then plan within those boundaries.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(
+      await screen.findByText("No machines are configured."),
+    ).toBeInTheDocument();
+  });
+
   it("renders the durable machine catalogue with status and roast counts", async () => {
     renderApp("/roasters");
 

@@ -49,7 +49,6 @@ export function RoasterTable() {
   /** `undefined` is closed; `null` is the add sheet; a machine is the edit one. */
   const [sheet, setSheet] = useState<Machine | null | undefined>(undefined);
 
-  if (loading && roasters.length === 0) return <RoutePending />;
   if (error) return <AppErrorBoundary error={error} />;
 
   return (
@@ -75,7 +74,9 @@ export function RoasterTable() {
         eyebrow="Configured equipment"
         action={
           <span className="font-mono text-11 text-muted">
-            {roasters.length} {roasters.length === 1 ? "machine" : "machines"}
+            {loading && roasters.length === 0
+              ? "…"
+              : `${roasters.length} ${roasters.length === 1 ? "machine" : "machines"}`}
           </span>
         }
       >
@@ -89,7 +90,9 @@ export function RoasterTable() {
           <span />
         </div>
 
-        {roasters.length === 0 ? (
+        {loading && roasters.length === 0 ? <RoutePending /> : null}
+
+        {!loading && roasters.length === 0 ? (
           <EmptyState>No machines are configured.</EmptyState>
         ) : null}
 
