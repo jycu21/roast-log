@@ -625,7 +625,7 @@ export function QuickEntry({
             disabled={saving}
             className="cursor-pointer bg-ink px-6 py-3.25 text-11 font-semibold tracking-label-md uppercase text-paper disabled:opacity-40"
           >
-            Plan the roast →
+            Plan this roast →
           </button>
         </div>
         )}

@@ -31,7 +31,7 @@ export function RoasterDetail({ roasterId }: { roasterId: string }) {
   return (
     <div className="mx-auto max-w-[1180px]">
       <PageHeader eyebrow={`Roasters · ${machine.name}`} title={machine.name}>
-        <QuickEntryButton label="Use for a roast" />
+        <QuickEntryButton label="Use for a roast" className="hidden min-[761px]:flex" />
       </PageHeader>
 
       <Link to="/roasters" className="flex w-max items-center gap-2 text-12 text-muted hover:text-brown-dark">

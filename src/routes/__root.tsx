@@ -74,9 +74,9 @@ function ApplicationShell() {
   const showChrome = !isFullScreenForm(pathname);
 
   return (
-    <div className={`min-h-screen bg-paper text-ink lg:flex ${showChrome ? "pb-14 lg:pb-0" : ""}`}>
+    <div className={`min-h-screen bg-paper text-ink min-[761px]:flex ${showChrome ? "pb-14 min-[761px]:pb-0" : ""}`}>
         {showChrome ? (
-          <header className="sticky top-0 z-30 flex h-[58px] items-center justify-between gap-3 rule-b-hair bg-paper-2 px-3.5 lg:hidden">
+          <header className="sticky top-0 z-30 flex h-[58px] items-center justify-between gap-3 rule-b-hair bg-paper-2 px-3.5 min-[761px]:hidden">
             <Brand />
             <QuickEntryButton label="Quick entry" ariaLabel="Mobile quick entry" />
           </header>
@@ -84,7 +84,7 @@ function ApplicationShell() {
 
         <aside
           aria-label="Sections"
-          className="sticky top-0 hidden h-screen w-[220px] shrink-0 flex-col rule-r-hair bg-paper-2 px-4.5 pt-7 pb-5 lg:flex"
+          className="sticky top-0 hidden h-screen w-[190px] shrink-0 flex-col rule-r-hair bg-paper-2 px-4.5 pt-7 pb-5 min-[761px]:flex xl:w-[220px]"
         >
           <Brand />
 
@@ -121,7 +121,7 @@ function ApplicationShell() {
             roast ledger is eleven columns and a wide screen is the only place
             they all fit — so the page takes the room it is given and the
             passages that must stay readable cap themselves instead. */}
-        <main className="relative w-full min-w-0 flex-1 px-4 pt-5 pb-12 sm:px-6 lg:px-8 lg:pt-9 lg:pb-18 xl:px-12">
+        <main className="relative w-full min-w-0 flex-1 px-4 pt-5 pb-12 sm:px-6 min-[761px]:pb-18 lg:px-8 lg:pt-9 xl:px-12">
           <RouteTransition />
           <Outlet />
         </main>
@@ -129,7 +129,7 @@ function ApplicationShell() {
         {showChrome ? (
           <nav
             aria-label="Primary navigation"
-            className="fixed inset-x-0 bottom-0 z-30 grid h-14 grid-cols-4 rule-t-hair bg-paper-2 lg:hidden"
+            className="fixed inset-x-0 bottom-0 z-30 grid h-14 grid-cols-4 rule-t-hair bg-paper-2 min-[761px]:hidden"
           >
             {SECTIONS.map(({ to, label, Icon, match }) => {
               const active = match.test(pathname);

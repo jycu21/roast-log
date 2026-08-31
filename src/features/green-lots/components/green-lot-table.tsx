@@ -71,7 +71,7 @@ export function GreenLotTable() {
   return (
     <div>
       <PageHeader eyebrow="Origin · process" title="Green lots">
-        <QuickEntryButton />
+        <QuickEntryButton className="hidden min-[761px]:flex" />
       </PageHeader>
 
       <p className="mb-10 max-w-[620px] text-18 leading-[1.45] tracking-snug">

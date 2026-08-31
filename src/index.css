@@ -132,8 +132,6 @@ html {
   /* The one shadow in the system — used by the filter menu and the quick-entry
      modal, which float above the grid. Everything flat on the page has none. */
   --shadow-panel: 0 12px 24px rgb(33 31 27 / 0.13);
-  --shadow-modal: 0 20px 60px rgb(33 31 27 / 0.2);
-  --shadow-drawer: 8px 0 20px rgb(33 31 27 / 0.13);
 
   /* -- Rules -------------------------------------------------------------- */
   /* Pinned as tokens rather than ad-hoc border-2: the grid falls apart fast

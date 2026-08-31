@@ -105,7 +105,7 @@ const openPlanFor = async (lotName: string) => {
     lotName,
   );
   await user.click(await within(dialog).findByRole("button", { name: new RegExp(lotName) }));
-  await user.click(within(dialog).getByRole("button", { name: /plan the roast/i }));
+  await user.click(within(dialog).getByRole("button", { name: /plan this roast/i }));
   await within(dialog).findByText(/machine and batch size/i);
   await user.click(await within(dialog).findByRole("button", { name: "Kaleido M10" }));
   await user.click(await within(dialog).findByRole("button", { name: "800 g" }));

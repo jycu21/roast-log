@@ -13,9 +13,11 @@ import { useQuickEntryIntent } from "./quick-entry-intent";
 export function QuickEntryButton({
   label = "Quick entry",
   ariaLabel,
+  className = "",
 }: {
   label?: string;
   ariaLabel?: string;
+  className?: string;
 }) {
   const quickEntry = useQuickEntryIntent();
   const navigate = useNavigate();
@@ -28,7 +30,7 @@ export function QuickEntryButton({
         quickEntry.request();
         void navigate({ to: "/roasts" });
       }}
-      className="flex cursor-pointer items-center gap-2 rule-ink bg-ink px-4 py-3 text-12 font-bold text-paper hover:bg-brown-dark"
+      className={`flex cursor-pointer items-center gap-2 rule-ink bg-ink px-4 py-3 text-12 font-bold text-paper hover:bg-brown-dark ${className}`}
     >
       <Plus size={15} aria-hidden />
       <span className="whitespace-nowrap">{label}</span>

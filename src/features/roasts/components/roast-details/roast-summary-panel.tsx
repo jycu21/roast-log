@@ -37,17 +37,33 @@ export function RoastSummaryPanel({ roastId }: { roastId: string }) {
     record.review?.experiment?.intendedChange ??
     (resolution?.appliedChange ? describeAppliedChange(resolution.appliedChange) : null);
   const status = roast.status as RoastStatusValue;
-  const plan = roast.plan;
-
+  const plan = summaryPlan(roast);
   const firstCrack = roast.timing.firstCrackSeconds;
   const drop = roast.timing.dropSeconds;
+  const hasRoastMeasurements = [
+    roast.metrics.totalSeconds,
+    roast.dryEndSeconds,
+    firstCrack,
+    roast.metrics.developmentSeconds,
+    drop,
+    roast.metrics.dtrPct,
+    roast.metrics.deltaBtC,
+    roast.metrics.weightLossPct,
+  ].some((value) => value !== null);
+  const hasTemperatures = [
+    roast.chargeTempC,
+    roast.dryEndTempC,
+    roast.firstCrackTempC,
+    roast.dropTempC,
+  ].some((value) => value !== null);
+
   const comparison = comparisonRows(roast);
   const attachment = record.review?.attachments.find(
     (item) => item.kind === "CURVE_SCREENSHOT" || item.kind === "ROAST_IMAGE",
   );
 
   return (
-    <aside className="min-w-0 bg-[#f7f4ee] p-4 sm:p-5 2xl:rule-l-ink" aria-label={`Roast ${roast.batch} summary`}>
+    <aside className="min-w-0 bg-[#f7f4ee] p-4 sm:p-5 min-[1440px]:rule-l-ink" aria-label={`Roast ${roast.batch} summary`}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-mono text-9 font-bold tracking-eyebrow uppercase text-muted">
@@ -66,51 +82,71 @@ export function RoastSummaryPanel({ roastId }: { roastId: string }) {
         </div>
       </div>
 
-      <dl className="mt-4 grid border-y border-hair sm:grid-cols-[.8fr_1.25fr_1.25fr]">
-        <Fact label="Cup goal" value={plan ? CUP_GOAL_META[plan.cupGoal as CupGoalValue]?.label ?? plan.cupGoal : EMPTY} />
-        <Fact label="Basis" value={basis ? `${basis.headline} · ${basis.detail}` : EMPTY} />
-        <Fact label="Intentional change" value={intentionalChange ?? EMPTY} />
-      </dl>
+      {plan || basis || intentionalChange ? (
+        <dl className="mt-4 grid border-y border-hair sm:grid-cols-[.8fr_1.25fr_1.25fr]">
+          <Fact label="Cup goal" value={plan ? CUP_GOAL_META[plan.cupGoal as CupGoalValue]?.label ?? plan.cupGoal : EMPTY} />
+          <Fact label="Basis" value={basis ? `${basis.headline} · ${basis.detail}` : EMPTY} />
+          <Fact label="Intentional change" value={intentionalChange ?? EMPTY} />
+        </dl>
+      ) : (
+        <p className="mt-4 border-y border-hair py-3 text-11 text-muted">No accepted plan.</p>
+      )}
 
       <PanelSection label="Roast">
-        <div className="grid grid-cols-2 border-t border-l border-hair sm:grid-cols-5">
-          <Metric label="Total" value={roast.metrics.totalSeconds == null ? EMPTY : formatClock(roast.metrics.totalSeconds)} />
-          <Metric label="Dry end" value={roast.dryEndSeconds == null ? EMPTY : formatClock(roast.dryEndSeconds)} />
-          <Metric label="First crack" value={firstCrack == null ? EMPTY : formatClock(firstCrack)} />
-          <Metric label="Development" value={roast.metrics.developmentSeconds == null ? EMPTY : formatClock(roast.metrics.developmentSeconds)} />
-          <Metric label="Drop" value={drop == null ? EMPTY : formatClock(drop)} />
-        </div>
-        <div className="mt-2 grid grid-cols-2 border-t border-l border-hair sm:grid-cols-3">
-          <Metric label="DTR" value={roast.metrics.dtrPct == null ? EMPTY : formatPercent(roast.metrics.dtrPct)} />
-          <Metric label="FC → Drop ΔBT" value={roast.metrics.deltaBtC == null ? EMPTY : `${formatSigned(roast.metrics.deltaBtC)}°C`} />
-          <Metric label="Weight loss" value={roast.metrics.weightLossPct == null ? EMPTY : formatPercent(roast.metrics.weightLossPct)} />
-        </div>
+        {hasRoastMeasurements ? (
+          <>
+            <div className="grid grid-cols-2 border-t border-l border-hair sm:grid-cols-5">
+              <Metric label="Total" value={roast.metrics.totalSeconds == null ? EMPTY : formatClock(roast.metrics.totalSeconds)} />
+              <Metric label="Dry end" value={roast.dryEndSeconds == null ? EMPTY : formatClock(roast.dryEndSeconds)} />
+              <Metric label="First crack" value={firstCrack == null ? EMPTY : formatClock(firstCrack)} />
+              <Metric label="Development" value={roast.metrics.developmentSeconds == null ? EMPTY : formatClock(roast.metrics.developmentSeconds)} />
+              <Metric label="Drop" value={drop == null ? EMPTY : formatClock(drop)} />
+            </div>
+            <div className="mt-2 grid grid-cols-2 border-t border-l border-hair sm:grid-cols-3">
+              <Metric label="DTR" value={roast.metrics.dtrPct == null ? EMPTY : formatPercent(roast.metrics.dtrPct)} />
+              <Metric label="FC → Drop ΔBT" value={roast.metrics.deltaBtC == null ? EMPTY : `${formatSigned(roast.metrics.deltaBtC)}°C`} />
+              <Metric label="Weight loss" value={roast.metrics.weightLossPct == null ? EMPTY : formatPercent(roast.metrics.weightLossPct)} />
+            </div>
+          </>
+        ) : (
+          <p className="text-11 text-muted">No roast timings or outcome measurements recorded.</p>
+        )}
       </PanelSection>
 
       <PanelSection label="Temperature">
-        <div className="grid grid-cols-2 border-t border-l border-hair sm:grid-cols-4">
-          <Metric label="Charge" value={temperature(roast.chargeTempC)} />
-          <Metric label="Dry" value={temperature(roast.dryEndTempC)} />
-          <Metric label="First crack" value={temperature(roast.firstCrackTempC)} />
-          <Metric label="Drop" value={temperature(roast.dropTempC)} />
-        </div>
+        {hasTemperatures ? (
+          <div className="grid grid-cols-2 border-t border-l border-hair sm:grid-cols-4">
+            <Metric label="Charge" value={temperature(roast.chargeTempC)} />
+            <Metric label="Dry" value={temperature(roast.dryEndTempC)} />
+            <Metric label="First crack" value={temperature(roast.firstCrackTempC)} />
+            <Metric label="Drop" value={temperature(roast.dropTempC)} />
+          </div>
+        ) : (
+          <p className="text-11 text-muted">No temperatures recorded.</p>
+        )}
       </PanelSection>
 
       <PanelSection label="Plan vs actual">
-        <div className="grid grid-cols-[1.35fr_repeat(3,.75fr)] border-t border-ink font-mono text-9">
-          {['', 'Plan', 'Actual', 'Δ'].map((label) => (
-            <span key={label || 'phase'} className="border-b border-hair px-2 py-2 text-right font-bold uppercase text-muted first:text-left">{label}</span>
-          ))}
-          {comparison.map((row) => (
-            <div key={row.label} className="col-span-4 grid grid-cols-subgrid border-b border-hair">
-              <span className="px-2 py-2 font-sans text-10">{row.label}</span>
-              <span className="px-2 py-2 text-right text-muted">{row.plan}</span>
-              <span className="px-2 py-2 text-right">{row.actual}</span>
-              <span className="px-2 py-2 text-right">{row.delta}</span>
+        {plan ? (
+          <>
+            <div className="grid grid-cols-[1.35fr_repeat(3,.75fr)] border-t border-ink font-mono text-9">
+              {['', 'Plan', 'Actual', 'Δ'].map((label) => (
+                <span key={label || 'phase'} className="border-b border-hair px-2 py-2 text-right font-bold uppercase text-muted first:text-left">{label}</span>
+              ))}
+              {comparison.map((row) => (
+                <div key={row.label} className="col-span-4 grid grid-cols-subgrid border-b border-hair">
+                  <span className="px-2 py-2 font-sans text-10">{row.label}</span>
+                  <span className="px-2 py-2 text-right text-muted">{row.plan}</span>
+                  <span className="px-2 py-2 text-right">{row.actual}</span>
+                  <span className="px-2 py-2 text-right">{row.delta}</span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        <p className="mt-2 text-9 text-muted">Deltas are stated neutrally, not graded.</p>
+            <p className="mt-2 text-9 text-muted">Deltas are stated neutrally, not graded.</p>
+          </>
+        ) : (
+          <p className="text-11 text-muted">No accepted plan to compare.</p>
+        )}
       </PanelSection>
 
       <PanelSection label="Cup">
@@ -239,7 +275,7 @@ const profileName = (id: string | null): string | null => {
 type Detail = NonNullable<ReturnType<typeof useRoastDetail>["data"]>;
 
 function comparisonRows(roast: Detail): Array<{ label: string; plan: string; actual: string; delta: string }> {
-  const plan = roast.plan;
+  const plan = summaryPlan(roast);
   const fc = roast.timing.firstCrackSeconds;
   const drop = roast.timing.dropSeconds;
   const planDrop = plan ? sumMidpoint(plan.firstCrackProjected, plan.development) : null;
@@ -251,6 +287,42 @@ function comparisonRows(roast: Detail): Array<{ label: string; plan: string; act
     timingRow("Development", plan?.development.display ?? EMPTY, roast.metrics.developmentSeconds, midpoint(plan?.development)),
     numberRow("FC→Drop BT", plan?.deltaBtC.display ?? EMPTY, roast.metrics.deltaBtC, numericMidpoint(plan?.deltaBtC)),
   ];
+}
+
+type SummaryRange = { low: string; high: string; display: string };
+type SummaryPlan = {
+  cupGoal: string;
+  drying: SummaryRange;
+  firstCrackProjected: SummaryRange;
+  development: SummaryRange;
+  deltaBtC: SummaryRange;
+};
+
+function summaryPlan(roast: Detail): SummaryPlan | null {
+  if (roast.plan) return roast.plan;
+  const saved = roast.savedPlan?.display;
+  if (!saved) return null;
+  return {
+    cupGoal: saved.cupGoal,
+    drying: displayRange(saved.drying),
+    firstCrackProjected: sumClockRanges(saved.drying, saved.maillard),
+    development: displayRange(saved.development),
+    deltaBtC: displayRange(saved.deltaBtC),
+  };
+}
+
+const displayRange = (range: { low: string; high: string }): SummaryRange => ({
+  ...range,
+  display: range.low === range.high ? range.low : `${range.low}–${range.high}`,
+});
+
+function sumClockRanges(
+  left: { low: string; high: string },
+  right: { low: string; high: string },
+): SummaryRange {
+  const low = (parseClock(left.low) ?? 0) + (parseClock(right.low) ?? 0);
+  const high = (parseClock(left.high) ?? 0) + (parseClock(right.high) ?? 0);
+  return displayRange({ low: formatClock(low), high: formatClock(high) });
 }
 
 function timingRow(label: string, plan: string, actual: number | null, target: number | null) {

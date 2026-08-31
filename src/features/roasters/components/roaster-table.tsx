@@ -63,7 +63,7 @@ export function RoasterTable() {
           <Plus size={15} aria-hidden />
           Add roaster
         </button>
-        <QuickEntryButton />
+        <QuickEntryButton className="hidden min-[761px]:flex" />
       </PageHeader>
 
       <p className="mb-10 max-w-[700px] text-18 leading-[1.45] tracking-snug">
@@ -136,7 +136,7 @@ export function RoasterTable() {
               type="button"
               onClick={() => setSheet(roaster)}
               aria-label={`Edit ${roaster.name}`}
-              className="absolute top-1/2 right-8 -translate-y-1/2 cursor-pointer rule-hair bg-paper px-2 py-1.5 text-9 font-bold uppercase text-muted hover:border-ink hover:text-ink"
+              className="absolute top-1/2 right-8 hidden -translate-y-1/2 cursor-pointer rule-hair bg-paper px-2 py-1.5 text-9 font-bold uppercase text-muted hover:border-ink hover:text-ink sm:block"
             >
               Edit
             </button>

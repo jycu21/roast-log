@@ -92,7 +92,7 @@ export function Home() {
   return (
     <div>
       <PageHeader eyebrow="Roast Log · Home" title="Home">
-        <QuickEntryButton />
+        <QuickEntryButton className="hidden min-[761px]:flex" />
       </PageHeader>
 
       <div className="mb-10 flex items-start justify-between gap-6">

@@ -117,7 +117,7 @@ export function RoastTable({ selectedRoastId = null }: { selectedRoastId?: strin
   return (
     <div>
       <PageHeader eyebrow="Production log" title="Roast log">
-        <QuickEntryButton />
+        <QuickEntryButton className="hidden min-[761px]:flex" />
       </PageHeader>
 
       {quickEntry.requested ? (
@@ -161,7 +161,7 @@ export function RoastTable({ selectedRoastId = null }: { selectedRoastId?: strin
       </div>
 
       {/* Eyebrow only — the page title above already says "Roast log". */}
-      <div className={selectedRoastId ? "grid overflow-hidden rule-hair 2xl:grid-cols-[minmax(720px,1.1fr)_minmax(430px,.9fr)]" : ""}>
+      <div className={selectedRoastId ? "grid overflow-hidden rule-hair min-[1440px]:grid-cols-[minmax(660px,1.05fr)_minmax(470px,.95fr)]" : ""}>
         <Section eyebrow="Search" className={selectedRoastId ? "mb-0 min-w-0 p-4" : ""}>
         <div className="relative flex flex-wrap items-center gap-2.5">
           <input

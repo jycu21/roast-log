@@ -28,7 +28,7 @@ const openPlan = async (user: ReturnType<typeof userEvent.setup>) => {
     "Kenya Kiambu AA",
   );
   await user.click(
-    within(dialog).getByRole("button", { name: "Plan the roast →" }),
+    within(dialog).getByRole("button", { name: "Plan this roast →" }),
   );
   return dialog;
 };
@@ -80,7 +80,7 @@ describe("the plan step", () => {
     const dialog = await openQuickEntry(user);
 
     // All three sit side by side; planning never blocks saving.
-    for (const name of ["Cancel", "Save draft", "Plan the roast →"]) {
+    for (const name of ["Cancel", "Save draft", "Plan this roast →"]) {
       expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
     }
   });

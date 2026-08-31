@@ -29,7 +29,7 @@ const openPlanStep = async () => {
   await user.type(bean, "Brazil");
   const option = await screen.findByRole("button", { name: /Brazil/ });
   await user.click(option);
-  await user.click(screen.getByRole("button", { name: /plan the roast/i }));
+  await user.click(screen.getByRole("button", { name: /plan this roast/i }));
 
   await screen.findByText(/machine and batch size/i);
   return user;
