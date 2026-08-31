@@ -8,7 +8,6 @@ import { Coffee, Flame, Home, Settings2 } from "lucide-react";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
 import { QuickEntryIntentProvider } from "../shared/nav/quick-entry-intent-provider";
 import { RouteNotFound } from "../shared/ui/route-states";
-import { RouteTransition } from "../shared/ui/route-transition";
 import { QuickEntryButton } from "../shared/nav/quick-entry-button";
 
 /**
@@ -114,15 +113,11 @@ function ApplicationShell() {
           </div>
         </aside>
 
-        {/* `relative` is the transition panel's containing block: the curtain
-            covers the routed page and nothing else, so the sidebar stays
-            visible and clickable while a section loads. */}
         {/* Full width. The redesign caps its own canvas at 1250px, but a
             roast ledger is eleven columns and a wide screen is the only place
             they all fit — so the page takes the room it is given and the
             passages that must stay readable cap themselves instead. */}
-        <main className="relative w-full min-w-0 flex-1 px-4 pt-5 pb-12 sm:px-6 min-[761px]:pb-18 lg:px-8 lg:pt-9 xl:px-12">
-          <RouteTransition />
+        <main className="route-transition-surface relative w-full min-w-0 flex-1 px-4 pt-5 pb-12 sm:px-6 min-[761px]:pb-18 lg:px-8 lg:pt-9 xl:px-12">
           <Outlet />
         </main>
 

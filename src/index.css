@@ -261,3 +261,226 @@ html {
     outline-offset: 1px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Motion
+
+   Routed pages use the browser's same-document snapshots so the outgoing page
+   can leave before the incoming one arrives. Only `main` owns a transition
+   name: the shell, sidebar and mobile navigation remain live and stationary.
+   Local replacements use the same short editorial movement without changing
+   the dimensions or background of their parent panel.
+   --------------------------------------------------------------------------- */
+
+@supports (view-transition-name: route-content) {
+  .route-transition-surface {
+    view-transition-name: route-content;
+  }
+
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+
+  ::view-transition-group(route-content) {
+    animation: none;
+  }
+
+  ::view-transition-image-pair(route-content) {
+    isolation: auto;
+  }
+
+  ::view-transition-old(route-content),
+  ::view-transition-new(route-content) {
+    mix-blend-mode: normal;
+  }
+
+  ::view-transition-old(route-content) {
+    animation: route-out-forward 120ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  ::view-transition-new(route-content) {
+    animation: route-in-forward 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  :active-view-transition-type(route-back)::view-transition-old(route-content) {
+    animation-name: route-out-back;
+  }
+
+  :active-view-transition-type(route-back)::view-transition-new(route-content) {
+    animation-name: route-in-back;
+  }
+}
+
+@keyframes route-out-forward {
+  to {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@keyframes route-in-forward {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
+@keyframes route-out-back {
+  to {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+@keyframes route-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+
+.motion-swap {
+  min-width: 0;
+}
+
+.motion-swap-panel-out-forward,
+.motion-swap-panel-out-back {
+  animation: panel-swap-out 90ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  pointer-events: none;
+}
+
+.motion-swap-panel-in-forward,
+.motion-swap-panel-in-back {
+  animation: panel-swap-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-swap-step-out-forward {
+  animation: step-out-forward 90ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  pointer-events: none;
+}
+
+.motion-swap-step-in-forward {
+  animation: step-in-forward 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-swap-step-out-back {
+  animation: step-out-back 90ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  pointer-events: none;
+}
+
+.motion-swap-step-in-back {
+  animation: step-in-back 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes panel-swap-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes panel-swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes step-out-forward {
+  to {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+
+@keyframes step-in-forward {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+
+@keyframes step-out-back {
+  to {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+}
+
+@keyframes step-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+
+.quick-entry-backdrop-in {
+  animation: quick-entry-backdrop-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.quick-entry-backdrop-out {
+  animation: quick-entry-backdrop-out 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  pointer-events: none;
+}
+
+.quick-entry-sheet-in {
+  animation: quick-entry-sheet-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.quick-entry-sheet-out {
+  animation: quick-entry-sheet-out 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  pointer-events: none;
+}
+
+@keyframes quick-entry-backdrop-in {
+  from { background-color: rgb(17 17 16 / 0); }
+}
+
+@keyframes quick-entry-backdrop-out {
+  to { background-color: rgb(17 17 16 / 0); }
+}
+
+@keyframes quick-entry-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
+
+@keyframes quick-entry-sheet-out {
+  to {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
+
+@media (max-width: 639px) {
+  @keyframes quick-entry-sheet-in {
+    from {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+  }
+
+  @keyframes quick-entry-sheet-out {
+    to {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  .motion-swap,
+  .quick-entry-backdrop-in,
+  .quick-entry-backdrop-out,
+  .quick-entry-sheet-in,
+  .quick-entry-sheet-out {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

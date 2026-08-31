@@ -4,6 +4,7 @@ import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { mockApiMode } from "./shared/config/env";
 import { AppErrorBoundary } from "./shared/errors/app-error-boundary";
 import { RoutePending, RouteNotFound } from "./shared/ui/route-states";
+import { routeViewTransition } from "./shared/ui/route-transition";
 import { routeTree } from "./routeTree.gen";
 import "./index.css";
 
@@ -15,6 +16,7 @@ const router = createRouter({
   ),
   defaultNotFoundComponent: () => <RouteNotFound />,
   scrollRestoration: true,
+  defaultViewTransition: routeViewTransition,
 });
 
 declare module "@tanstack/react-router" {

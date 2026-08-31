@@ -10,6 +10,10 @@ import { Badge } from "../../../../shared/ui/badge";
 import { RoutePending } from "../../../../shared/ui/route-states";
 import { AppErrorBoundary } from "../../../../shared/errors/app-error-boundary";
 import { EMPTY } from "../../../../shared/lib/format";
+import {
+  MotionSwap,
+  type MotionDirection,
+} from "../../../../shared/ui/motion-swap";
 import { CUP_GOALS, CUP_GOAL_META } from "../../../../entities/roast/cup-goal";
 
 import { usePlanResolution } from "../../hooks/use-plan-resolution";
@@ -88,6 +92,8 @@ export function PlanRoast({
   const { data: context } = useRoastContext();
 
   const [step, setStep] = useState(0);
+  const [motionDirection, setMotionDirection] =
+    useState<MotionDirection>("forward");
   const [lotId, setLotId] = useState<string | null>(initialLotId ?? null);
   const [draft, setDraft] = useState<PlanDraft>(() => newPlanDraft());
   /**
@@ -171,6 +177,10 @@ export function PlanRoast({
   // the base roast — so never sit past the end of it.
   const current = Math.min(step, steps.length - 1);
   const label = steps[current]!;
+  const moveToStep = (next: number) => {
+    setMotionDirection(next < current ? "back" : "forward");
+    setStep(next);
+  };
 
   /**
    * How a batch profile is NAMED on screen.
@@ -341,6 +351,11 @@ export function PlanRoast({
         ))}
       </div>
 
+      <MotionSwap
+        motionKey={label}
+        direction={motionDirection}
+        variant="step"
+      >
       {label === "First inputs" ? (
         <FirstInputs
           lots={lots}
@@ -432,6 +447,7 @@ export function PlanRoast({
           }
         />
       ) : null}
+      </MotionSwap>
 
       {saveError ? (
         <p role="alert" className="mb-4 font-mono text-12 text-flag">
@@ -443,7 +459,9 @@ export function PlanRoast({
         <button
           type="button"
           onClick={() =>
-            current === 0 ? void navigate({ to: "/roasts" }) : setStep(current - 1)
+            current === 0
+              ? void navigate({ to: "/roasts" })
+              : moveToStep(current - 1)
           }
           className="cursor-pointer rule-ink bg-transparent px-4 py-3 text-12 font-bold"
         >
@@ -453,7 +471,7 @@ export function PlanRoast({
           <button
             type="button"
             disabled={current === 0 && !canLeaveInputs}
-            onClick={() => setStep(current + 1)}
+            onClick={() => moveToStep(current + 1)}
             className="flex cursor-pointer items-center gap-2 rule-ink bg-ink px-4 py-3 text-12 font-bold text-paper hover:bg-brown-dark disabled:opacity-40"
           >
             Continue <ArrowRight size={15} aria-hidden />

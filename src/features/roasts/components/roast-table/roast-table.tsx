@@ -31,6 +31,7 @@ import { useQuickEntryIntent } from "../../../../shared/nav/quick-entry-intent";
 import { QuickEntry } from "../quick-entry/quick-entry";
 import { SourceBadge } from "../roast-details/source-badge";
 import { RoastSummaryPanel } from "../roast-details/roast-summary-panel";
+import { MotionSwap } from "../../../../shared/ui/motion-swap";
 
 /**
  * The roast log — the dependable historical memory of the operation.
@@ -357,7 +358,13 @@ export function RoastTable({ selectedRoastId = null }: { selectedRoastId?: strin
           </div>
         ) : null}
         </Section>
-        {selectedRoastId ? <RoastSummaryPanel roastId={selectedRoastId} /> : null}
+        {selectedRoastId ? (
+          <div className="min-w-0 bg-[#f7f4ee] min-[1440px]:rule-l-ink">
+            <MotionSwap motionKey={selectedRoastId} variant="panel">
+              <RoastSummaryPanel roastId={selectedRoastId} />
+            </MotionSwap>
+          </div>
+        ) : null}
       </div>
     </div>
   );

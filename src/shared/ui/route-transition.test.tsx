@@ -1,38 +1,66 @@
-import { act, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderApp } from "../../test/render";
+import { routeViewTransition } from "./route-transition";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const transitionTypes = (
+  from: string,
+  to: string,
+  pathChanged = true,
+) => {
+  if (typeof routeViewTransition.types !== "function")
+    throw new Error("Route transition types must be derived from the route change.");
+  return routeViewTransition.types({
+    fromLocation: { pathname: from } as never,
+    toLocation: { pathname: to } as never,
+    pathChanged,
+  });
+};
 
 describe("the shared route transition", () => {
-  it("covers section changes briefly without retriggering inside a section", async () => {
+  it("renders routed pages immediately without the old loading curtain", async () => {
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
     const { router } = renderApp("/roasts");
 
-    expect(await screen.findByText("Loading")).toBeInTheDocument();
-    await waitFor(
-      () => expect(screen.queryByText("Loading")).not.toBeInTheDocument(),
-      { timeout: 1_200 },
-    );
-
-    await act(async () => {
-      await router.navigate({ to: "/roasts/$roastId", params: { roastId: "roast-13" } });
-    });
-    expect(router.state.location.pathname).toBe("/roasts/roast-13");
     expect(screen.queryByText("Loading")).not.toBeInTheDocument();
 
     await act(async () => {
       await router.navigate({ to: "/green-lots" });
     });
-    expect(router.state.location.pathname).toBe("/green-lots");
-    expect(screen.getByText("Loading")).toBeInTheDocument();
-    await waitFor(
-      () => expect(screen.queryByText("Loading")).not.toBeInTheDocument(),
-      { timeout: 1_200 },
-    );
-    // Level 1: the page's own masthead. The inventory section under it is also
-    // headed "Green lots", which is the redesign's own wording.
     expect(
       await screen.findByRole("heading", { level: 1, name: "Green lots" }),
     ).toBeInTheDocument();
+    expect(screen.queryByText("Loading")).not.toBeInTheDocument();
+  });
+
+  it("marks collection-to-detail as forward and detail-to-collection as back", () => {
+    expect(transitionTypes("/green-lots", "/green-lots/lot-1")).toEqual([
+      "route-forward",
+    ]);
+    expect(transitionTypes("/green-lots/lot-1", "/green-lots")).toEqual([
+      "route-back",
+    ]);
+  });
+
+  it("leaves wide Roast Log row selection to the fixed-panel transition", () => {
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({
+      matches: true,
+    } as MediaQueryList));
+
+    expect(transitionTypes("/roasts/roast-12", "/roasts/roast-13")).toBe(false);
+    expect(transitionTypes("/roasts", "/roasts/roast-13")).toBe(false);
+  });
+
+  it("treats the same Roast Log selection as a page on mobile", () => {
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({
+      matches: false,
+    } as MediaQueryList));
+
+    expect(transitionTypes("/roasts", "/roasts/roast-13")).toEqual([
+      "route-forward",
+    ]);
   });
 });

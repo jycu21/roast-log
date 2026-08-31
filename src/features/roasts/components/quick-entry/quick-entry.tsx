@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useRoastContext } from "../../hooks/use-roast-api";
 import { usePlanResolution } from "../../hooks/use-plan-resolution";
 import { photoRejection } from "../../lib/curve-photo";
@@ -26,6 +26,7 @@ import {
   planDifferenceSentence,
   type ExperimentDraft,
 } from "../../lib/experiment-prefill";
+import { usePrefersReducedMotion } from "../../../../shared/ui/use-prefers-reduced-motion";
 
 /**
  * Quick entry, ported from the design's `addOpen` overlay.
@@ -56,7 +57,23 @@ export function QuickEntry({
    */
   onLogged?: (roastId: string | null) => void;
 }) {
-  useModalShell(onDismiss);
+  const reducedMotion = usePrefersReducedMotion();
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<number | null>(null);
+  const dismiss = useCallback(() => {
+    if (closing) return;
+    setClosing(true);
+    closeTimer.current = window.setTimeout(onDismiss, reducedMotion ? 0 : 160);
+  }, [closing, onDismiss, reducedMotion]);
+
+  useEffect(
+    () => () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
+  useModalShell(dismiss);
   const titleId = useId();
 
   const { data } = useRoastContext();
@@ -359,9 +376,11 @@ export function QuickEntry({
       // shell follows. Quick entry does not use that shell because it is opened
       // from state rather than a route (a settled decision), so the behaviour
       // is repeated here rather than shared.
-      className="fixed inset-0 z-50 flex items-stretch justify-center overflow-y-auto bg-paper p-0 sm:items-center sm:bg-[rgba(17,17,16,0.55)] sm:p-4"
+      className={`fixed inset-0 z-50 flex items-stretch justify-center overflow-y-auto bg-paper p-0 sm:items-center sm:bg-[rgba(17,17,16,0.55)] sm:p-4 ${
+        closing ? "quick-entry-backdrop-out" : "quick-entry-backdrop-in"
+      }`}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onDismiss();
+        if (event.target === event.currentTarget) dismiss();
       }}
     >
       <form
@@ -381,7 +400,7 @@ export function QuickEntry({
               // full-bleed rules.
               "sm:max-h-[88vh] sm:max-w-[760px] gap-0 p-0 sm:overflow-hidden"
             : "gap-5.5 p-6 sm:max-w-[680px] sm:p-8.5"
-        }`}
+        } ${closing ? "quick-entry-sheet-out" : "quick-entry-sheet-in"}`}
       >
         <div
           className={`flex items-baseline justify-between ${
@@ -600,7 +619,7 @@ export function QuickEntry({
         <div className="flex flex-wrap justify-end gap-2.5">
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={dismiss}
             className="cursor-pointer rule-ink bg-transparent px-5 py-3.25 text-11 font-semibold tracking-label-md uppercase"
           >
             Cancel
