@@ -97,6 +97,14 @@ describe("/api/roasters", () => {
     expect(removed.sizes.map((s) => s.grams)).not.toContain(750);
   });
 
+  it("takes a size to the hundredth of a gram", async () => {
+    const roaster = await m10();
+    const saved = (await call("PUT", `/api/roasters/${roaster.id}/sizes/833.33`, { chargeC: 205, rows: [ROW] })).body as Roaster;
+    expect(saved.sizes.find((s) => s.grams === 833.33)).toEqual({ grams: 833.33, chargeC: 205, rows: [ROW] });
+    const removed = (await call("DELETE", `/api/roasters/${roaster.id}/sizes/833.33`)).body as Roaster;
+    expect(removed.sizes.map((s) => s.grams)).not.toContain(833.33);
+  });
+
   it("creates a roaster with nothing seeded, and refuses a duplicate name", async () => {
     const created = await call("POST", "/api/roasters", { name: "Bullet R2" });
     expect(created.status).toBe(201);

@@ -73,9 +73,9 @@ function RoasterCard({ roaster, selected, onSelect }: { roaster: Roaster; select
         border: 0,
         borderRadius: 0,
         padding: "20px 22px",
-        // The design's card is a link, sized content-box: 280 plus its padding.
+        // Shorter than the design's 280 so the controls and sizes below show at a glance.
         boxSizing: "content-box",
-        minHeight: 280,
+        minHeight: 200,
         display: "flex",
         flexDirection: "column",
         justifyContent: "space-between",
@@ -86,7 +86,12 @@ function RoasterCard({ roaster, selected, onSelect }: { roaster: Roaster; select
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", width: "100%" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <span style={{ fontSize: 22, fontWeight: 600 }}>{roaster.name.toUpperCase()}</span>
-          <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: ".05em" }}>{controlLine(roaster.controls)}</span>
+          {roaster.controls.length === 0 ? null : (
+            <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: ".05em" }}>{controlLine(roaster.controls)}</span>
+          )}
+          <span style={{ fontSize: 13, fontWeight: 500 }}>
+            {sheets === 0 ? "No default sheets" : `${sheets} of ${roaster.sizes.length} sizes have a run sheet`}
+          </span>
         </div>
         <span
           aria-hidden="true"
@@ -98,14 +103,7 @@ function RoasterCard({ roaster, selected, onSelect }: { roaster: Roaster; select
           {cardInitial(roaster.name)}
         </span>
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", rowGap: 8, width: "100%" }}>
-        <span style={{ fontSize: 112, lineHeight: 0.8, fontWeight: 500, letterSpacing: "-.05em" }}>{cardMark(roaster.name)}</span>
-        <span style={{ fontSize: 13, fontWeight: 500, textAlign: "right", whiteSpace: "nowrap", marginLeft: "auto" }}>
-          {sheets === 0 ? "No default sheets" : (
-            <>{sheets} of {roaster.sizes.length} sizes<br />have a run sheet</>
-          )}
-        </span>
-      </div>
+      <span style={{ fontSize: 96, lineHeight: 0.8, fontWeight: 500, letterSpacing: "-.05em" }}>{cardMark(roaster.name)}</span>
     </button>
   );
 }
@@ -114,7 +112,7 @@ const dashedCard = {
   border: "1.5px dashed #9A978D",
   background: "transparent",
   borderRadius: 0,
-  minHeight: 280,
+  minHeight: 200,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
@@ -399,7 +397,7 @@ function SizesCard({
             className="in"
             type="number"
             min={100}
-            step={50}
+            step="any"
             placeholder="e.g. 750"
             value={draft}
             onChange={(event) => {

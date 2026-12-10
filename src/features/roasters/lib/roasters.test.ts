@@ -45,11 +45,15 @@ describe("nearestSheetSize", () => {
 });
 
 describe("checkNewSize", () => {
-  it("takes a whole weight of at least 100 g that is not there yet", () => {
+  it("takes a weight of at least 100 g that is not there yet", () => {
     expect(checkNewSize(" 750 ", [size(1000, 7)])).toEqual({ ok: true, grams: 750 });
   });
 
-  it.each(["", "abc", "50", "12.5"])("refuses %j as a weight", (text) => {
+  it("takes a weight to the hundredth of a gram", () => {
+    expect(checkNewSize("833.33", [size(1000, 7)])).toEqual({ ok: true, grams: 833.33 });
+  });
+
+  it.each(["", "abc", "50", "12.5", "833.333"])("refuses %j as a weight", (text) => {
     expect(checkNewSize(text, [])).toEqual({ ok: false, message: "Enter a batch weight in grams." });
   });
 

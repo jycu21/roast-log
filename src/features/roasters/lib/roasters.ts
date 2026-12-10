@@ -1,4 +1,4 @@
-import type { Roaster, RoasterControl, RoasterSize } from "../../../shared/api/contracts";
+import { GramsSchema, type Roaster, type RoasterControl, type RoasterSize } from "../../../shared/api/contracts";
 
 /** "Kaleido M10" shows M10 on its card; a one-word name shows whole. */
 export const cardMark = (name: string): string => name.trim().split(/\s+/).at(-1) ?? name;
@@ -29,7 +29,7 @@ export const checkNewSize = (
   sizes: readonly RoasterSize[],
 ): { ok: true; grams: number } | { ok: false; message: string } => {
   const grams = Number(text.trim());
-  if (!Number.isInteger(grams) || grams < 100) return { ok: false, message: "Enter a batch weight in grams." };
+  if (!GramsSchema.safeParse(grams).success || grams < 100) return { ok: false, message: "Enter a batch weight in grams." };
   if (sizes.some((s) => s.grams === grams)) return { ok: false, message: `${grams} g already exists.` };
   return { ok: true, grams };
 };

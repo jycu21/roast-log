@@ -6,7 +6,7 @@ import { preload } from "../../shared/lib/use-resource";
 export const Route = createFileRoute("/plans/new")({
   validateSearch: z.object({
     lotId: z.string(),
-    grams: z.coerce.number().int().positive().optional(),
+    grams: z.coerce.number().positive().optional(),
     roasterId: z.string().optional(),
   }),
   loaderDeps: ({ search }) => search,

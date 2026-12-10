@@ -18,7 +18,7 @@ const parse = async <T>(schema: z.ZodType<T>, request: Request) => {
   return schema.safeParse(body);
 };
 
-const PATH = /^\/api\/roasters(?:\/([^/]+)(?:\/(controls|sizes)(?:\/(\d+))?)?)?$/;
+const PATH = /^\/api\/roasters(?:\/([^/]+)(?:\/(controls|sizes)(?:\/(\d+(?:\.\d{1,2})?))?)?)?$/;
 
 export const createRoasterRestHandler = (roasters: RoasterRepository) =>
   async (request: Request): Promise<Response> => {

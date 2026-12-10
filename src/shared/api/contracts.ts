@@ -2013,8 +2013,14 @@ export const RoasterControlSchema = z.object({
 });
 export type RoasterControl = z.infer<typeof RoasterControlSchema>;
 
+/** A batch or roasted weight: positive, to the hundredth of a gram (833.33). */
+export const GramsSchema = z
+  .number()
+  .positive()
+  .refine((grams) => Math.abs(Math.round(grams * 100) - grams * 100) < 1e-6, { message: "Use at most two decimals." });
+
 export const RoasterSizeSchema = z.object({
-  grams: z.number().int().positive(),
+  grams: GramsSchema,
   chargeC: z.number().nullable(),
   /** Null until a default run sheet is saved for this size. */
   rows: z.array(RunSheetRowSchema).nullable(),
@@ -2081,7 +2087,7 @@ export const SaveLotRequestSchema = LotFieldsSchema.refine(
 export const LotSchema = LotFieldsSchema.extend({
   id: z.string(),
   /** Received weight minus every charge roasted from the lot. Null when untracked. */
-  stockGrams: z.number().int().nullable(),
+  stockGrams: z.number().nullable(),
 });
 export type Lot = z.infer<typeof LotSchema>;
 
@@ -2102,7 +2108,7 @@ export type SheetSourceKind = z.infer<typeof SheetSourceKindSchema>;
 export const PlanFieldsSchema = z.object({
   lotId: z.string().min(1),
   roasterId: z.string().min(1),
-  grams: z.number().int().positive(),
+  grams: GramsSchema,
   /** yyyy-mm-dd */
   plannedFor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   sourceKind: SheetSourceKindSchema.exclude(["PLAN"]),
@@ -2182,12 +2188,12 @@ export const CuppingSchema = CuppingFormSchema.extend({
 export type Cupping = z.infer<typeof CuppingSchema>;
 
 export const RoastRecordFieldsSchema = z.object({
-  roastedGrams: z.number().int().positive().nullable(),
+  roastedGrams: GramsSchema.nullable(),
   dropTempC: z.number().nullable(),
   dryEndSeconds: z.number().int().nonnegative().nullable(),
   firstCrackSeconds: z.number().int().nonnegative().nullable(),
   dropSeconds: z.number().int().nonnegative().nullable(),
-  chargeGrams: z.number().int().positive().nullable(),
+  chargeGrams: GramsSchema.nullable(),
   chargeC: z.number().nullable(),
   colour: ColourSchema,
   sourceKind: SheetSourceKindSchema,
@@ -2246,7 +2252,7 @@ export type RoastRecord = z.infer<typeof RoastRecordSchema>;
 export const LotProfileSchema = z.object({
   lotId: z.string(),
   roasterId: z.string(),
-  grams: z.number().int(),
+  grams: GramsSchema,
   roastId: z.string(),
   roastNumber: z.string(),
   chargeC: z.number().nullable(),

@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type {
-  AsRoastedRow,
-  Lot,
-  LotProfile,
-  Plan,
-  RoastRecord,
-  RoastRecordFields,
-  Roaster,
-  RunSheetRow,
-  SheetSourceKind,
+import {
+  GramsSchema,
+  type AsRoastedRow,
+  type Lot,
+  type LotProfile,
+  type Plan,
+  type RoastRecord,
+  type RoastRecordFields,
+  type Roaster,
+  type RunSheetRow,
+  type SheetSourceKind,
 } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
@@ -144,13 +145,13 @@ function RecordEditor({
   };
 
   const save = async (finishLater: boolean) => {
-    const whole = (field: Field) => {
+    const weight = (field: Field) => {
       const value = parseCharge(values[field]);
-      return value === undefined || (value !== null && !Number.isInteger(value)) ? undefined : value;
+      return value === undefined || (value !== null && !GramsSchema.safeParse(value).success) ? undefined : value;
     };
     const read = {
-      roasted: whole("roasted"), dropTemp: parseCharge(values.dropTemp), dryEnd: parseClock(values.dryEnd),
-      firstCrack: parseClock(values.firstCrack), drop: parseClock(values.drop), charge: whole("charge"),
+      roasted: weight("roasted"), dropTemp: parseCharge(values.dropTemp), dryEnd: parseClock(values.dryEnd),
+      firstCrack: parseClock(values.firstCrack), drop: parseClock(values.drop), charge: weight("charge"),
       bean: parseCharge(values.bean), ground: parseCharge(values.ground),
     } satisfies Record<Field, number | null | undefined>;
     const bad = (Object.keys(read) as Field[]).filter((field) => read[field] === undefined);
