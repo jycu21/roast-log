@@ -85,6 +85,13 @@ describe("sca104Score", () => {
     expect(sca104Score([7, 7, 6, 6, 6, 6, 6, 6]).score).toBe(85.5);
   });
 
+  it("rounds an exact half-quarter up", () => {
+    // sum 52 -> 86.875, halfway between 86.75 and 87.00
+    const result = sca104Score([7, 7, 7, 7, 6, 6, 6, 6]);
+    expect(result.raw).toBe(86.875);
+    expect(result.score).toBe(87);
+  });
+
   it("spans 58 to 100 across the 1-9 range", () => {
     expect(sca104Score([1, 1, 1, 1, 1, 1, 1, 1]).score).toBe(58);
     expect(sca104Score([9, 9, 9, 9, 9, 9, 9, 9]).score).toBe(100);

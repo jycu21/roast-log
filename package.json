@@ -10,6 +10,7 @@
     "lint": "oxlint",
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run",
+    "check": "pnpm lint && pnpm deps:check && pnpm typecheck && pnpm test",
     "deps:check": "depcruise src --config .dependency-cruiser.cjs",
     "verify": "pnpm lint && pnpm deps:check && pnpm typecheck && pnpm test && pnpm build && pnpm verify:cloudflare",
     "api": "pnpm build:api && node dist/api/main.js",
