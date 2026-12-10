@@ -17,11 +17,11 @@ import type { ExpectedPhase } from "../../lib/run-sheet";
  * available inside the full-sequence disclosure for anyone who wants them.
  */
 export function StartingGuessBanner({
-  anchors,
+  baselines,
 }: {
-  anchors: readonly string[];
+  baselines: readonly string[];
 }) {
-  if (anchors.length === 0) return null;
+  if (baselines.length === 0) return null;
   return (
     <p
       className="rule-b-ink bg-surface px-6 py-3 text-12 sm:px-8"
@@ -31,7 +31,7 @@ export function StartingGuessBanner({
       <span className="text-muted">
         {" "}
         · this batch profile has not been validated yet. Cues below rest on{" "}
-        {anchors.join(" and ")}, which nobody has measured.
+        {baselines.join(" and ")}, which nobody has measured.
       </span>
     </p>
   );

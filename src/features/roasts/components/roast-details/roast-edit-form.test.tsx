@@ -222,7 +222,7 @@ describe("historical timing stays untouched by unrelated edits", () => {
   /**
    * "First crack came 9:05 after charge" is a fact, and the record now holds it
    * as one. What it is NOT is a wall-clock observation — so nothing here
-   * acquires an occurredAt, and no CHARGE appears to anchor it to.
+   * acquires an occurredAt, and no CHARGE appears to tie it to.
    */
   it("records first crack as an elapsed observation when no charge exists", async () => {
     const user = userEvent.setup();
@@ -370,7 +370,7 @@ describe("historical timing stays untouched by unrelated edits", () => {
     await user.type(within(dialog).getByLabelText(/^First crack\s*min$/), "9:00");
     await user.click(within(dialog).getByRole("button", { name: "Save as ready" }));
 
-    // A new, attested observation anchored to the real charge — not a
+    // A new, attested observation tied to the real charge — not a
     // correction of the legacy offset, which keeps its own classification.
     await waitFor(() =>
       expect(roastEventStore.forRoast("roast-13")).toContainEqual(
@@ -487,7 +487,7 @@ describe("the comparison strip", () => {
     const user = userEvent.setup();
     const dialog = await openEdit("roast-10");
 
-    // Anchored: "Dry end temp" is now a sibling field, and /Dry end/ finds
+    // Exact: "Dry end temp" is now a sibling field, and /Dry end/ finds
     // both. The accessible name carries the unit, hence the trailing "min".
     const dryEnd = within(dialog).getByLabelText(/^Dry end\s*min$/);
     await user.clear(dryEnd);

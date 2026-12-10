@@ -167,7 +167,7 @@ describe("the trigger is rendered, never recalculated", () => {
 
   it("prefers a resolved cue when the plan carries one", () => {
     // Snapshotted at planning time. An old plan must render what it was planned
-    // against, not what today's anchors would produce.
+    // against, not what today's baselines would produce.
     const out = projectRunSheet(
       M10_CONFIG,
       [
@@ -229,27 +229,27 @@ describe("a derived row says what it rests on", () => {
     for (const row of out.rows) expect(row.conditionSource).toBe("STARTING_GUESS");
   });
 
-  it("names which anchors are unmeasured, once, at the top of the sheet", () => {
+  it("names which baselines are unmeasured, once, at the top of the sheet", () => {
     const out = projectRunSheet(M10_CONFIG, [maillardStep("s10", 0.2), maillardStep("s11", 0.45)], [
       cue("s10", 170.6, "STARTING_GUESS", ["STARTING_GUESS", "STARTING_GUESS"]),
       cue("s11", 177.6, "STARTING_GUESS", ["STARTING_GUESS", "STARTING_GUESS"]),
     ]);
-    expect(out.unmeasuredAnchors).toEqual(["dry end", "first crack"]);
+    expect(out.unmeasuredBaselines).toEqual(["dry end", "first crack"]);
   });
 
-  it("upgrades a row once both its anchors are real", () => {
+  it("upgrades a row once both its baselines are real", () => {
     const out = projectRunSheet(M10_CONFIG, [maillardStep("s11", 0.45)], [
       cue("s11", 178.5, "CALCULATED", ["MEASURED", "MEASURED"]),
     ]);
     expect(out.rows[0]!.conditionSource).toBe("CALCULATED");
-    expect(out.unmeasuredAnchors).toEqual([]);
+    expect(out.unmeasuredBaselines).toEqual([]);
   });
 
-  it("still names an anchor that is only half measured", () => {
+  it("still names an baseline that is only half measured", () => {
     const out = projectRunSheet(M10_CONFIG, [maillardStep("s11", 0.45)], [
       cue("s11", 177.6, "STARTING_GUESS", ["MEASURED", "STARTING_GUESS"]),
     ]);
-    expect(out.unmeasuredAnchors).toEqual(["first crack"]);
+    expect(out.unmeasuredBaselines).toEqual(["first crack"]);
     expect(out.rows[0]!.conditionSource).toBe("STARTING_GUESS");
   });
 

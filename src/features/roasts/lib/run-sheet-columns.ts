@@ -36,7 +36,7 @@ export interface ProjectedRow {
    * An earlier revision printed "log it" on the dry-end row while the same
    * unmeasured 165 quietly generated eight precise-looking Rise and Maillard
    * temperatures. The honesty has to travel with the derivation, not stop at
-   * the row that happens to mention the anchor.
+   * the row that happens to mention the baseline.
    */
   conditionSource: NumberSourceValue | null;
   cells: readonly RunSheetCell[];
@@ -46,10 +46,10 @@ export interface ProjectedRunSheet {
   columns: readonly RunSheetColumn[];
   rows: readonly ProjectedRow[];
   /**
-   * Anchors every derived row rests on that nobody has measured yet, named at
+   * Baselines every derived row rests on that nobody has measured yet, named at
    * the top of the sheet. Empty once they are all real.
    */
-  unmeasuredAnchors: readonly string[];
+  unmeasuredBaselines: readonly string[];
 }
 
 const EM_DASH = "—";
@@ -119,7 +119,7 @@ const PHASE_LABEL: Record<string, string> = {
 /**
  * What to watch for, in the operator's terms.
  *
- * ROUNDED FOR THE EYE. `177.6` is arithmetic performed on two guessed anchors;
+ * ROUNDED FOR THE EYE. `177.6` is arithmetic performed on two guessed baselines;
  * printing the decimal would make it look like a reading. The stored cue keeps
  * its full precision.
  *
@@ -147,7 +147,7 @@ const describeCue = (
   return `${temperature} · ${percent}% through ${phase} range`;
 };
 
-const ANCHOR_LABEL: Record<string, string> = {
+const BASELINE_LABEL: Record<string, string> = {
   dryEndTempC: "dry end",
   firstCrackTempC: "first crack",
   chargeTempC: "charge",
@@ -168,20 +168,20 @@ export const projectRunSheet = (
   // Named once at the top rather than repeated on every row that leans on
   // them. Deduplicated and ordered as the cues encountered them, so the list
   // reads the way the roast runs.
-  const unmeasuredAnchors: string[] = [];
+  const unmeasuredBaselines: string[] = [];
   for (const cue of cues)
     for (const input of cue.inputs)
       if (input.source === "STARTING_GUESS") {
-        const label = ANCHOR_LABEL[input.name] ?? input.name;
-        if (!unmeasuredAnchors.includes(label)) unmeasuredAnchors.push(label);
+        const label = BASELINE_LABEL[input.name] ?? input.name;
+        if (!unmeasuredBaselines.includes(label)) unmeasuredBaselines.push(label);
       }
 
   return {
     columns,
-    unmeasuredAnchors,
+    unmeasuredBaselines,
     rows: steps.map((step) => {
       // A cue snapshotted at planning time wins, so an old plan renders what it
-      // was planned against rather than what today's anchors would produce.
+      // was planned against rather than what today's baselines would produce.
       const cue = cues.find((c) => c.stepId === step.stepId);
       return {
         stepId: step.stepId,
@@ -189,7 +189,7 @@ export const projectRunSheet = (
         condition: cue
           ? describeCue(cue, step.trigger)
           : describeTrigger(step.trigger),
-        // A derived cue inherits the weakest anchor it was worked out from, so
+        // A derived cue inherits the weakest baseline it was worked out from, so
         // "BT ~178°" off a guessed dry end says so. A trigger that names its
         // own number carries that number's source; an event carries none.
         conditionSource: cue ? cue.source : triggerSource(step.trigger),

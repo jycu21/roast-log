@@ -26,7 +26,7 @@ const openEditForm = async () => {
  * The label wraps the input AND its unit suffix, so the accessible name is
  * "Dry end min" rather than "Dry end".
  *
- * Anchored at BOTH ends and carrying the unit, because the temperature rows sit
+ * Pinned at BOTH ends and carrying the unit, because the temperature rows sit
  * beside the clock rows and share their prefixes — "Dry end" alone also matches
  * "Dry end temp", and "Drop" also matches "Drop temp". The two spans abut with
  * no whitespace, so the name really is "Dropmin".

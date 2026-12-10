@@ -237,7 +237,7 @@ export function ActiveRunSheet({
         </div>
       </header>
 
-      <StartingGuessBanner anchors={sheet.unmeasuredAnchors} />
+      <StartingGuessBanner baselines={sheet.unmeasuredBaselines} />
 
       {/* THE CLOCK AND WHAT HAS BEEN MARKED. Visible in every state, including
           after the drop — the marks are the roast's record and reading them

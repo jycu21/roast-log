@@ -10,7 +10,7 @@ import type { Range, RoastEventValue, RoastPhaseValue } from "./step-trigger";
  *
  * `PHASE_FRACTION` is ONE trigger shape doing TWO genuinely different jobs:
  *
- *   MAILLARD 0.45      progress runs between two SENSOR ANCHORS
+ *   MAILLARD 0.45      progress runs between two SENSOR BASELINES
  *   DEVELOPMENT 1.0    progress runs as a DURATION after an event
  *
  * Defining `PHASE_FRACTION` as a single arithmetic operation would force one of
@@ -23,9 +23,9 @@ import type { Range, RoastEventValue, RoastPhaseValue } from "./step-trigger";
  */
 export type PhaseProgressBasis =
   | {
-      kind: "SENSOR_ANCHORS";
-      from: PhaseAnchorName;
-      to: PhaseAnchorName;
+      kind: "SENSOR_BASELINES";
+      from: PhaseBaselineName;
+      to: PhaseBaselineName;
     }
   | {
       kind: "TARGET_DURATION";
@@ -33,14 +33,14 @@ export type PhaseProgressBasis =
       window: "developmentSeconds";
     };
 
-export type PhaseAnchorName =
+export type PhaseBaselineName =
   | "chargeTempC"
   | "dryEndTempC"
   | "firstCrackTempC";
 
 export const PHASE_PROGRESS_BASIS: Record<RoastPhaseValue, PhaseProgressBasis> = {
-  DRYING: { kind: "SENSOR_ANCHORS", from: "chargeTempC", to: "dryEndTempC" },
-  MAILLARD: { kind: "SENSOR_ANCHORS", from: "dryEndTempC", to: "firstCrackTempC" },
+  DRYING: { kind: "SENSOR_BASELINES", from: "chargeTempC", to: "dryEndTempC" },
+  MAILLARD: { kind: "SENSOR_BASELINES", from: "dryEndTempC", to: "firstCrackTempC" },
   DEVELOPMENT: {
     kind: "TARGET_DURATION",
     after: "FIRST_CRACK_START",
@@ -49,12 +49,12 @@ export const PHASE_PROGRESS_BASIS: Record<RoastPhaseValue, PhaseProgressBasis> =
 };
 
 /** The profile values a phase cue is worked out from. */
-export interface PhaseAnchors {
+export interface PhaseBaselines {
   chargeTempC: Sourced<number>;
   dryEndTempC: Sourced<number>;
   firstCrackTempC: Sourced<number>;
   developmentSeconds: Sourced<Range>;
-  /** Which probe the temperature anchors are read on. */
+  /** Which probe the temperature baselines are read on. */
   sensorId: string;
 }
 
@@ -69,7 +69,7 @@ export interface CueInput {
  *
  * The PROFILE stores the relationship — `PHASE_FRACTION(MAILLARD, 0.45)` — and
  * a RESOLVED PLAN may snapshot the result. That split is what gives both
- * behaviours at once: calibrating the dry-end anchor changes what a NEW plan
+ * behaviours at once: calibrating the dry-end baseline changes what a NEW plan
  * shows, while an old saved plan still shows exactly what it was planned
  * against. Neither is possible if only one of the two is kept.
  */
@@ -85,24 +85,24 @@ export type ResolvedCue = (
 /**
  * Work out where a fraction through a phase actually falls.
  *
- * Returns null rather than a number when an anchor it needs was never
+ * Returns null rather than a number when an baseline it needs was never
  * recorded. A cue interpolated from a missing endpoint would look exactly like
  * one interpolated from a real measurement.
  */
 export const resolvePhaseCue = (
   phase: RoastPhaseValue,
   fraction: number,
-  anchors: PhaseAnchors,
+  baselines: PhaseBaselines,
 ): ResolvedCue | null => {
   const basis = PHASE_PROGRESS_BASIS[phase];
 
-  if (basis.kind === "SENSOR_ANCHORS") {
-    const from = anchors[basis.from];
-    const to = anchors[basis.to];
+  if (basis.kind === "SENSOR_BASELINES") {
+    const from = baselines[basis.from];
+    const to = baselines[basis.to];
     if (from.value == null || to.value == null) return null;
     return {
       kind: "TEMPERATURE",
-      sensorId: anchors.sensorId,
+      sensorId: baselines.sensorId,
       value: from.value + fraction * (to.value - from.value),
       source: weakestSource([from.source, to.source]),
       inputs: [
@@ -112,7 +112,7 @@ export const resolvePhaseCue = (
     };
   }
 
-  const window = anchors[basis.window];
+  const window = baselines[basis.window];
   if (window.value == null) return null;
   return {
     kind: "SECONDS_AFTER_EVENT",

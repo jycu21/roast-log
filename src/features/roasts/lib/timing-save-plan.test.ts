@@ -104,7 +104,7 @@ describe("with no observed charge", () => {
 });
 
 describe("with an observed charge", () => {
-  it("anchors the offset to the moment the roast was actually charged", () => {
+  it("ties the offset to the moment the roast was actually charged", () => {
     const [operation] = mustPlan([edit()], CHARGE_AT);
     expect(operation).toEqual({
       edit: expect.objectContaining({ key: "firstCrackSeconds" }),

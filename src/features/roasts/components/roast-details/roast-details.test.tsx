@@ -60,7 +60,7 @@ describe("the run sheet from the pane", () => {
 
     await user.click(await screen.findByRole("link", { name: "Run sheet" }));
 
-    // The sheet is a page now, not an overlay — so anchor on its own region
+    // The sheet is a page now, not an overlay — so scope to its own region
     // rather than on a dialog role.
     expect(
       await screen.findByRole("region", { name: "Ready to charge" }),

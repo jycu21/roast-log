@@ -21,7 +21,7 @@
  * WHAT THIS STILL WILL NOT DO. It never invents a CHARGE, never invents an
  * `occurredAt`, and never reaches for LEGACY_UNVERIFIED as a shortcut for
  * something somebody just typed — that classification stays migration-only. An
- * elapsed offset is stored AS an elapsed offset, not anchored to a fabricated
+ * elapsed offset is stored AS an elapsed offset, not tied to a fabricated
  * moment, because a moment nobody observed looks exactly like one somebody did.
  */
 
@@ -57,7 +57,7 @@ export type TimingOperation =
       edit: TimingEdit;
       kind: "REPLACE";
       seconds: number;
-      /** The moment to write, already anchored to a real observed charge. */
+      /** The moment to write, already tied to a real observed charge. */
       occurredAt: string;
       /**
        * A legacy offset is REPLACED rather than corrected: correcting it would
@@ -107,7 +107,7 @@ export const planTimingSave = (
      * "First crack came 9:05 after charge" is a fact on its own, and the event
      * model now stores it as one. What it is NOT is a wall-clock observation,
      * so it goes in as an elapsed offset with no `occurredAt` at all rather
-     * than being anchored to a moment that would have to be invented first.
+     * than being tied to a moment that would have to be invented first.
      */
     if (chargeOccurredAt === null)
       return {

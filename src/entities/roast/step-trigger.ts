@@ -50,8 +50,8 @@ export type StepTrigger =
   /**
    * A fraction through a phase — what the Maillard rows actually are. The bead
    * temperature shown beside them is INTERPOLATED from the profile's own dry-end
-   * and first-crack anchors, so storing a fixed number would freeze a
-   * derivation and quietly detach it from the anchors it was derived from.
+   * and first-crack baselines, so storing a fixed number would freeze a
+   * derivation and quietly detach it from the baselines it was derived from.
    */
   | { kind: "PHASE_FRACTION"; phase: RoastPhaseValue; fraction: Sourced<number> }
   /** Anything a human watches for that nothing above describes. */

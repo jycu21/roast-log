@@ -52,7 +52,7 @@ describe("explicit planned intent, when it resolves to something real", () => {
   it("does NOT manufacture a profile that was never configured", () => {
     // Explicit intent says what they meant. It does not conjure a
     // MachineBatchProfile that has never existed — and a phantom "m10-650"
-    // would then anchor an evidence pool of its own.
+    // would then seed an evidence pool of its own.
     const out = migrateProfile(
       legacy({ plannedMachineId: "m10", plannedBatchSizeG: 650 }),
       configured,

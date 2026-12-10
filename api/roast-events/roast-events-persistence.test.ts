@@ -445,7 +445,7 @@ describe("entered-afterward elapsed timings", () => {
     expect(drop.response.status).toBe(200);
     expect(drop.body).toMatchObject({ atSeconds: 595, occurredAt: null });
 
-    // Nothing was invented to anchor them, and the offsets survive a restart.
+    // Nothing was invented to tie them to, and the offsets survive a restart.
     runtime.repository.close();
     const reopened = open(databasePath);
     const listed = (await request(

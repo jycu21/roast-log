@@ -255,10 +255,10 @@ describe("machine batch profiles", () => {
     });
   });
 
-  it("keeps the Maillard rows as fractions, so they follow their anchors", () => {
+  it("keeps the Maillard rows as fractions, so they follow their baselines", () => {
     // Their displayed bead temperature is INTERPOLATED from this profile's
-    // dry-end and first-crack anchors. A frozen number would be left behind the
-    // moment either anchor is calibrated.
+    // dry-end and first-crack baselines. A frozen number would be left behind the
+    // moment either baseline is calibrated.
     const p = profileAt(800);
     expect(stepOf(p, "s10").trigger).toMatchObject({ kind: "PHASE_FRACTION", phase: "MAILLARD", fraction: { value: 0.2 } });
     expect(stepOf(p, "s13").trigger).toMatchObject({ kind: "PHASE_FRACTION", phase: "MAILLARD", fraction: { value: 0.9 } });

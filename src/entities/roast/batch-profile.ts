@@ -412,8 +412,8 @@ const guess = <T>(value: T | null): Sourced<T> => sourced(value, "STARTING_GUESS
  * and one that a fixed number would have quietly detached from its inputs: the
  * Maillard rows are fractions THROUGH the phase, whose displayed bead
  * temperature is interpolated from this profile's own dry-end and first-crack
- * anchors. Freezing the interpolated value would leave it behind the moment
- * either anchor is calibrated.
+ * baselines. Freezing the interpolated value would leave it behind the moment
+ * either baseline is calibrated.
  */
 const BT = "beadProbe";
 const btAt = (value: number): StepTrigger => ({
@@ -449,7 +449,7 @@ const AUTHORED_STAGES: readonly {
   { stepId: "s7", stage: "Rise", trigger: btAt(150), heater: 90, airflow: 25 },
   { stepId: "s8", stage: "Rise", trigger: btBetween(158, 160), heater: 85, airflow: 30 },
   // The bead temperature for dry end lives in profile.dryEndTempC, labelled a
-  // starting guess. The step fires on the event; the anchor is calibratable.
+  // starting guess. The step fires on the event; the baseline is calibratable.
   { stepId: "s9", stage: "Dry end", trigger: atEvent("DRY_END"), heater: 80, airflow: 40 },
   { stepId: "s10", stage: "Early Maillard", trigger: throughMaillard(0.2), heater: 75, airflow: 45 },
   { stepId: "s11", stage: "Mid Maillard", trigger: throughMaillard(0.45), heater: 65, airflow: 55 },
@@ -459,7 +459,7 @@ const AUTHORED_STAGES: readonly {
   { stepId: "s15", stage: "FC + 0:20", trigger: atEvent("FIRST_CRACK_START", 20), heater: 40, airflow: 90 },
   { stepId: "s16", stage: "FC + 0:50", trigger: atEvent("FIRST_CRACK_START", 50), heater: 30, airflow: 95 },
   // Drop closes the development window; its bead target is derived from the
-  // first-crack anchor and deltaBtC, both of which the profile owns.
+  // first-crack baseline and deltaBtC, both of which the profile owns.
   { stepId: "s17", stage: "Drop", trigger: { kind: "PHASE_FRACTION", phase: "DEVELOPMENT", fraction: guess(1) }, heater: 0, airflow: 100 },
 ];
 

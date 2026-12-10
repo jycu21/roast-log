@@ -715,7 +715,7 @@ describe("Cloudflare runtime roasting loop", () => {
     expect(created.response.status).toBe(201);
     const roastId = (created.body as { roast: RoastDetailRest }).roast.id;
 
-    // "9:05 after charge", with no CHARGE observation to anchor it to.
+    // "9:05 after charge", with no CHARGE observation to tie it to.
     const fc = await call("POST", `/api/roasts/${roastId}/events`, {
       milestone: "FIRST_CRACK_START", atSeconds: 545,
       captureSource: "ENTERED_AFTERWARD",

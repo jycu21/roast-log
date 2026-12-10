@@ -118,7 +118,7 @@ export const updateProfileValue = (
  * 177.6 °C it currently resolves to; a sensor window stays 135–140 rather than
  * collapsing to its average; an event offset stays "+20 s after first crack"
  * rather than becoming an absolute time. Storing the resolved values instead
- * would detach the profile from its own anchors, and calibrating dry end would
+ * would detach the profile from its own baselines, and calibrating dry end would
  * then change nothing.
  *
  * Empty structures are preserved, never normalised to null. STANDARD early

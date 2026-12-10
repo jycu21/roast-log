@@ -82,7 +82,7 @@ describe("a coffee from nothing, through a roast, to the next plan", () => {
     const sheet = projectRunSheet(M10_CONFIG, resolved.resolvedSequence, resolved.resolvedCues);
     expect(sheet.columns.map((c) => c.label)).toEqual(["Heat", "Air", "Drum"]);
     expect(sheet.rows.find((r) => r.stepId === "s11")!.conditionSource).toBe("STARTING_GUESS");
-    expect(sheet.unmeasuredAnchors).toContain("dry end");
+    expect(sheet.unmeasuredBaselines).toContain("dry end");
 
     // 5. Executed, with one correction.
     const executed = applyCorrections(resolved.resolvedSequence, [
@@ -119,7 +119,7 @@ describe("a coffee from nothing, through a roast, to the next plan", () => {
 });
 
 describe("later edits do not rewrite a decision already made", () => {
-  it("moves a NEW plan's cue when an anchor is calibrated, and not the old one", () => {
+  it("moves a NEW plan's cue when an baseline is calibrated, and not the old one", () => {
     const profile = profileAt(800);
     const before = resolvePlan({
       machine: M10_CONFIG, profile,

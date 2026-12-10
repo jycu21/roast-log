@@ -80,7 +80,7 @@ describe("D1 schema parity", () => {
 
     /* -- migration 0004: elapsed entered-afterward evidence ---------------- */
 
-    // "9:05 after charge", with no wall-clock time and no CHARGE to anchor to.
+    // "9:05 after charge", with no wall-clock time and no CHARGE to tie it to.
     d1.exec(`INSERT INTO roast_events
       (id, roast_id, milestone, at_seconds, occurred_at, recorded_at,
        capture_source, initial_capture_source, observations_json)

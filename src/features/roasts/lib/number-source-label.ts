@@ -20,7 +20,7 @@ export const SOURCE_LABEL: Record<string, string> = {
  * Whether a value is arithmetic rather than an observation.
  *
  * CALCULATED IS NOT EVIDENCE. `177.6` is what you get by interpolating between
- * two guessed anchors: more decimal places than either input and not one degree
+ * two guessed baselines: more decimal places than either input and not one degree
  * more trustworthy. Callers use this to add the caveat, never a success badge.
  */
 export const sourceIsArithmetic = (source: NumberSourceValue | string): boolean =>

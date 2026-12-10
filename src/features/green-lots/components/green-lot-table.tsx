@@ -75,7 +75,7 @@ export function GreenLotTable() {
       </PageHeader>
 
       <p className="mb-10 max-w-[620px] text-18 leading-[1.45] tracking-snug">
-        The coffee is the anchor. Measurements and history make each next plan
+        The coffee comes first. Measurements and history make each next plan
         more specific.
       </p>
 

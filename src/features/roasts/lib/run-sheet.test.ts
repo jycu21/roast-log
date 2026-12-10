@@ -139,19 +139,19 @@ describe("semantic cues", () => {
 
   it("rounds a derived temperature to whole degrees", () => {
     // 165 + 0.45 × (193 − 165) = 177.6. Printing the decimal would make two
-    // guessed anchors look like a reading.
+    // guessed baselines look like a reading.
     const mid = rowFor(sheet(), "Mid Maillard")?.condition ?? "";
     expect(mid).toContain("178");
     expect(mid).not.toContain("177.6");
   });
 
-  it("names the anchors nobody has measured, once", () => {
+  it("names the baselines nobody has measured, once", () => {
     const built = sheet();
-    expect(built.unmeasuredAnchors).toContain("dry end");
-    expect(built.unmeasuredAnchors).toContain("first crack");
-    // Deduplicated — eight Maillard rows lean on the same two anchors.
-    expect(new Set(built.unmeasuredAnchors).size).toBe(
-      built.unmeasuredAnchors.length,
+    expect(built.unmeasuredBaselines).toContain("dry end");
+    expect(built.unmeasuredBaselines).toContain("first crack");
+    // Deduplicated — eight Maillard rows lean on the same two baselines.
+    expect(new Set(built.unmeasuredBaselines).size).toBe(
+      built.unmeasuredBaselines.length,
     );
   });
 

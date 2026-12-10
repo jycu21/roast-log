@@ -110,12 +110,12 @@ export function AcceptedPlan({
         {/* ONE banner, not a badge per number. Every derived value on an
             uncalibrated profile carries the same source, so stamping each one
             turns a real caveat into wallpaper. */}
-        {sheet.unmeasuredAnchors.length > 0 ? (
+        {sheet.unmeasuredBaselines.length > 0 ? (
           <p className="mt-5 max-w-[1000px] rule-hair bg-surface p-3.5 text-11 text-muted">
             <span className="font-bold text-ink">Starting guess</span> · the{" "}
-            {sheet.unmeasuredAnchors.join(" and ")} temperature
-            {sheet.unmeasuredAnchors.length === 1 ? " this plan leans" : "s this plan leans"}{" "}
-            on {sheet.unmeasuredAnchors.length === 1 ? "has" : "have"} not been
+            {sheet.unmeasuredBaselines.join(" and ")} temperature
+            {sheet.unmeasuredBaselines.length === 1 ? " this plan leans" : "s this plan leans"}{" "}
+            on {sheet.unmeasuredBaselines.length === 1 ? "has" : "have"} not been
             measured on this profile yet.
           </p>
         ) : null}

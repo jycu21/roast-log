@@ -298,7 +298,7 @@ export function RoastEditForm({
    *
    * Ordinary roast fields are things somebody is asserting about the record.
    * First crack and drop are OBSERVATIONS, and an observation the app cannot
-   * anchor to a real charge time is one it refuses to write. Those are separate
+   * tie to a real charge time is one it refuses to write. Those are separate
    * questions, and the old order answered them together: the timing sync ran
    * first and threw, so a status change with nothing to do with first crack
    * died alongside it.

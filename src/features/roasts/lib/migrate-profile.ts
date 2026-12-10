@@ -56,7 +56,7 @@ const findConfigured = (
  * Explicit planned intent is different — but it must RESOLVE. Naming a machine
  * and a size says what they meant; it does not conjure a MachineBatchProfile
  * that never existed. Assigning a phantom "m10-650" would give it an evidence
- * pool of its own, anchored to a configuration nobody ever ran.
+ * pool of its own, tied to a configuration nobody ever ran.
  *
  * Unresolvable intent is kept as context rather than discarded: "you planned
  * 650 g on the M10" stays true and a human may still act on it.
@@ -86,7 +86,7 @@ export const migrateProfile = (
  * A human says what an old roast was. The one path that fills in a null.
  *
  * Still validated: a person may know which drum they used and still mistype an
- * id, and an unconfigured id would anchor a pool exactly like an inferred one.
+ * id, and an unconfigured id would seed a pool exactly like an inferred one.
  */
 export const assignProfileByHand = (
   roast: MigratedRoast,

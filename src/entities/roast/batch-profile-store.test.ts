@@ -37,7 +37,7 @@ describe("persistence round-trips the RELATIONSHIP, not its rendered result", ()
 
   it("keeps a phase fraction a fraction, never a resolved temperature", () => {
     // 0.45 must survive as 0.45. Storing 177.6 would detach the row from the
-    // anchors it was interpolated from, and calibrating dry end would then
+    // baselines it was interpolated from, and calibrating dry end would then
     // change nothing.
     expect(stepOf(roundTrip(), "s11").trigger).toMatchObject({
       kind: "PHASE_FRACTION",

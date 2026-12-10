@@ -64,7 +64,7 @@ export function RunSheetView({
         </button>
       </div>
 
-      <StartingGuessBanner anchors={sheet.unmeasuredAnchors} />
+      <StartingGuessBanner baselines={sheet.unmeasuredBaselines} />
       <ExpectedPhases phases={sheet.expectedPhases} />
 
       <div className="hidden grid-cols-[128px_1fr_minmax(220px,auto)_minmax(176px,auto)] gap-4 rule-b-ink px-6 pt-3 pb-2.5 sm:px-8 lg:grid">

@@ -86,13 +86,13 @@ export interface RunSheet {
   derivationToneClass: string;
   cue: string;
   /**
-   * Anchors the plan leans on that nobody has measured yet.
+   * Baselines the plan leans on that nobody has measured yet.
    *
    * Non-empty means ONE calm banner at the top of the sheet — not a
    * "starting guess" stamp on all seventeen rows. The operator has to
    * understand the uncertainty without the screen becoming noise.
    */
-  unmeasuredAnchors: readonly string[];
+  unmeasuredBaselines: readonly string[];
   expectedPhases: readonly ExpectedPhase[];
   rows: readonly RunSheetRow[];
   rules: readonly string[];
@@ -191,7 +191,7 @@ export function buildRunSheet({
         ? "text-muted"
         : "text-status-resting",
     cue: RUN_SHEET_CUE,
-    unmeasuredAnchors: projected.unmeasuredAnchors,
+    unmeasuredBaselines: projected.unmeasuredBaselines,
     expectedPhases,
     rows: projected.rows.map((row) => ({
       stepId: row.stepId,

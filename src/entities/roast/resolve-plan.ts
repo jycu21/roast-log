@@ -15,7 +15,7 @@ import {
 } from "./machine";
 import type { CupGoalOffsets } from "./cup-goal";
 import { weakestSource, type NumberSourceValue, type Sourced } from "./number-source";
-import { resolvePhaseCue, type CueInput, type PhaseAnchors } from "./phase-progress";
+import { resolvePhaseCue, type CueInput, type PhaseBaselines } from "./phase-progress";
 import {
   roastTargetBaselineFromProfile,
   type RoastTargetBaseline,
@@ -317,7 +317,7 @@ const assertExecutable = (machine: Machine, steps: readonly ResolvedStep[]): voi
  * coffee's inputs exactly as it always does. That is the whole difference
  * between borrowing a starting point and adopting another coffee's worldview:
  * the phase windows below are composed from THIS profile and THIS cup goal, the
- * cues are re-derived against THIS profile's anchors, and the thermal
+ * cues are re-derived against THIS profile's baselines, and the thermal
  * expectations, machine snapshot and profile revision are today's. Nothing from
  * the source coffee — its density, its moisture, its goal, its approval —
  * reaches this function at all, because none of it is in the input type.
@@ -374,9 +374,9 @@ export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
 
   assertExecutable(machine, resolvedSequence);
 
-  // Cues are worked out ONCE, here, from the anchors as they stand now. A later
+  // Cues are worked out ONCE, here, from the baselines as they stand now. A later
   // calibration moves a NEW plan's cue and leaves this one exactly as it was.
-  const anchors: PhaseAnchors = {
+  const baselines: PhaseBaselines = {
     chargeTempC: { value: resolvedCharge.value, source: resolvedChargeSource },
     dryEndTempC: profile.dryEndTempC,
     firstCrackTempC: profile.firstCrackTempC,
@@ -392,7 +392,7 @@ export const resolvePlan = (input: ResolveInput): ResolvedPlan => {
   const resolvedCues: ResolvedCue[] = [];
   for (const step of resolvedSequence) {
     if (step.trigger.kind !== "PHASE_FRACTION") continue;
-    const cue = resolvePhaseCue(step.trigger.phase, step.trigger.fraction.value ?? 0, anchors);
+    const cue = resolvePhaseCue(step.trigger.phase, step.trigger.fraction.value ?? 0, baselines);
     if (cue) resolvedCues.push({ stepId: step.stepId, ...cue });
   }
 
