@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { Lot } from "../../../shared/api/contracts";
-import { useResource } from "../../../shared/lib/use-resource";
+import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import {
   canAddProcess,
@@ -21,8 +21,14 @@ const cardTitle: CSSProperties = { margin: 0, fontSize: 22, fontWeight: 500 };
 
 const invalidStyle: CSSProperties = { borderColor: "var(--error)" };
 
+export const editLotResource = (lotId: string) =>
+  ({ key: `lot-form:${lotId}`, load: () => api.greenLot(lotId) }) satisfies ResourceSpec<unknown>;
+
+export const lotsResource = { key: "green-lots", load: api.greenLots } satisfies ResourceSpec<unknown>;
+
 export function EditLot({ lotId }: { lotId: string }) {
-  const { resource, reload } = useResource(() => api.greenLot(lotId), lotId);
+  const spec = editLotResource(lotId);
+  const { resource, reload } = useResource(spec.load, spec.key);
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   return <LotFormPage lot={resource.data} />;
@@ -32,7 +38,7 @@ export function EditLot({ lotId }: { lotId: string }) {
 export function LotFormPage({ lot }: { lot: Lot | null }) {
   const navigate = useNavigate();
   const router = useRouter();
-  const { resource } = useResource(api.greenLots, "green-lots");
+  const { resource } = useResource(lotsResource.load, lotsResource.key);
   const [draft, setDraft] = useState<LotDraft>(() => draftOf(lot, today()));
   const [invalid, setInvalid] = useState<readonly DraftField[]>([]);
   const [error, setError] = useState<string | null>(null);

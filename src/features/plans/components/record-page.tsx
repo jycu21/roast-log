@@ -12,7 +12,7 @@ import type {
   RunSheetRow,
   SheetSourceKind,
 } from "../../../shared/api/contracts";
-import { useResource } from "../../../shared/lib/use-resource";
+import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
@@ -45,9 +45,14 @@ const load = (target: RecordTarget) => async () => {
 };
 
 /** Record the roast from its plan, or finish one saved earlier. */
+export const recordResource = (target: RecordTarget) => ({
+  key: target.kind === "plan" ? `record:plan:${target.planId}` : `record:roast:${target.roastId}`,
+  load: load(target),
+}) satisfies ResourceSpec<unknown>;
+
 export function RecordPage({ target }: { target: RecordTarget }) {
-  const key = target.kind === "plan" ? target.planId : target.roastId;
-  const { resource, reload } = useResource(load(target), key);
+  const spec = recordResource(target);
+  const { resource, reload } = useResource(spec.load, spec.key);
   const { roasters } = useCurrentRoaster();
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
@@ -57,7 +62,7 @@ export function RecordPage({ target }: { target: RecordTarget }) {
   if (roast === null && plan?.roastId) return <Navigate to="/roasts/$roastId/record" params={{ roastId: plan.roastId }} replace />;
   const roaster = roasters.data.find((r) => r.id === (roast?.roasterId ?? plan?.roasterId));
   if (roaster === undefined) return null;
-  return <RecordEditor key={key} {...resource.data} roaster={roaster} />;
+  return <RecordEditor key={spec.key} {...resource.data} roaster={roaster} />;
 }
 
 interface Start {

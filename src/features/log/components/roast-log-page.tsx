@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import { Link, useLocation } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { Lot, RoastSummary } from "../../../shared/api/contracts";
-import { useResource } from "../../../shared/lib/use-resource";
+import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
@@ -32,8 +32,10 @@ const storedWidth = () => {
   }
 };
 
+export const roastLogResource = { key: "roast-log", load } satisfies ResourceSpec<unknown>;
+
 export function RoastLogPage() {
-  const { resource, reload } = useResource(load, "roast-log");
+  const { resource, reload } = useResource(roastLogResource.load, roastLogResource.key);
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   return <RoastLog roasts={resource.data.roasts} lots={resource.data.lots} />;

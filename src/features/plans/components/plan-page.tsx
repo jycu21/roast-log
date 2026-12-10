@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { Lot, LotProfile, Plan, PlanFields, Roaster, RunSheetRow } from "../../../shared/api/contracts";
-import { useResource } from "../../../shared/lib/use-resource";
+import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
@@ -25,9 +25,14 @@ const loadPlan = (target: PlanTarget) => async () => {
 };
 
 /** Plan the roast: a new plan for a lot, or an existing one until its roast is recorded. */
+export const planResource = (target: PlanTarget) => ({
+  key: target.kind === "edit" ? `plan:${target.planId}` : `plan:new:${target.lotId}:${target.grams ?? ""}:${target.roasterId ?? ""}`,
+  load: loadPlan(target),
+}) satisfies ResourceSpec<unknown>;
+
 export function PlanPage({ target }: { target: PlanTarget }) {
-  const key = target.kind === "edit" ? target.planId : `${target.lotId}:${target.grams ?? ""}:${target.roasterId ?? ""}`;
-  const { resource, reload } = useResource(loadPlan(target), key);
+  const spec = planResource(target);
+  const { resource, reload } = useResource(spec.load, spec.key);
   const { roasters, current } = useCurrentRoaster();
   const [picked, setPicked] = useState<string | null>(null);
 
@@ -41,7 +46,7 @@ export function PlanPage({ target }: { target: PlanTarget }) {
   const asked = target.kind === "new" && picked === null ? target.grams : undefined;
   const grams = plan?.grams ?? asked ?? startingGrams(roaster, profiles);
   return (
-    <PlanEditor key={`${key}:${roaster.id}`} lot={lot} profiles={profiles} roaster={roaster} plan={plan} grams={grams}
+    <PlanEditor key={`${spec.key}:${roaster.id}`} lot={lot} profiles={profiles} roaster={roaster} plan={plan} grams={grams}
       roasterPicker={plan === null ? <RoasterChip value={roaster.id} onPick={setPicked} /> : null} />
   );
 }

@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { RoastRecord, RoastSummary, Roaster } from "../../../shared/api/contracts";
-import { useResource } from "../../../shared/lib/use-resource";
+import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/poster/page";
 import { formatClock, whyLine } from "../../../entities/run-sheet/run-sheet";
@@ -21,8 +21,12 @@ const load = (roastId: string) => async () => {
 const PHASE_COLOUR = { Drying: "var(--phase-drying)", Maillard: "var(--phase-maillard)", Dev: "var(--phase-development)" } as const;
 const muted: CSSProperties = { fontSize: 13, color: "var(--muted)" };
 
+export const roastResource = (roastId: string) =>
+  ({ key: `roast:${roastId}`, load: load(roastId) }) satisfies ResourceSpec<unknown>;
+
 export function RoastPage({ roastId }: { roastId: string }) {
-  const { resource, reload, replace } = useResource(load(roastId), roastId);
+  const spec = roastResource(roastId);
+  const { resource, reload, replace } = useResource(spec.load, spec.key);
   const { roasters } = useCurrentRoaster();
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;

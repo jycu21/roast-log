@@ -17,6 +17,9 @@ const router = createRouter({
   defaultNotFoundComponent: () => <RouteNotFound />,
   scrollRestoration: true,
   defaultViewTransition: routeViewTransition,
+  // Wait for a page's loader on every visit, not only the first, so the view
+  // transition snapshot holds the page's content rather than its old data.
+  defaultStaleReloadMode: "blocking",
 });
 
 declare module "@tanstack/react-router" {

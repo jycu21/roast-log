@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { CuppingForm, RoastRecord, RoastVerdict, TastingNote } from "../../../shared/api/contracts";
-import { useResource } from "../../../shared/lib/use-resource";
+import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/poster/page";
 import { restDays } from "../../../entities/roast-log/maths";
 import { BLANK, formatDay, scoreText, shortDay } from "../../../entities/roast-log/display";
@@ -44,8 +44,12 @@ const underlineInput: CSSProperties = {
   fontFamily: "inherit", fontSize: 15, color: "var(--ink)", outline: "none",
 };
 
+export const cuppingResource = (roastId: string) =>
+  ({ key: `cupping:${roastId}`, load: () => api.roastRecord(roastId) }) satisfies ResourceSpec<unknown>;
+
 export function CuppingPage({ roastId }: { roastId: string }) {
-  const { resource, reload } = useResource(() => api.roastRecord(roastId), roastId);
+  const spec = cuppingResource(roastId);
+  const { resource, reload } = useResource(spec.load, spec.key);
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   return <CuppingEditor key={roastId} roast={resource.data} />;

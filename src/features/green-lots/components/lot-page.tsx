@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { Lot } from "../../../shared/api/contracts";
-import { useResource } from "../../../shared/lib/use-resource";
+import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { LoadFailed, PageBand, h2Style } from "../../../shared/ui/poster/page";
@@ -42,8 +42,12 @@ const statValue: CSSProperties = { fontSize: 44, fontWeight: 500, letterSpacing:
 const statUnit: CSSProperties = { fontSize: 18 };
 const muted = "#8A877E";
 
+export const lotResource = (lotId: string) =>
+  ({ key: `lot:${lotId}`, load: load(lotId) }) satisfies ResourceSpec<unknown>;
+
 export function LotPage({ lotId }: { lotId: string }) {
-  const { resource, reload } = useResource(load(lotId), lotId);
+  const spec = lotResource(lotId);
+  const { resource, reload } = useResource(spec.load, spec.key);
   const { current } = useCurrentRoaster();
 
   if (resource.state === "loading") return null;
