@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { RoastSummary } from "../../../shared/api/contracts";
-import { filterRoasts, lastPage, nextSort, pageLine, pageOf, sortRoasts, totals, type Filters } from "./log";
+import { lastPage, pageLine, pageOf } from "../../../shared/lib/paging";
+import { filterRoasts, nextSort, sortRoasts, totals, type Filters } from "./log";
 
 const roast = (over: Partial<RoastSummary>): RoastSummary => ({
   id: "r", number: "R-001", roastDate: "2026-12-01", lotId: "lot-1", lotTitle: "Inzovu PB", roasterId: "m10", roasterName: "Kaleido M10",
   chargeGrams: 1000, chargeC: 214, roastedGrams: 862, dropTempC: 201, dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 590,
-  colour: { bean: 68, ground: 74 }, score: null, cuppedOn: null, notes: "", nextRoast: null, photoId: null, savedAsProfile: false, ...over,
+  colour: { bean: 68, ground: 74 }, score: null, cuppedOn: null, tastingNotes: [], verdict: null, notes: "", nextRoast: null, photoId: null, savedAsProfile: false, ...over,
 });
 
 const any: Filters = { roasterId: null, lotId: null, grams: null, score: "Any", search: "" };

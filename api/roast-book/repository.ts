@@ -12,6 +12,7 @@ import {
   type RoastRecord,
   type RoastRecordFields,
   type RoastSummary,
+  type TastingNote,
   type SaveCuppingRequest,
   type SheetSourceKind,
 } from "../../src/shared/api/contracts";
@@ -164,6 +165,16 @@ const cuppingOf = (json: string | null): Cupping | null => {
   return parsed.success ? parsed.data : null;
 };
 
+const distinctNotes = (notes: readonly TastingNote[]): TastingNote[] => {
+  const seen = new Set<string>();
+  return notes.filter((note) => {
+    const word = note.word.trim().toLowerCase();
+    if (seen.has(word)) return false;
+    seen.add(word);
+    return true;
+  });
+};
+
 const toSummary = (row: RoastRow): RoastSummary => {
   const cupping = cuppingOf(row.cupping_json);
   return {
@@ -184,6 +195,8 @@ const toSummary = (row: RoastRow): RoastSummary => {
     colour: { bean: row.bean, ground: row.ground },
     score: cupping?.score ?? null,
     cuppedOn: cupping?.cuppedOn ?? null,
+    tastingNotes: cupping === null ? [] : distinctNotes([...cupping.aroma, ...cupping.flavour]),
+    verdict: cupping?.verdict ?? null,
     notes: row.notes ?? "",
     nextRoast: row.next_roast,
     photoId: row.photo_id,

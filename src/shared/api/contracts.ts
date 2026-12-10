@@ -2232,6 +2232,9 @@ export const RoastSummarySchema = z.object({
   /** SCA score, from either cupping form. */
   score: z.number().nullable(),
   cuppedOn: z.string().nullable(),
+  /** Aroma then flavour notes from the cupping, each word once. Empty until cupped. */
+  tastingNotes: z.array(TastingNoteSchema),
+  verdict: RoastVerdictSchema.nullable(),
   notes: z.string(),
   nextRoast: z.string().nullable(),
   photoId: z.string().nullable(),

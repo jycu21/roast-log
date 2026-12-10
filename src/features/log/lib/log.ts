@@ -1,7 +1,7 @@
+import { nextSort as nextTableSort, sortRows, type Sort as TableSort } from "../../../shared/lib/table-sort";
 import type { Lot, RoastSummary } from "../../../shared/api/contracts";
 import { dtr, filledSquares, restDays } from "../../../entities/roast-log/maths";
 
-export const PAGE_SIZE = 100;
 
 export interface Total {
   label: string;
@@ -27,13 +27,8 @@ export const totals = (roasts: readonly RoastSummary[]): Total[] => {
 
 export const COLUMNS = ["Roast", "Date", "Lot", "Batch", "FC", "Drop", "DTR", "SCA", "Rested"] as const;
 export type Column = (typeof COLUMNS)[number];
-export type Sort = { column: Column; direction: "asc" | "desc" } | null;
-
-/** Each click on a header goes default → ascending → descending → default. */
-export const nextSort = (sort: Sort, column: Column): Sort => {
-  if (sort === null || sort.column !== column) return { column, direction: "asc" };
-  return sort.direction === "asc" ? { column, direction: "desc" } : null;
-};
+export type Sort = TableSort<Column>;
+export const nextSort = (sort: Sort, column: Column): Sort => nextTableSort(sort, column);
 
 const valueOf = (roast: RoastSummary, column: Column): string | number | null => {
   switch (column) {
@@ -50,16 +45,7 @@ const valueOf = (roast: RoastSummary, column: Column): string | number | null =>
 };
 
 /** Sorted by the column; blanks always go last. With no sort, the newest roast comes first. */
-export const sortRoasts = (roasts: readonly RoastSummary[], sort: Sort): RoastSummary[] => {
-  if (sort === null) return [...roasts];
-  const sign = sort.direction === "asc" ? 1 : -1;
-  return [...roasts].sort((a, b) => {
-    const x = valueOf(a, sort.column);
-    const y = valueOf(b, sort.column);
-    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
-    return (x < y ? -1 : x > y ? 1 : 0) * sign;
-  });
-};
+export const sortRoasts = (roasts: readonly RoastSummary[], sort: Sort): RoastSummary[] => sortRows(roasts, sort, valueOf);
 
 export const SCORE_FILTERS = ["Any", "85+", "Cupped", "Not cupped"] as const;
 export type ScoreFilter = (typeof SCORE_FILTERS)[number];
@@ -89,11 +75,3 @@ export const filterRoasts = (roasts: readonly RoastSummary[], filters: Filters, 
       || [roast.number, roast.lotTitle, lotName.get(roast.lotId) ?? "", roast.notes, roast.nextRoast ?? ""].some((text) => text.toLowerCase().includes(needle))),
   );
 };
-
-/** Template: {first}–{last} of {total} */
-export const pageLine = (page: number, total: number, size = PAGE_SIZE): string =>
-  total === 0 ? "0 of 0" : `${page * size + 1}–${Math.min(total, (page + 1) * size)} of ${total}`;
-
-export const pageOf = <T,>(rows: readonly T[], page: number, size = PAGE_SIZE): T[] => rows.slice(page * size, (page + 1) * size);
-
-export const lastPage = (total: number, size = PAGE_SIZE): number => Math.max(0, Math.ceil(total / size) - 1);

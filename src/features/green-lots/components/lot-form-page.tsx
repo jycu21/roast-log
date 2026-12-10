@@ -84,7 +84,7 @@ export function LotFormPage({ lot }: { lot: Lot | null }) {
   return (
     <>
       <PageBand
-        above={<Link to="/green-lots" className="lbl">Green lots /</Link>}
+        above={<Link to="/lots" className="lbl">Green lots /</Link>}
         title={lot === null ? "New lot" : displayTitle(lot)}
         gap={10}
         actions={

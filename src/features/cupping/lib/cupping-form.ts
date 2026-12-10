@@ -59,7 +59,8 @@ export const familyCounts = (notes: readonly TastingNote[]): Record<string, numb
     return counts;
   }, {});
 
-const luminance = (hex: string) => {
+/** Relative luminance, 0 for black to 1 for white. */
+export const luminance = (hex: string): number => {
   const n = parseInt(hex.slice(1), 16);
   const f = (c: number) => {
     const v = c / 255;

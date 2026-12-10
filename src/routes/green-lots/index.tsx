@@ -1,8 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { LotListPage, lotListResource } from "../../features/green-lots/components/lot-list-page";
-import { preload } from "../../shared/lib/use-resource";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+/** The lots list lives at /lots; old links land there. */
 export const Route = createFileRoute("/green-lots/")({
-  loader: () => preload(lotListResource),
-  component: LotListPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/lots", replace: true });
+  },
 });

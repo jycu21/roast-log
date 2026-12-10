@@ -139,8 +139,10 @@ describe("plan, record, and the lot", () => {
     const user = userEvent.setup();
     const { lot } = await setUp();
     const { router } = renderApp("/green-lots");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/lots"));
     expect(await screen.findByRole("heading", { level: 1, name: "Green lots" })).toBeInTheDocument();
-    await user.click(screen.getByRole("link", { name: `Open ${lot.shortName ?? lot.name}` }));
+    expect(screen.getByRole("button", { name: "In stock · 1" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("link", { name: new RegExp(`^${lot.shortName ?? lot.name}`) }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
   });
 });

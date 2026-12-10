@@ -60,7 +60,7 @@ export function LotPage({ lotId }: { lotId: string }) {
   return (
     <>
       <PageBand
-        above={<Link to="/green-lots" className="lbl">Green lots /</Link>}
+        above={<Link to="/lots" className="lbl">Green lots /</Link>}
         title={
           <span style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
             {title}

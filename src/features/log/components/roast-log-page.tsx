@@ -1,3 +1,5 @@
+import { SortHeader } from "../../../shared/ui/poster/sort-header";
+import { lastPage, pageLine, pageOf } from "../../../shared/lib/paging";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
@@ -11,8 +13,8 @@ import { SearchIcon } from "../../../shared/ui/poster/icons";
 import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtr, restDays, weightLoss } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lotTitle, percentText, scoreText, shortDay } from "../../../entities/roast-log/display";
 import {
-  COLUMNS, SCORE_FILTERS, filterRoasts, lastPage, nextSort, pageLine, pageOf, sortRoasts, totals,
-  type Column, type Filters, type ScoreFilter, type Sort,
+  COLUMNS, SCORE_FILTERS, filterRoasts, nextSort, sortRoasts, totals,
+  type Filters, type ScoreFilter, type Sort,
 } from "../lib/log";
 
 const WIDTH_KEY = "roast-log.panel-width";
@@ -142,7 +144,7 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
                 <thead>
                   <tr>
                     {COLUMNS.map((column) => (
-                      <SortHeader key={column} column={column} sort={sort} onSort={() => setSort(nextSort(sort, column))} />
+                      <SortHeader key={column} column={column} sort={sort} defaultColumn="Date" onSort={() => setSort(nextSort(sort, column))} />
                     ))}
                   </tr>
                 </thead>
@@ -282,18 +284,6 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
       <span className="lbl" style={{ whiteSpace: "nowrap" }}>{label}</span>
       <span style={{ fontSize: 20, fontWeight: 500 }}>{children}</span>
     </div>
-  );
-}
-
-function SortHeader({ column, sort, onSort }: { column: Column; sort: Sort; onSort: () => void }) {
-  const arrow = sort === null ? (column === "Date" ? " ↓" : "") : sort.column === column ? (sort.direction === "asc" ? " ↑" : " ↓") : "";
-  const ariaSort = sort?.column === column ? (sort.direction === "asc" ? "ascending" : "descending") : sort === null && column === "Date" ? "descending" : undefined;
-  return (
-    <th className="th" aria-sort={ariaSort}>
-      <button type="button" onClick={onSort} style={{ border: 0, background: "transparent", padding: 0, font: "inherit", color: "inherit", letterSpacing: "inherit", textTransform: "inherit", cursor: "pointer", whiteSpace: "nowrap" }}>
-        {column}{arrow}
-      </button>
-    </th>
   );
 }
 

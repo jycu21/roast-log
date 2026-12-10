@@ -115,15 +115,27 @@ describe("cupping", () => {
     expect(await screen.findByText("Pick a score for every attribute.")).toBeInTheDocument();
   });
 
-  it("lists the roasts to cup from the nav, and opens the one you pick", async () => {
+  it("lists roasts to cup and cuppings so far, and opens the form for the one you pick", async () => {
     const user = userEvent.setup();
     const { first, second } = await setUp();
     await call("PUT", `/api/roast-records/${second.id}/cupping`, cupping());
     const { router } = renderApp("/cupping");
     expect(await screen.findByRole("heading", { level: 1, name: "Cupping" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: `Open ${second.number}` })).toBeInTheDocument();
-    await user.click(screen.getByRole("link", { name: `Cup ${first.number}` }));
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${first.id}/cupping`));
+    expect(screen.getByText("1 cupped · 1 not cupped yet")).toBeInTheDocument();
+    const cuppedTable = within(screen.getByRole("table"));
+    expect(cuppedTable.getByRole("link", { name: second.number })).toBeInTheDocument();
+    expect(cuppedTable.queryByRole("link", { name: first.number })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Cup this roast" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/cupping/new"));
+    expect(router.state.location.search).toEqual({ roast: first.id });
+    expect(await screen.findByRole("button", { name: "Save cupping" })).toBeInTheDocument();
+  });
+
+  it("sends the old cupping address to the new form", async () => {
+    const { first } = await setUp();
+    const { router } = renderApp(`/roasts/${first.id}/cupping`);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/cupping/new"));
+    expect(router.state.location.search).toEqual({ roast: first.id });
   });
 });
 

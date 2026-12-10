@@ -149,7 +149,7 @@ function RoastView({
                   {cupping === null ? "NOT CUPPED YET" : cuppedLine(cupping.cuppedOn, restDays(roast.roastDate, cupping.cuppedOn)).toUpperCase()}
                 </span>
               </div>
-              <Link to="/roasts/$roastId/cupping" params={{ roastId: roast.id }}
+              <Link to="/cupping/new" search={{ roast: roast.id }}
                 style={{ color: "var(--ink)", fontSize: 13, fontWeight: 500, borderBottom: "1px solid rgba(22,21,18,.45)" }}>
                 Open cupping
               </Link>

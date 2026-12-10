@@ -10,8 +10,10 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as CuppingRouteImport } from './routes/cupping'
+import { Route as LotsRouteImport } from './routes/lots'
 import { Route as WorklistRouteImport } from './routes/worklist'
+import { Route as CuppingIndexRouteImport } from './routes/cupping/index'
+import { Route as CuppingNewRouteImport } from './routes/cupping/new'
 import { Route as GreenLotsIndexRouteImport } from './routes/green-lots/index'
 import { Route as GreenLotsNewRouteImport } from './routes/green-lots/new'
 import { Route as PlansNewRouteImport } from './routes/plans/new'
@@ -30,14 +32,24 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CuppingRoute = CuppingRouteImport.update({
-  id: '/cupping',
-  path: '/cupping',
+const LotsRoute = LotsRouteImport.update({
+  id: '/lots',
+  path: '/lots',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WorklistRoute = WorklistRouteImport.update({
   id: '/worklist',
   path: '/worklist',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CuppingIndexRoute = CuppingIndexRouteImport.update({
+  id: '/cupping/',
+  path: '/cupping/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CuppingNewRoute = CuppingNewRouteImport.update({
+  id: '/cupping/new',
+  path: '/cupping/new',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GreenLotsIndexRoute = GreenLotsIndexRouteImport.update({
@@ -103,10 +115,12 @@ const RoastsRoastIdRecordRoute = RoastsRoastIdRecordRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/cupping': typeof CuppingRoute
+  '/lots': typeof LotsRoute
   '/worklist': typeof WorklistRoute
+  '/cupping/new': typeof CuppingNewRoute
   '/green-lots/new': typeof GreenLotsNewRoute
   '/plans/new': typeof PlansNewRoute
+  '/cupping/': typeof CuppingIndexRoute
   '/green-lots/': typeof GreenLotsIndexRoute
   '/roasters/': typeof RoastersIndexRoute
   '/roasts/': typeof RoastsIndexRoute
@@ -120,10 +134,12 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/cupping': typeof CuppingRoute
+  '/lots': typeof LotsRoute
   '/worklist': typeof WorklistRoute
+  '/cupping/new': typeof CuppingNewRoute
   '/green-lots/new': typeof GreenLotsNewRoute
   '/plans/new': typeof PlansNewRoute
+  '/cupping': typeof CuppingIndexRoute
   '/green-lots': typeof GreenLotsIndexRoute
   '/roasters': typeof RoastersIndexRoute
   '/roasts': typeof RoastsIndexRoute
@@ -138,10 +154,12 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/cupping': typeof CuppingRoute
+  '/lots': typeof LotsRoute
   '/worklist': typeof WorklistRoute
+  '/cupping/new': typeof CuppingNewRoute
   '/green-lots/new': typeof GreenLotsNewRoute
   '/plans/new': typeof PlansNewRoute
+  '/cupping/': typeof CuppingIndexRoute
   '/green-lots/': typeof GreenLotsIndexRoute
   '/roasters/': typeof RoastersIndexRoute
   '/roasts/': typeof RoastsIndexRoute
@@ -157,10 +175,12 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/cupping'
+    | '/lots'
     | '/worklist'
+    | '/cupping/new'
     | '/green-lots/new'
     | '/plans/new'
+    | '/cupping/'
     | '/green-lots/'
     | '/roasters/'
     | '/roasts/'
@@ -174,10 +194,12 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/cupping'
+    | '/lots'
     | '/worklist'
+    | '/cupping/new'
     | '/green-lots/new'
     | '/plans/new'
+    | '/cupping'
     | '/green-lots'
     | '/roasters'
     | '/roasts'
@@ -191,10 +213,12 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
-    | '/cupping'
+    | '/lots'
     | '/worklist'
+    | '/cupping/new'
     | '/green-lots/new'
     | '/plans/new'
+    | '/cupping/'
     | '/green-lots/'
     | '/roasters/'
     | '/roasts/'
@@ -209,10 +233,12 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  CuppingRoute: typeof CuppingRoute
+  LotsRoute: typeof LotsRoute
   WorklistRoute: typeof WorklistRoute
+  CuppingNewRoute: typeof CuppingNewRoute
   GreenLotsNewRoute: typeof GreenLotsNewRoute
   PlansNewRoute: typeof PlansNewRoute
+  CuppingIndexRoute: typeof CuppingIndexRoute
   GreenLotsIndexRoute: typeof GreenLotsIndexRoute
   RoastersIndexRoute: typeof RoastersIndexRoute
   RoastsIndexRoute: typeof RoastsIndexRoute
@@ -234,11 +260,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/cupping': {
-      id: '/cupping'
-      path: '/cupping'
-      fullPath: '/cupping'
-      preLoaderRoute: typeof CuppingRouteImport
+    '/lots': {
+      id: '/lots'
+      path: '/lots'
+      fullPath: '/lots'
+      preLoaderRoute: typeof LotsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/worklist': {
@@ -246,6 +272,20 @@ declare module '@tanstack/react-router' {
       path: '/worklist'
       fullPath: '/worklist'
       preLoaderRoute: typeof WorklistRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cupping/': {
+      id: '/cupping/'
+      path: '/cupping'
+      fullPath: '/cupping/'
+      preLoaderRoute: typeof CuppingIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cupping/new': {
+      id: '/cupping/new'
+      path: '/cupping/new'
+      fullPath: '/cupping/new'
+      preLoaderRoute: typeof CuppingNewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/green-lots/': {
@@ -337,10 +377,12 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  CuppingRoute: CuppingRoute,
+  LotsRoute: LotsRoute,
   WorklistRoute: WorklistRoute,
+  CuppingNewRoute: CuppingNewRoute,
   GreenLotsNewRoute: GreenLotsNewRoute,
   PlansNewRoute: PlansNewRoute,
+  CuppingIndexRoute: CuppingIndexRoute,
   GreenLotsIndexRoute: GreenLotsIndexRoute,
   RoastersIndexRoute: RoastersIndexRoute,
   RoastsIndexRoute: RoastsIndexRoute,

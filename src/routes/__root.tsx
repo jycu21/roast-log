@@ -16,9 +16,9 @@ import { RouteNotFound } from "../shared/ui/route-states";
  * index.css). `match` is wider than `to` so a detail page keeps its section lit.
  */
 const SECTIONS = [
-  { to: "/", label: "Roast log", Icon: LogIcon, match: /^\/($|roasts(?!\/[^/]+\/cupping)|plans\/[^/]+\/record)/ },
-  { to: "/green-lots", label: "Green lots", Icon: BeanIcon, match: /^\/(green-lots|plans(?!\/[^/]+\/record))/ },
-  { to: "/cupping", label: "Cupping", Icon: CupIcon, match: /^\/(cupping|roasts\/[^/]+\/cupping)/ },
+  { to: "/", label: "Roast log", Icon: LogIcon, match: /^\/($|roasts|plans\/[^/]+\/record)/ },
+  { to: "/lots", label: "Green lots", Icon: BeanIcon, match: /^\/(lots|green-lots|plans(?!\/[^/]+\/record))/ },
+  { to: "/cupping", label: "Cupping", Icon: CupIcon, match: /^\/cupping/ },
   { to: "/roasters", label: "Roasters", Icon: RoasterIcon, match: /^\/roasters/ },
 ] as const;
 

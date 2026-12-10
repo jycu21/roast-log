@@ -1,11 +1,8 @@
-import { preload } from "../../../shared/lib/use-resource";
-import { createFileRoute } from "@tanstack/react-router";
-import { cuppingResource, CuppingPage } from "../../../features/cupping/components/cupping-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+/** The cupping form moved to /cupping/new; old links land there. */
 export const Route = createFileRoute("/roasts/$roastId/cupping")({
-  loader: ({ params }) => preload(cuppingResource(params.roastId)),
-  component: function CuppingRoute() {
-    const { roastId } = Route.useParams();
-    return <CuppingPage roastId={roastId} />;
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/cupping/new", search: { roast: params.roastId }, replace: true });
   },
 });

@@ -45,6 +45,19 @@ describe("the shell", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/green-lots/new"));
   });
 
+  it("shows the empty lots and cupping pages before anything is added", async () => {
+    renderApp("/lots");
+    expect(await screen.findByText("Add your first green lot")).toBeInTheDocument();
+    expect(screen.getByText("No lots yet")).toBeInTheDocument();
+  });
+
+  it("shows nothing to cup and no cuppings on an empty cupping page", async () => {
+    renderApp("/cupping");
+    expect(await screen.findByText("Nothing to cup")).toBeInTheDocument();
+    expect(screen.getAllByText("No cuppings yet")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Record a roast" })).toHaveAttribute("href", "/plans/new");
+  });
+
   it("labels the icon buttons", async () => {
     renderApp("/roasters");
     expect(await screen.findByRole("link", { name: "Search" })).toBeInTheDocument();
