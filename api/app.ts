@@ -22,6 +22,7 @@ import { ensureDataPaths, resolveDataPaths, type DataPaths } from "./paths";
 import { createRoastEventRestHandler } from "./roast-events/rest";
 import { SqliteRoastEventRepository } from "./roast-events/sqlite-repository";
 import { createWorklistRestHandler } from "./worklist/rest";
+import { routeOwner, type HandlerOwner } from "./routes";
 
 /**
  * THE COMPOSITION ROOT. One database file, one artifact directory, one graph.
@@ -112,18 +113,21 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     artifacts,
   );
 
-  /**
-   * Routing, and only routing.
-   *
-   * The specific sub-resources of a roast are matched BEFORE the roast itself,
-   * because `/api/roasts/:id/events` is an event resource and
-   * `/api/roasts/:id` is a roast — and a prefix match would hand the first to
-   * the wrong owner.
-   */
+  const handlers: Record<HandlerOwner, (request: Request) => Promise<Response>> = {
+    cupping,
+    worklist,
+    events,
+    review,
+    catalogue,
+    lots: greenLots,
+    roasts,
+  };
+
   const handle = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
 
-    if (path === "/api/health")
+    const owner = routeOwner(path);
+    if (owner === "health")
       return json(
         HealthSchema.parse({
           status: "ok",
@@ -133,39 +137,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
           roasts: core.countRoasts(),
         }),
       );
-
-    if (path === "/api/tasting-notes" || /^\/api\/roasts\/[^/]+\/cupping$/.test(path))
-      return cupping(request);
-
-    if (path === "/api/worklist") return worklist(request);
-
-    if (/^\/api\/roasts\/[^/]+\/events(\/[^/]+)?$/.test(path)) return events(request);
-
-    if (
-      /^\/api\/roasts\/[^/]+\/(review(\/execution)?|colour|taste|source|attachments)$/.test(path) ||
-      /^\/api\/attachments\/[^/]+\/content$/.test(path) ||
-      path === "/api/work-items" ||
-      path === "/api/comparisons" ||
-      path === "/api/experiments" ||
-      /^\/api\/experiments\/[^/]+\/conclusion$/.test(path)
-    )
-      return review(request);
-
-    if (
-      path === "/api/machines" ||
-      /^\/api\/machines\/[^/]+$/.test(path) ||
-      /^\/api\/machines\/[^/]+\/profiles$/.test(path) ||
-      /^\/api\/profiles\/[^/]+(\/calibrations)?$/.test(path) ||
-      path === "/api/plans/resolve" ||
-      path === "/api/plans/starting-points"
-    )
-      return catalogue(request);
-
-    if (path === "/api/lots" || /^\/api\/lots\/[^/]+$/.test(path))
-      return greenLots(request);
-
-    if (path === "/api/roasts" || /^\/api\/roasts\/[^/]+$/.test(path))
-      return roasts(request);
+    if (owner !== null) return handlers[owner](request);
 
     return notFound(`No such REST route: ${path}`);
   };

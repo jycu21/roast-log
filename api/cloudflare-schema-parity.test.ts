@@ -12,12 +12,13 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-const productTables = [
-  "roasts", "green_lots", "machines", "machine_batch_profiles",
-  "profile_calibrations", "roast_core", "empirical_roasts", "roast_work_items",
-  "roast_events", "experiments", "deferred_work_items", "roast_colour_measurements",
-  "roast_attachments", "roast_source_attestations", "roast_comparisons",
-] as const;
+/** Tables that exist only in D1, for its batch-level concurrency guards. */
+const D1_ONLY_TABLES = ["atomic_guards", "roast_event_aggregate_revisions"];
+
+const tables = (db: DatabaseSync) =>
+  (db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name != 'd1_migrations' ORDER BY name",
+  ).all() as unknown as { name: string }[]).map((row) => row.name);
 
 const columns = (db: DatabaseSync, table: string) =>
   (db.prepare(`PRAGMA table_info(${table})`).all() as unknown as Array<{
@@ -40,7 +41,9 @@ describe("D1 schema parity", () => {
       d1.exec(readFileSync(join(migrationDirectory, migration), "utf8"));
     const local = new DatabaseSync(join(localDir, "roast-log.sqlite"));
 
-    for (const table of productTables)
+    const localTables = tables(local);
+    expect(tables(d1)).toEqual([...localTables, ...D1_ONLY_TABLES].sort());
+    for (const table of localTables)
       expect(columns(d1, table), table).toEqual(columns(local, table));
 
     const localTriggers = new Set((local.prepare(

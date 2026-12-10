@@ -8,6 +8,7 @@ import { createEmpiricalRestHandler } from "../api/empirical/rest";
 import { createGreenLotRestHandler } from "../api/lots/rest";
 import { createRoastEventRestHandler } from "../api/roast-events/rest";
 import { createWorklistRestHandler } from "../api/worklist/rest";
+import { routeOwner, type HandlerOwner } from "../api/routes";
 import { D1CoreRoastRepository } from "./d1-core-roast-repository";
 import { D1EmpiricalRepository, createD1EmpiricalService } from "./d1-empirical-repository";
 import { D1GreenLotRepository } from "./d1-lot-repository";
@@ -53,32 +54,20 @@ export const createWorkerRoastLogApp = async (env: Env): Promise<WorkerRoastLogA
   const events = createRoastEventRestHandler(eventService);
   const review = createEmpiricalRestHandler(empiricalService, empirical, artifacts);
 
+  const handlers: Record<HandlerOwner, (request: Request) => Promise<Response>> = {
+    cupping, worklist, events, review, catalogue, lots: greenLots, roasts,
+  };
+
   return {
     async handle(request: Request): Promise<Response> {
       const path = new URL(request.url).pathname;
-      if (path === "/api/health")
+      const owner = routeOwner(path);
+      if (owner === "health")
         return json(HealthSchema.parse({
           status: "ok", dataDir: "cloudflare", databasePath: "d1:DB",
           artifactRoot: "r2:ARTIFACTS", roasts: await core.countRoasts(),
         }));
-      if (path === "/api/tasting-notes" || /^\/api\/roasts\/[^/]+\/cupping$/.test(path))
-        return cupping(request);
-      if (path === "/api/worklist") return worklist(request);
-      if (/^\/api\/roasts\/[^/]+\/events(\/[^/]+)?$/.test(path)) return events(request);
-      if (
-        /^\/api\/roasts\/[^/]+\/(review(\/execution)?|colour|taste|source|attachments)$/.test(path) ||
-        /^\/api\/attachments\/[^/]+\/content$/.test(path) ||
-        path === "/api/work-items" || path === "/api/comparisons" || path === "/api/experiments" ||
-        /^\/api\/experiments\/[^/]+\/conclusion$/.test(path)
-      ) return review(request);
-      if (
-        path === "/api/machines" || /^\/api\/machines\/[^/]+$/.test(path) ||
-        /^\/api\/machines\/[^/]+\/profiles$/.test(path) ||
-        /^\/api\/profiles\/[^/]+(\/calibrations)?$/.test(path) ||
-        path === "/api/plans/resolve" || path === "/api/plans/starting-points"
-      ) return catalogue(request);
-      if (path === "/api/lots" || /^\/api\/lots\/[^/]+$/.test(path)) return greenLots(request);
-      if (path === "/api/roasts" || /^\/api\/roasts\/[^/]+$/.test(path)) return roasts(request);
+      if (owner !== null) return handlers[owner](request);
       return json(ApiErrorSchema.parse({
         error: { code: "NOT_FOUND", message: `No such REST route: ${path}` },
       }), 404);
