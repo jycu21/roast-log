@@ -7,7 +7,6 @@ import {
 import { CurrentRoasterProvider, useCurrentRoaster } from "../shared/roaster/current-roaster";
 import { AccountIcon, BeanIcon, CupIcon, LogIcon, RoasterIcon, SearchIcon } from "../shared/ui/poster/icons";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
-import { QuickEntryIntentProvider } from "../shared/nav/quick-entry-intent-provider";
 import { RouteNotFound } from "../shared/ui/route-states";
 
 /**
@@ -16,9 +15,9 @@ import { RouteNotFound } from "../shared/ui/route-states";
  * `to` so a detail page keeps its section lit.
  */
 const SECTIONS = [
-  { to: "/roasts", label: "Roast log", Icon: LogIcon, match: /^\/($|roasts(?!\/[^/]+\/cupping)|plans\/[^/]+\/record)/ },
+  { to: "/", label: "Roast log", Icon: LogIcon, match: /^\/($|roasts(?!\/[^/]+\/cupping)|plans\/[^/]+\/record)/ },
   { to: "/green-lots", label: "Green lots", Icon: BeanIcon, match: /^\/(green-lots|plans(?!\/[^/]+\/record))/ },
-  { to: "/roasts", label: "Cupping", Icon: CupIcon, match: /^\/roasts\/[^/]+\/cupping/ },
+  { to: "/cupping", label: "Cupping", Icon: CupIcon, match: /^\/roasts\/[^/]+\/cupping/ },
   { to: "/roasters", label: "Roasters", Icon: RoasterIcon, match: /^\/roasters/ },
 ] as const;
 
@@ -38,9 +37,7 @@ export const Route = createRootRoute({
 function RootShell() {
   return (
     <CurrentRoasterProvider>
-      <QuickEntryIntentProvider>
-        <ApplicationShell />
-      </QuickEntryIntentProvider>
+      <ApplicationShell />
     </CurrentRoasterProvider>
   );
 }
@@ -59,7 +56,7 @@ function ApplicationShell() {
         </Link>
         <RoasterSwitcher />
         <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-          <Link to="/roasts" aria-label="Search" style={iconButton}>
+          <Link to="/" hash="search" aria-label="Search" style={iconButton}>
             <SearchIcon />
           </Link>
           <a href="/cdn-cgi/access/logout" aria-label="Account" style={iconButton}>

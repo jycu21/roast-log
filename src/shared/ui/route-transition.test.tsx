@@ -97,9 +97,9 @@ describe("the shared route transition", () => {
       },
     });
 
-    const { router } = renderApp("/roasts", { viewTransition: true });
+    const { router } = renderApp("/roasters", { viewTransition: true });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Roast log" }),
+      await screen.findByRole("heading", { level: 1, name: "Roasters" }),
     ).toBeInTheDocument();
 
     // Only the navigation itself is under test; the first mount has no
@@ -107,10 +107,10 @@ describe("the shared route transition", () => {
     outgoing.length = 0;
 
     await act(async () => {
-      await router.navigate({ to: "/roasters" });
+      await router.navigate({ to: "/nonsense" as never });
     });
 
     expect(outgoing).toHaveLength(1);
-    expect(outgoing[0]).toContain("Roast log");
+    expect(outgoing[0]).toContain("Roasters");
   });
 });

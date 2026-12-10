@@ -10,8 +10,8 @@ export const CupIcon = () => (
 export const RoasterIcon = () => (
   <svg {...svg}><rect x="3" y="7" width="18" height="12" rx="2" /><circle cx="12" cy="13" r="3.5" /><path d="M8 7V4h8v3" /></svg>
 );
-export const SearchIcon = () => (
-  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17160F" strokeWidth="1.6" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+export const SearchIcon = ({ size = 22, stroke = "#17160F", weight = 1.6 }: { size?: number; stroke?: string; weight?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={weight} aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
 );
 export const AccountIcon = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17160F" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>

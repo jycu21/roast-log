@@ -1,10 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
-import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { renderApp } from "./render";
-import { resetDb } from "./db";
 
 /**
  * The roast system's transport, asserted at the seam that matters.
@@ -13,35 +9,6 @@ import { resetDb } from "./db";
  * private path back to them, and that the screens do not reconstruct on the
  * client what the REST projections already carry.
  */
-beforeEach(() => resetDb());
-
-/**
- * Every request the page made, as method + path.
- *
- * A passthrough spy: it records and then runs the real fetch, so MSW still
- * answers and the screen behaves exactly as it would untested.
- */
-const watchRequests = () => {
-  const calls: { method: string; url: string }[] = [];
-  const real = globalThis.fetch;
-  const recorder = vi
-    .spyOn(globalThis, "fetch")
-    .mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.toString()
-            : input.url;
-      calls.push({
-        method: init?.method ?? (input instanceof Request ? input.method : "GET"),
-        url,
-      });
-      return real(input as never, init);
-    });
-
-  return { calls, restore: () => recorder.mockRestore() };
-};
 
 describe("no roast GraphQL remains in production code", () => {
   /**
@@ -117,73 +84,5 @@ describe("no roast GraphQL remains in production code", () => {
       expect(source).not.toMatch(/catch[\s\S]{0,120}useQuery/);
       expect(source).not.toMatch(/fallback[\s\S]{0,40}graphql/i);
     }
-  });
-});
-
-describe("the roast log uses the list projection", () => {
-  it("makes no per-row review, event or source request", async () => {
-    const watch = watchRequests();
-    renderApp("/roasts");
-    await screen.findByText(/roasts/);
-    await waitFor(() =>
-      expect(screen.getAllByText(/^\d\d$/).length).toBeGreaterThan(3),
-    );
-    // Give any stray per-row effect a chance to fire before asserting.
-    await new Promise((resolve) => setTimeout(resolve, 150));
-
-    // The ledger opens with no roast selected, so the correct number of
-    // per-roast review/event calls is ZERO. What must never happen is one pair
-    // per listed row — that is the N+1 this asserts against.
-    const perRoast = new Set(
-      watch.calls
-        .map(({ url }) =>
-          /\/api\/roasts\/([^/]+)\/(?:review|events)/.exec(url)?.[1],
-        )
-        .filter((id): id is string => id !== undefined),
-    );
-    const listedRows = screen.getAllByText(/^\d\d$/).length;
-    expect(listedRows).toBeGreaterThan(3);
-    expect(perRoast.size).toBe(0);
-    watch.restore();
-  });
-
-  it("draws the source badge from the row itself", async () => {
-    renderApp("/roasts");
-    await screen.findByText(/roasts/);
-    // Seeded roasts are demo fixtures, and the list says so without asking a
-    // second endpoint per row.
-    await waitFor(() =>
-      expect(screen.getAllByText("Demo").length).toBeGreaterThan(0),
-    );
-  });
-});
-
-describe("quick entry creates over REST only", () => {
-  it("uses one POST /api/roasts and no plan-save call", async () => {
-    const user = userEvent.setup();
-    const watch = watchRequests();
-    renderApp("/roasts");
-
-    await user.click(await screen.findByRole("button", { name: /^quick entry$/i }));
-    const dialog = await screen.findByRole("dialog");
-    await user.type(
-      within(dialog).getByPlaceholderText(/search your green lots/i),
-      "Brazil",
-    );
-    await user.click(await within(dialog).findByRole("button", { name: /Brazil/ }));
-    await user.click(
-      within(dialog).getByRole("button", { name: /save draft/i }),
-    );
-
-    await waitFor(() => {
-      const creates = watch.calls.filter(
-        ({ method, url }) => method === "POST" && /\/api\/roasts$/.test(url),
-      );
-      expect(creates).toHaveLength(1);
-    });
-
-    // No GraphQL round trip at all during creation.
-    expect(watch.calls.filter(({ url }) => /graphql/i.test(url))).toEqual([]);
-    watch.restore();
   });
 });

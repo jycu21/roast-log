@@ -10,34 +10,29 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as RoastsRouteRouteImport } from './routes/roasts/route'
+import { Route as CuppingRouteImport } from './routes/cupping'
 import { Route as WorklistRouteImport } from './routes/worklist'
 import { Route as GreenLotsIndexRouteImport } from './routes/green-lots/index'
 import { Route as GreenLotsNewRouteImport } from './routes/green-lots/new'
 import { Route as PlansNewRouteImport } from './routes/plans/new'
 import { Route as RoastersIndexRouteImport } from './routes/roasters/index'
 import { Route as RoastsIndexRouteImport } from './routes/roasts/index'
-import { Route as RoastsRoastIdRouteImport } from './routes/roasts/$roastId'
-import { Route as RoastsPlanRouteImport } from './routes/roasts/plan'
 import { Route as GreenLotsLotIdIndexRouteImport } from './routes/green-lots/$lotId/index'
 import { Route as GreenLotsLotIdEditRouteImport } from './routes/green-lots/$lotId/edit'
 import { Route as PlansPlanIdIndexRouteImport } from './routes/plans/$planId/index'
 import { Route as PlansPlanIdRecordRouteImport } from './routes/plans/$planId/record'
-import { Route as RoastsRoastIdCompareRouteImport } from './routes/roasts/$roastId.compare'
-import { Route as RoastsRoastIdCuppingRouteImport } from './routes/roasts/$roastId.cupping'
-import { Route as RoastsRoastIdEditRouteImport } from './routes/roasts/$roastId.edit'
-import { Route as RoastsRoastIdReviewRouteImport } from './routes/roasts/$roastId.review'
-import { Route as RoastsRoastIdRunSheetRouteImport } from './routes/roasts/$roastId.run-sheet'
-import { Route as RoastsRoastIdRecordRouteImport } from './routes/roasts_.$roastId.record'
+import { Route as RoastsRoastIdIndexRouteImport } from './routes/roasts/$roastId/index'
+import { Route as RoastsRoastIdCuppingRouteImport } from './routes/roasts/$roastId/cupping'
+import { Route as RoastsRoastIdRecordRouteImport } from './routes/roasts/$roastId/record'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RoastsRouteRoute = RoastsRouteRouteImport.update({
-  id: '/roasts',
-  path: '/roasts',
+const CuppingRoute = CuppingRouteImport.update({
+  id: '/cupping',
+  path: '/cupping',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WorklistRoute = WorklistRouteImport.update({
@@ -66,19 +61,9 @@ const RoastersIndexRoute = RoastersIndexRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 const RoastsIndexRoute = RoastsIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => RoastsRouteRoute,
-} as any)
-const RoastsRoastIdRoute = RoastsRoastIdRouteImport.update({
-  id: '/$roastId',
-  path: '/$roastId',
-  getParentRoute: () => RoastsRouteRoute,
-} as any)
-const RoastsPlanRoute = RoastsPlanRouteImport.update({
-  id: '/plan',
-  path: '/plan',
-  getParentRoute: () => RoastsRouteRoute,
+  id: '/roasts/',
+  path: '/roasts/',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const GreenLotsLotIdIndexRoute = GreenLotsLotIdIndexRouteImport.update({
   id: '/green-lots/$lotId/',
@@ -100,184 +85,144 @@ const PlansPlanIdRecordRoute = PlansPlanIdRecordRouteImport.update({
   path: '/plans/$planId/record',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RoastsRoastIdCompareRoute = RoastsRoastIdCompareRouteImport.update({
-  id: '/compare',
-  path: '/compare',
-  getParentRoute: () => RoastsRoastIdRoute,
+const RoastsRoastIdIndexRoute = RoastsRoastIdIndexRouteImport.update({
+  id: '/roasts/$roastId/',
+  path: '/roasts/$roastId/',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const RoastsRoastIdCuppingRoute = RoastsRoastIdCuppingRouteImport.update({
-  id: '/cupping',
-  path: '/cupping',
-  getParentRoute: () => RoastsRoastIdRoute,
-} as any)
-const RoastsRoastIdEditRoute = RoastsRoastIdEditRouteImport.update({
-  id: '/edit',
-  path: '/edit',
-  getParentRoute: () => RoastsRoastIdRoute,
-} as any)
-const RoastsRoastIdReviewRoute = RoastsRoastIdReviewRouteImport.update({
-  id: '/review',
-  path: '/review',
-  getParentRoute: () => RoastsRoastIdRoute,
-} as any)
-const RoastsRoastIdRunSheetRoute = RoastsRoastIdRunSheetRouteImport.update({
-  id: '/run-sheet',
-  path: '/run-sheet',
-  getParentRoute: () => RoastsRoastIdRoute,
+  id: '/roasts/$roastId/cupping',
+  path: '/roasts/$roastId/cupping',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const RoastsRoastIdRecordRoute = RoastsRoastIdRecordRouteImport.update({
-  id: '/roasts_/$roastId/record',
+  id: '/roasts/$roastId/record',
   path: '/roasts/$roastId/record',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/roasts': typeof RoastsRouteRouteWithChildren
+  '/cupping': typeof CuppingRoute
   '/worklist': typeof WorklistRoute
   '/green-lots/new': typeof GreenLotsNewRoute
   '/plans/new': typeof PlansNewRoute
-  '/roasts/$roastId': typeof RoastsRoastIdRouteWithChildren
-  '/roasts/plan': typeof RoastsPlanRoute
   '/green-lots/': typeof GreenLotsIndexRoute
   '/roasters/': typeof RoastersIndexRoute
   '/roasts/': typeof RoastsIndexRoute
   '/green-lots/$lotId/edit': typeof GreenLotsLotIdEditRoute
   '/plans/$planId/record': typeof PlansPlanIdRecordRoute
-  '/roasts/$roastId/compare': typeof RoastsRoastIdCompareRoute
   '/roasts/$roastId/cupping': typeof RoastsRoastIdCuppingRoute
-  '/roasts/$roastId/edit': typeof RoastsRoastIdEditRoute
-  '/roasts/$roastId/review': typeof RoastsRoastIdReviewRoute
-  '/roasts/$roastId/run-sheet': typeof RoastsRoastIdRunSheetRoute
   '/roasts/$roastId/record': typeof RoastsRoastIdRecordRoute
   '/green-lots/$lotId/': typeof GreenLotsLotIdIndexRoute
   '/plans/$planId/': typeof PlansPlanIdIndexRoute
+  '/roasts/$roastId/': typeof RoastsRoastIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/cupping': typeof CuppingRoute
   '/worklist': typeof WorklistRoute
   '/green-lots/new': typeof GreenLotsNewRoute
   '/plans/new': typeof PlansNewRoute
-  '/roasts/$roastId': typeof RoastsRoastIdRouteWithChildren
-  '/roasts/plan': typeof RoastsPlanRoute
   '/green-lots': typeof GreenLotsIndexRoute
   '/roasters': typeof RoastersIndexRoute
   '/roasts': typeof RoastsIndexRoute
   '/green-lots/$lotId/edit': typeof GreenLotsLotIdEditRoute
   '/plans/$planId/record': typeof PlansPlanIdRecordRoute
-  '/roasts/$roastId/compare': typeof RoastsRoastIdCompareRoute
   '/roasts/$roastId/cupping': typeof RoastsRoastIdCuppingRoute
-  '/roasts/$roastId/edit': typeof RoastsRoastIdEditRoute
-  '/roasts/$roastId/review': typeof RoastsRoastIdReviewRoute
-  '/roasts/$roastId/run-sheet': typeof RoastsRoastIdRunSheetRoute
   '/roasts/$roastId/record': typeof RoastsRoastIdRecordRoute
   '/green-lots/$lotId': typeof GreenLotsLotIdIndexRoute
   '/plans/$planId': typeof PlansPlanIdIndexRoute
+  '/roasts/$roastId': typeof RoastsRoastIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/roasts': typeof RoastsRouteRouteWithChildren
+  '/cupping': typeof CuppingRoute
   '/worklist': typeof WorklistRoute
   '/green-lots/new': typeof GreenLotsNewRoute
   '/plans/new': typeof PlansNewRoute
-  '/roasts/$roastId': typeof RoastsRoastIdRouteWithChildren
-  '/roasts/plan': typeof RoastsPlanRoute
   '/green-lots/': typeof GreenLotsIndexRoute
   '/roasters/': typeof RoastersIndexRoute
   '/roasts/': typeof RoastsIndexRoute
   '/green-lots/$lotId/edit': typeof GreenLotsLotIdEditRoute
   '/plans/$planId/record': typeof PlansPlanIdRecordRoute
-  '/roasts/$roastId/compare': typeof RoastsRoastIdCompareRoute
   '/roasts/$roastId/cupping': typeof RoastsRoastIdCuppingRoute
-  '/roasts/$roastId/edit': typeof RoastsRoastIdEditRoute
-  '/roasts/$roastId/review': typeof RoastsRoastIdReviewRoute
-  '/roasts/$roastId/run-sheet': typeof RoastsRoastIdRunSheetRoute
-  '/roasts_/$roastId/record': typeof RoastsRoastIdRecordRoute
+  '/roasts/$roastId/record': typeof RoastsRoastIdRecordRoute
   '/green-lots/$lotId/': typeof GreenLotsLotIdIndexRoute
   '/plans/$planId/': typeof PlansPlanIdIndexRoute
+  '/roasts/$roastId/': typeof RoastsRoastIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/roasts'
+    | '/cupping'
     | '/worklist'
     | '/green-lots/new'
     | '/plans/new'
-    | '/roasts/$roastId'
-    | '/roasts/plan'
     | '/green-lots/'
     | '/roasters/'
     | '/roasts/'
     | '/green-lots/$lotId/edit'
     | '/plans/$planId/record'
-    | '/roasts/$roastId/compare'
     | '/roasts/$roastId/cupping'
-    | '/roasts/$roastId/edit'
-    | '/roasts/$roastId/review'
-    | '/roasts/$roastId/run-sheet'
     | '/roasts/$roastId/record'
     | '/green-lots/$lotId/'
     | '/plans/$planId/'
+    | '/roasts/$roastId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/cupping'
     | '/worklist'
     | '/green-lots/new'
     | '/plans/new'
-    | '/roasts/$roastId'
-    | '/roasts/plan'
     | '/green-lots'
     | '/roasters'
     | '/roasts'
     | '/green-lots/$lotId/edit'
     | '/plans/$planId/record'
-    | '/roasts/$roastId/compare'
     | '/roasts/$roastId/cupping'
-    | '/roasts/$roastId/edit'
-    | '/roasts/$roastId/review'
-    | '/roasts/$roastId/run-sheet'
     | '/roasts/$roastId/record'
     | '/green-lots/$lotId'
     | '/plans/$planId'
+    | '/roasts/$roastId'
   id:
     | '__root__'
     | '/'
-    | '/roasts'
+    | '/cupping'
     | '/worklist'
     | '/green-lots/new'
     | '/plans/new'
-    | '/roasts/$roastId'
-    | '/roasts/plan'
     | '/green-lots/'
     | '/roasters/'
     | '/roasts/'
     | '/green-lots/$lotId/edit'
     | '/plans/$planId/record'
-    | '/roasts/$roastId/compare'
     | '/roasts/$roastId/cupping'
-    | '/roasts/$roastId/edit'
-    | '/roasts/$roastId/review'
-    | '/roasts/$roastId/run-sheet'
-    | '/roasts_/$roastId/record'
+    | '/roasts/$roastId/record'
     | '/green-lots/$lotId/'
     | '/plans/$planId/'
+    | '/roasts/$roastId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  RoastsRouteRoute: typeof RoastsRouteRouteWithChildren
+  CuppingRoute: typeof CuppingRoute
   WorklistRoute: typeof WorklistRoute
   GreenLotsNewRoute: typeof GreenLotsNewRoute
   PlansNewRoute: typeof PlansNewRoute
   GreenLotsIndexRoute: typeof GreenLotsIndexRoute
   RoastersIndexRoute: typeof RoastersIndexRoute
+  RoastsIndexRoute: typeof RoastsIndexRoute
   GreenLotsLotIdEditRoute: typeof GreenLotsLotIdEditRoute
   PlansPlanIdRecordRoute: typeof PlansPlanIdRecordRoute
+  RoastsRoastIdCuppingRoute: typeof RoastsRoastIdCuppingRoute
   RoastsRoastIdRecordRoute: typeof RoastsRoastIdRecordRoute
   GreenLotsLotIdIndexRoute: typeof GreenLotsLotIdIndexRoute
   PlansPlanIdIndexRoute: typeof PlansPlanIdIndexRoute
+  RoastsRoastIdIndexRoute: typeof RoastsRoastIdIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -289,11 +234,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/roasts': {
-      id: '/roasts'
-      path: '/roasts'
-      fullPath: '/roasts'
-      preLoaderRoute: typeof RoastsRouteRouteImport
+    '/cupping': {
+      id: '/cupping'
+      path: '/cupping'
+      fullPath: '/cupping'
+      preLoaderRoute: typeof CuppingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/worklist': {
@@ -333,24 +278,10 @@ declare module '@tanstack/react-router' {
     }
     '/roasts/': {
       id: '/roasts/'
-      path: '/'
+      path: '/roasts'
       fullPath: '/roasts/'
       preLoaderRoute: typeof RoastsIndexRouteImport
-      parentRoute: typeof RoastsRouteRoute
-    }
-    '/roasts/$roastId': {
-      id: '/roasts/$roastId'
-      path: '/$roastId'
-      fullPath: '/roasts/$roastId'
-      preLoaderRoute: typeof RoastsRoastIdRouteImport
-      parentRoute: typeof RoastsRouteRoute
-    }
-    '/roasts/plan': {
-      id: '/roasts/plan'
-      path: '/plan'
-      fullPath: '/roasts/plan'
-      preLoaderRoute: typeof RoastsPlanRouteImport
-      parentRoute: typeof RoastsRouteRoute
+      parentRoute: typeof rootRouteImport
     }
     '/green-lots/$lotId/': {
       id: '/green-lots/$lotId/'
@@ -380,43 +311,22 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlansPlanIdRecordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/roasts/$roastId/compare': {
-      id: '/roasts/$roastId/compare'
-      path: '/compare'
-      fullPath: '/roasts/$roastId/compare'
-      preLoaderRoute: typeof RoastsRoastIdCompareRouteImport
-      parentRoute: typeof RoastsRoastIdRoute
+    '/roasts/$roastId/': {
+      id: '/roasts/$roastId/'
+      path: '/roasts/$roastId'
+      fullPath: '/roasts/$roastId/'
+      preLoaderRoute: typeof RoastsRoastIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/roasts/$roastId/cupping': {
       id: '/roasts/$roastId/cupping'
-      path: '/cupping'
+      path: '/roasts/$roastId/cupping'
       fullPath: '/roasts/$roastId/cupping'
       preLoaderRoute: typeof RoastsRoastIdCuppingRouteImport
-      parentRoute: typeof RoastsRoastIdRoute
+      parentRoute: typeof rootRouteImport
     }
-    '/roasts/$roastId/edit': {
-      id: '/roasts/$roastId/edit'
-      path: '/edit'
-      fullPath: '/roasts/$roastId/edit'
-      preLoaderRoute: typeof RoastsRoastIdEditRouteImport
-      parentRoute: typeof RoastsRoastIdRoute
-    }
-    '/roasts/$roastId/review': {
-      id: '/roasts/$roastId/review'
-      path: '/review'
-      fullPath: '/roasts/$roastId/review'
-      preLoaderRoute: typeof RoastsRoastIdReviewRouteImport
-      parentRoute: typeof RoastsRoastIdRoute
-    }
-    '/roasts/$roastId/run-sheet': {
-      id: '/roasts/$roastId/run-sheet'
-      path: '/run-sheet'
-      fullPath: '/roasts/$roastId/run-sheet'
-      preLoaderRoute: typeof RoastsRoastIdRunSheetRouteImport
-      parentRoute: typeof RoastsRoastIdRoute
-    }
-    '/roasts_/$roastId/record': {
-      id: '/roasts_/$roastId/record'
+    '/roasts/$roastId/record': {
+      id: '/roasts/$roastId/record'
       path: '/roasts/$roastId/record'
       fullPath: '/roasts/$roastId/record'
       preLoaderRoute: typeof RoastsRoastIdRecordRouteImport
@@ -425,55 +335,22 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface RoastsRoastIdRouteChildren {
-  RoastsRoastIdCompareRoute: typeof RoastsRoastIdCompareRoute
-  RoastsRoastIdCuppingRoute: typeof RoastsRoastIdCuppingRoute
-  RoastsRoastIdEditRoute: typeof RoastsRoastIdEditRoute
-  RoastsRoastIdReviewRoute: typeof RoastsRoastIdReviewRoute
-  RoastsRoastIdRunSheetRoute: typeof RoastsRoastIdRunSheetRoute
-}
-
-const RoastsRoastIdRouteChildren: RoastsRoastIdRouteChildren = {
-  RoastsRoastIdCompareRoute: RoastsRoastIdCompareRoute,
-  RoastsRoastIdCuppingRoute: RoastsRoastIdCuppingRoute,
-  RoastsRoastIdEditRoute: RoastsRoastIdEditRoute,
-  RoastsRoastIdReviewRoute: RoastsRoastIdReviewRoute,
-  RoastsRoastIdRunSheetRoute: RoastsRoastIdRunSheetRoute,
-}
-
-const RoastsRoastIdRouteWithChildren = RoastsRoastIdRoute._addFileChildren(
-  RoastsRoastIdRouteChildren,
-)
-
-interface RoastsRouteRouteChildren {
-  RoastsRoastIdRoute: typeof RoastsRoastIdRouteWithChildren
-  RoastsPlanRoute: typeof RoastsPlanRoute
-  RoastsIndexRoute: typeof RoastsIndexRoute
-}
-
-const RoastsRouteRouteChildren: RoastsRouteRouteChildren = {
-  RoastsRoastIdRoute: RoastsRoastIdRouteWithChildren,
-  RoastsPlanRoute: RoastsPlanRoute,
-  RoastsIndexRoute: RoastsIndexRoute,
-}
-
-const RoastsRouteRouteWithChildren = RoastsRouteRoute._addFileChildren(
-  RoastsRouteRouteChildren,
-)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  RoastsRouteRoute: RoastsRouteRouteWithChildren,
+  CuppingRoute: CuppingRoute,
   WorklistRoute: WorklistRoute,
   GreenLotsNewRoute: GreenLotsNewRoute,
   PlansNewRoute: PlansNewRoute,
   GreenLotsIndexRoute: GreenLotsIndexRoute,
   RoastersIndexRoute: RoastersIndexRoute,
+  RoastsIndexRoute: RoastsIndexRoute,
   GreenLotsLotIdEditRoute: GreenLotsLotIdEditRoute,
   PlansPlanIdRecordRoute: PlansPlanIdRecordRoute,
+  RoastsRoastIdCuppingRoute: RoastsRoastIdCuppingRoute,
   RoastsRoastIdRecordRoute: RoastsRoastIdRecordRoute,
   GreenLotsLotIdIndexRoute: GreenLotsLotIdIndexRoute,
   PlansPlanIdIndexRoute: PlansPlanIdIndexRoute,
+  RoastsRoastIdIndexRoute: RoastsRoastIdIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

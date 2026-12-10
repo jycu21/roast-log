@@ -18,7 +18,8 @@ const filesMatching = (pattern: RegExp) =>
 
 describe("house rules", () => {
   it("never uses the word anchor; say baseline or FC+", () => {
-    expect(filesMatching(/anchor/i)).toEqual([]);
+    // SVG's text-anchor attribute is the platform's name, not ours.
+    expect(filesMatching(/(?<!text-?)anchor/i)).toEqual([]);
   });
 
   it("names the neon change colour only in the stylesheet", () => {

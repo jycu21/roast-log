@@ -1,0 +1,195 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { renderApp } from "./render";
+import { withRealApi } from "./real-api";
+import type { Lot, RoastRecord, Roaster, RunSheetRow } from "../shared/api/contracts";
+
+const { app } = withRealApi();
+
+const call = async <T,>(method: string, path: string, body?: unknown): Promise<T> =>
+  (await app().handle(new Request(`http://local${path}`, {
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
+  }))).json() as Promise<T>;
+
+const sheet = (roaster: Roaster, maillardHeat = 65): (RunSheetRow & { why: string })[] => {
+  const [heat, air] = roaster.controls;
+  const row = (id: string, seconds: number, stage: string, h: number | null, a: number | null, why = "") =>
+    ({ id, time: { kind: "CLOCK" as const, seconds }, stage, watchFor: "", settings: { [heat!.id]: h, [air!.id]: a }, why });
+  return [
+    row("charge", 0, "Charge", 70, 20),
+    row("dry", 285, "Dry end", null, 30),
+    row("maillard", 390, "Maillard", maillardHeat, null, maillardHeat === 65 ? "" : "Smelled bread early"),
+    row("fc", 516, "First crack", 50, 50),
+  ];
+};
+
+const cupping = (overall = 6) => ({
+  cuppedOn: "2026-12-10", cups: 1, nonUniform: 0, defective: 0,
+  attributes: { fragrance: 7, aroma: 7, flavour: 7, aftertaste: 7, acidity: 6, sweetness: 6, mouthfeel: 6, overall },
+  aroma: [{ word: "jasmine", family: "Floral", group: "Floral" }], flavour: [], acidity: 9, acidityWords: "", sweetness: 10,
+  sweetnessWords: "", mainTastes: ["SWEET"], mouthfeel: [], verdict: "SLIGHTLY_LIGHT", overallImpression: "Clean and sweet.", nextRoast: "Drop 10 s later.",
+});
+
+const setUp = async () => {
+  const lot = await call<Lot>("POST", "/api/green-lots", {
+    name: "Rwanda Inzovu Peaberry", shortName: "Inzovu PB", origin: "Rwanda", region: null, variety: "Red Bourbon",
+    altitudeMinM: null, altitudeMaxM: null, supplier: null, cropYear: null, receivedDate: null,
+    process: "Washed", receivedGrams: 10000, densityGramsPerLitre: null, moisturePct: null,
+  });
+  const roaster = (await call<Roaster[]>("GET", "/api/roasters")).find((r) => r.name === "Kaleido M10")!;
+  const record = (roastDate: string, maillardHeat: number, notes: string) =>
+    call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, roastDate, roastedGrams: 862, dropTempC: 201,
+      dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 590, chargeGrams: 1000, chargeC: 214,
+      colour: { bean: 68, ground: 74 }, sourceKind: "DEFAULT", sourceRows: sheet(roaster).map(({ why: _, ...row }) => row),
+      rows: sheet(roaster, maillardHeat), notes,
+    });
+  const first = await record("2026-12-05", 60, "Air up at first crack.");
+  const second = await record("2026-12-08", 65, "Followed the plan.");
+  return { lot, roaster, first, second };
+};
+
+describe("the roast page", () => {
+  it("shows the results, the deviations with their reasons, and this lot's roasts", async () => {
+    const user = userEvent.setup();
+    const { first } = await setUp();
+    renderApp(`/roasts/${first.id}`);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "R-001" })).toBeInTheDocument();
+    expect(screen.getByText("Inzovu PB · Kaleido M10 · 1000 g · 05 Dec 2026")).toBeInTheDocument();
+    expect(screen.getByText("NOT CUPPED YET")).toBeInTheDocument();
+    expect(screen.getByText("1000 → 862 g")).toBeInTheDocument();
+    expect(screen.getByText("68 / 74")).toBeInTheDocument();
+    expect(screen.getByText("Heat: 65 → 60")).toBeInTheDocument();
+    expect(screen.getByText("Why: Smelled bread early")).toBeInTheDocument();
+    expect(screen.getByText("Showing Kaleido M10 · 1000 g roasts. Select roasts to compare.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to next roast" })).toBeDisabled();
+
+    const next = screen.getByRole("textbox", { name: "Next roast" });
+    await user.type(next, "Drop 10 s later.");
+    await user.tab();
+    await waitFor(async () => expect((await call<RoastRecord>("GET", `/api/roast-records/${first.id}`)).nextRoast).toBe("Drop 10 s later."));
+
+    await user.click(screen.getAllByRole("button", { name: "Save as profile" })[0]!);
+    expect((await screen.findAllByRole("button", { name: "Saved as profile" }))[0]).toBeDisabled();
+  });
+
+  it("says so when a roast does not exist", async () => {
+    renderApp("/roasts/roast-nope");
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("cupping", () => {
+  it("scores SCA-104, adds wheel notes and shows the result on the roast", async () => {
+    const user = userEvent.setup();
+    const { first } = await setUp();
+    const { router } = renderApp(`/roasts/${first.id}/cupping`);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Cupping" })).toBeInTheDocument();
+    for (const [name, score] of [["Fragrance", 7], ["Aroma", 7], ["Flavour", 7], ["Aftertaste", 7], ["Acidity", 6], ["Sweetness", 6], ["Mouthfeel", 6], ["Overall", 6]] as const)
+      await user.click(within(screen.getByRole("radiogroup", { name })).getByRole("radio", { name: String(score) }));
+    expect(screen.getAllByText("87.00")).toHaveLength(1);
+    expect(screen.getByText(/0\.65625 × 52 \+ 52\.75 = 86\.88/)).toBeInTheDocument();
+
+    await user.type(screen.getByRole("textbox", { name: "Add a fragrance & aroma note" }), "jasm");
+    await user.click(await screen.findByRole("option", { name: /Jasmine/ }));
+    expect(screen.getByRole("button", { name: "Remove jasmine" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sweet" }));
+    await user.click(screen.getByRole("radio", { name: "Slightly light" }));
+
+    await user.click(screen.getByRole("button", { name: "Save cupping" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${first.id}`));
+    expect(await screen.findByText("CUPPED 10 DEC · 5 DAYS REST")).toBeInTheDocument();
+    for (const chip of ["Sweet", "Floral", "Roast: slightly light"]) expect(screen.getByText(chip)).toBeInTheDocument();
+  });
+
+  it("refuses to save until every attribute has a score", async () => {
+    const user = userEvent.setup();
+    const { first } = await setUp();
+    renderApp(`/roasts/${first.id}/cupping`);
+    await user.click(await screen.findByRole("button", { name: "Save cupping" }));
+    expect(await screen.findByText("Pick a score for every attribute.")).toBeInTheDocument();
+  });
+
+  it("opens the newest roast still waiting for a cupping from the nav", async () => {
+    const { first, second } = await setUp();
+    await call("PUT", `/api/roast-records/${second.id}/cupping`, cupping());
+    const { router } = renderApp("/cupping");
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${first.id}/cupping`));
+  });
+});
+
+describe("the roast log", () => {
+  it("lists the roaster's roasts with totals and fills the panel from the picked row", async () => {
+    const user = userEvent.setup();
+    const { first } = await setUp();
+    await call("PUT", `/api/roast-records/${first.id}/cupping`, cupping());
+    const { router } = renderApp("/");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Roast log" })).toBeInTheDocument();
+    expect(screen.getByText("Kaleido M10 · logging since 5 Dec 2026")).toBeInTheDocument();
+    const totals = within(screen.getByRole("region", { name: "Totals" }));
+    expect(totals.getAllByText("50%")).toHaveLength(2);
+    expect(screen.getByText("1–2 of 2 · 100 per page")).toBeInTheDocument();
+
+    const panel = () => within(screen.getByRole("complementary", { name: "Selected roast" }));
+    expect(panel().getByText("R-002")).toBeInTheDocument();
+    expect(panel().getByText("Not cupped yet")).toBeInTheDocument();
+    expect(panel().getByText("Process · Washed")).toBeInTheDocument();
+    expect(panel().getByText("Variety · Red Bourbon")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "R-001" }));
+    expect(panel().getByText("87.00")).toBeInTheDocument();
+    expect(panel().getByText("5d rest")).toBeInTheDocument();
+    expect(panel().getByText("Air up at first crack.")).toBeInTheDocument();
+    expect(panel().getByRole("link", { name: "View roast" })).toHaveAttribute("href", `/roasts/${first.id}`);
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Score" }), "85+");
+    expect(screen.getByText("1–1 of 1 · 100 per page")).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Score" }), "");
+    await user.type(screen.getByRole("searchbox", { name: "Search roasts" }), "followed");
+    expect(screen.getByText("1–1 of 1 · 100 per page")).toBeInTheDocument();
+  });
+
+  it("sorts a column ascending, then descending, then back to newest first", async () => {
+    const user = userEvent.setup();
+    await setUp();
+    renderApp("/");
+    const numbers = async () => (await screen.findAllByRole("button", { name: /^R-00\d$/ })).map((b) => b.textContent);
+    expect(await numbers()).toEqual(["R-002", "R-001"]);
+    await user.click(screen.getByRole("button", { name: "Roast" }));
+    expect(await numbers()).toEqual(["R-001", "R-002"]);
+    await user.click(screen.getByRole("button", { name: "Roast ↑" }));
+    expect(await numbers()).toEqual(["R-002", "R-001"]);
+    await user.click(screen.getByRole("button", { name: "Roast ↓" }));
+    expect(screen.getByRole("button", { name: "Date ↓" })).toBeInTheDocument();
+  });
+
+  it("resizes the photo panel from the keyboard within its limits", async () => {
+    const user = userEvent.setup();
+    await setUp();
+    renderApp("/");
+    const handle = await screen.findByRole("separator", { name: /resize the photo panel/ });
+    expect(handle).toHaveAttribute("aria-valuenow", "480");
+    handle.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(handle).toHaveAttribute("aria-valuenow", "504");
+    for (let i = 0; i < 12; i += 1) await user.keyboard("{ArrowRight}");
+    expect(handle).toHaveAttribute("aria-valuenow", "320");
+    expect(window.localStorage.getItem("roast-log.panel-width")).toBe("320");
+  });
+
+  it("keeps old links working and focuses search from the header", async () => {
+    await setUp();
+    const { router } = renderApp("/worklist");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await screen.findByRole("heading", { level: 1, name: "Roast log" });
+    await userEvent.setup().click(screen.getByRole("link", { name: "Search" }));
+    await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search roasts" })).toHaveFocus());
+  });
+});

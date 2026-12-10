@@ -1,0 +1,433 @@
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { api } from "../../../shared/api/client";
+import type { CuppingForm, RoastRecord, RoastVerdict, TastingNote } from "../../../shared/api/contracts";
+import { useResource } from "../../../shared/lib/use-resource";
+import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/poster/page";
+import { restDays } from "../../../entities/roast-log/maths";
+import { BLANK, formatDay, scoreText, shortDay } from "../../../entities/roast-log/display";
+import { FLAVOUR_WHEEL } from "../lib/flavour-wheel";
+import {
+  ATTRIBUTES,
+  NOTE_LIMIT,
+  addNote,
+  attributesOf,
+  colourOf,
+  faded,
+  familyCounts,
+  hasNote,
+  pathOf,
+  penaltyOf,
+  scoreOf,
+  textOn,
+  toggleUpToTwo,
+  wheelLabel,
+  wheelMatches,
+  wheelSegments,
+  workingLine,
+  type AttributeKey,
+} from "../lib/cupping-form";
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+const TASTES = [["SWEET", "Sweet"], ["SOUR", "Sour"], ["SALTY", "Salty"], ["BITTER", "Bitter"], ["UMAMI", "Umami"]] as const;
+const FEELS = [["ROUGH", "Rough"], ["OILY", "Oily"], ["SMOOTH", "Smooth"], ["MOUTH_DRYING", "Mouth-drying"], ["METALLIC", "Metallic"]] as const;
+const VERDICTS: readonly (readonly [RoastVerdict, string])[] = [
+  ["TOO_LIGHT", "Too light"], ["SLIGHTLY_LIGHT", "Slightly light"], ["RIGHT", "Right"], ["SLIGHTLY_DARK", "Slightly dark"], ["TOO_DARK", "Too dark"],
+];
+const TARGETS = { aroma: "Fragrance & aroma", flavour: "Flavour & aftertaste" } as const;
+type Target = keyof typeof TARGETS;
+
+const pickedChip: CSSProperties = { background: "var(--ink-text)", color: "var(--paper)" };
+const underlineInput: CSSProperties = {
+  width: "100%", boxSizing: "border-box", height: 36, border: 0, borderBottom: "1px solid #C9C7BE", background: "transparent",
+  fontFamily: "inherit", fontSize: 15, color: "var(--ink)", outline: "none",
+};
+
+export function CuppingPage({ roastId }: { roastId: string }) {
+  const { resource, reload } = useResource(() => api.roastRecord(roastId), roastId);
+  if (resource.state === "loading") return null;
+  if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
+  return <CuppingEditor key={roastId} roast={resource.data} />;
+}
+
+function CuppingEditor({ roast }: { roast: RoastRecord }) {
+  const navigate = useNavigate();
+  const was = roast.cupping;
+  const [cuppedOn] = useState(was?.cuppedOn ?? today());
+  const [cups, setCups] = useState<1 | 5>(was?.cups ?? 1);
+  const [scores, setScores] = useState(attributesOf(was));
+  const [nonUniform, setNonUniform] = useState(was?.nonUniform ?? 0);
+  const [defective, setDefective] = useState(was?.defective ?? 0);
+  const [notes, setNotes] = useState<Record<Target, TastingNote[]>>({ aroma: was?.aroma ?? [], flavour: was?.flavour ?? [] });
+  const [target, setTarget] = useState<Target>("aroma");
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(FLAVOUR_WHEEL[0]!.name);
+  const [acidity, setAcidity] = useState(was?.acidity ?? null);
+  const [acidityWords, setAcidityWords] = useState(was?.acidityWords ?? "");
+  const [sweetness, setSweetness] = useState(was?.sweetness ?? null);
+  const [sweetnessWords, setSweetnessWords] = useState(was?.sweetnessWords ?? "");
+  const [mainTastes, setMainTastes] = useState<CuppingForm["mainTastes"]>(was?.mainTastes ?? []);
+  const [mouthfeel, setMouthfeel] = useState<CuppingForm["mouthfeel"]>(was?.mouthfeel ?? []);
+  const [verdict, setVerdict] = useState<RoastVerdict | null>(was?.verdict ?? null);
+  const [overall, setOverall] = useState(was?.overallImpression ?? "");
+  const [nextRoast, setNextRoast] = useState(roast.nextRoast ?? "");
+  const [missing, setMissing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const result = scoreOf(scores, cups, nonUniform, defective);
+  const rest = restDays(roast.roastDate, cuppedOn);
+  const counts = familyCounts([...notes.aroma, ...notes.flavour]);
+  const total = notes.aroma.length + notes.flavour.length;
+
+  const add = (note: TastingNote) => {
+    setNotes((current) => ({ ...current, [target]: addNote(current[target], note) }));
+    setQuery("");
+  };
+  const remove = (from: Target, word: string) =>
+    setNotes((current) => ({ ...current, [from]: current[from].filter((n) => n.word !== word) }));
+  const focus = (next: Target) => {
+    if (next !== target) {
+      setTarget(next);
+      setQuery("");
+    }
+  };
+
+  const save = async () => {
+    if (result === null) return setMissing(true);
+    setSaving(true);
+    try {
+      await api.saveCupping(roast.id, {
+        cuppedOn, cups, attributes: scores as CuppingForm["attributes"], nonUniform: cups === 5 ? nonUniform : 0,
+        defective: cups === 5 ? defective : 0, aroma: notes.aroma, flavour: notes.flavour, acidity, acidityWords, sweetness,
+        sweetnessWords, mainTastes, mouthfeel, verdict, overallImpression: overall, nextRoast,
+      });
+      void navigate({ to: "/roasts/$roastId", params: { roastId: roast.id } });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setSaving(false);
+    }
+  };
+
+  const noteBox = (key: Target, hint: string) => {
+    const list = notes[key];
+    const active = target === key;
+    const matches = active ? wheelMatches(query) : [];
+    return (
+      <label style={{ cursor: "text", border: `1.5px solid ${active ? "var(--ink)" : "var(--line)"}`, background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>{TARGETS[key]} <span style={{ fontWeight: 400, color: "var(--muted)" }}>· {hint}</span></span>
+          <span className="lbl">{list.length} of {NOTE_LIMIT}</span>
+        </div>
+        <input
+          aria-label={`Add a ${TARGETS[key].toLowerCase()} note`}
+          placeholder="Add a tasting note and press Enter"
+          value={active ? query : ""}
+          onFocus={() => focus(key)}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && query.trim() !== "") {
+              event.preventDefault();
+              add({ word: query, family: null, group: null });
+            }
+          }}
+          style={underlineInput}
+        />
+        {active && query.trim().length >= 2 ? (
+          <div role="listbox" aria-label="Matches from the flavour wheel" style={{ border: "1px solid var(--line)", background: "var(--card)", display: "flex", flexDirection: "column", marginTop: -6 }}>
+            {matches.map((match) => (
+              <button key={`${match.group}-${match.word}`} type="button" role="option" aria-selected="false"
+                onClick={() => add({ word: match.word, family: match.family, group: match.group })}
+                style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", minHeight: 44, padding: "0 14px", border: 0, borderBottom: "1px solid var(--line-soft)", background: "transparent", fontFamily: "inherit", fontSize: 15, color: "var(--ink)", cursor: "pointer", textAlign: "left" }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", background: match.color }} />{match.word}
+                </span>
+                <span style={{ fontSize: 12, color: "var(--muted)" }}>{pathOf(match.family, match.group)}</span>
+              </button>
+            ))}
+            <button type="button" onClick={() => add({ word: query, family: null, group: null })}
+              style={{ minHeight: 44, padding: "0 14px", border: 0, background: "transparent", fontFamily: "inherit", fontSize: 14, color: "var(--muted)", cursor: "pointer", textAlign: "left" }}>
+              Add “{query.trim()}” as your own word, then pick its family below
+            </button>
+          </div>
+        ) : null}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, minHeight: 36 }}>
+          {list.map((note) => {
+            const colour = colourOf(note) ?? "#5E5C55";
+            const ink = textOn(colour);
+            return (
+              <span key={note.word} style={{ display: "flex", alignItems: "center", gap: 8, height: 36, padding: "0 6px 0 14px", borderRadius: 999, background: colour, color: ink, fontSize: 14 }}>
+                {note.word} <span style={{ fontSize: 12, opacity: 0.8 }}>{note.family === null ? "Pick a family below" : pathOf(note.family, note.group)}</span>
+                <button type="button" aria-label={`Remove ${note.word}`} onClick={() => remove(key, note.word)}
+                  style={{ width: 28, height: 28, border: 0, borderRadius: "50%", background: "transparent", color: ink, cursor: "pointer" }}>×</button>
+              </span>
+            );
+          })}
+        </div>
+        {list.length >= NOTE_LIMIT ? <p style={{ ...errorStyle, fontSize: 13 }}>5 notes is the SCA limit. Remove one to add another.</p> : null}
+      </label>
+    );
+  };
+
+  const openFamily = FLAVOUR_WHEEL.find((f) => f.name === open)!;
+
+  return (
+    <>
+      <PageBand
+        above={<Link to="/roasts/$roastId" params={{ roastId: roast.id }} className="lbl">{roast.number} · {roast.lotTitle} /</Link>}
+        title="Cupping"
+        below={`${formatDay(cuppedOn)} · roasted ${shortDay(roast.roastDate)}${rest === null ? "" : ` · ${rest} days rest`}`}
+        actions={
+          <>
+            <Link to="/roasts/$roastId" params={{ roastId: roast.id }} className="btn2">Cancel</Link>
+            <button type="button" className="btn" disabled={saving} onClick={() => void save()}>Save cupping</button>
+          </>
+        }
+      />
+      {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
+
+      <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
+        <div className="card" style={{ flex: "3 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <h2 style={h2Style}>Scoring</h2>
+              <span className="lbl">SCA-104 · 1 to 9</span>
+            </div>
+            <div role="radiogroup" aria-label="Cups" style={{ display: "flex", background: "var(--line-soft)", borderRadius: 999, padding: 4 }}>
+              {([[1, "One cup"], [5, "5-cup set"]] as const).map(([value, label]) => (
+                <button key={value} type="button" role="radio" aria-checked={cups === value} onClick={() => setCups(value)}
+                  style={{ height: 36, padding: "0 16px", border: 0, borderRadius: 999, fontSize: 13, cursor: "pointer", background: cups === value ? "var(--ink-text)" : "transparent", color: cups === value ? "var(--paper)" : "var(--ink-text)" }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            {ATTRIBUTES.map(([key, name]) => (
+              <AttributeRow key={key} name={name} value={scores[key]} missing={missing && scores[key] === null}
+                onPick={(n) => setScores((current) => ({ ...current, [key as AttributeKey]: n }))} />
+            ))}
+          </div>
+          {missing && result === null ? <p role="alert" style={errorStyle}>Pick a score for every attribute.</p> : null}
+          {cups === 5 ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12, borderTop: "1px solid var(--line-soft)", paddingTop: 14 }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span className="lbl">Non-uniform cups · −2 each</span>
+                <input className="in" type="number" min={0} max={5} value={nonUniform} onChange={(event) => setNonUniform(Math.min(5, Math.max(0, Number(event.target.value) || 0)))} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span className="lbl">Defective cups · −4 each</span>
+                <input className="in" type="number" min={0} max={5} value={defective} onChange={(event) => setDefective(Math.min(5, Math.max(0, Number(event.target.value) || 0)))} />
+              </label>
+            </div>
+          ) : null}
+        </div>
+        <aside style={{ flex: "2 1 340px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, position: "sticky", top: 24 }}>
+          <div className="grain" style={{ background: "var(--green-light)", color: "var(--ink)", padding: 22, minHeight: 300, boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 20 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+              <span style={{ fontSize: 20, fontWeight: 600 }}>SCORE</span>
+              {rest === null ? null : (
+                <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: ".05em" }}>RESTED</span>
+                  <span aria-label={`Rested ${rest} days`} style={{ width: 48, height: 48, border: "1.5px solid rgba(22,21,18,.45)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, fontWeight: 500 }}>{rest}d</span>
+                </span>
+              )}
+            </div>
+            <span style={{ fontSize: 120, lineHeight: 0.8, fontWeight: 500, letterSpacing: "-.055em" }}>{result === null ? BLANK : scoreText(result.score)}</span>
+            <span style={{ fontSize: 13, lineHeight: 1.5 }}>
+              {result === null ? null : <>{workingLine(result.sum, result.raw, penaltyOf(cups, nonUniform, defective))}<br /></>}
+              Rounded to nearest 0.25
+            </span>
+          </div>
+          <div style={{ background: "var(--lime-soft)", padding: "18px 20px", display: "flex", flexDirection: "column", gap: 8 }}>
+            <span className="lbl" style={{ color: "#3A403C" }}>Saved with score</span>
+            <span style={{ fontSize: 15, lineHeight: 1.5 }}>Saves all 8 attribute scores, the total and the rest days.</span>
+          </div>
+        </aside>
+      </section>
+
+      <section className="card" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <h2 style={h2Style}>Descriptive</h2>
+          <span className="lbl">SCA-103</span>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 28, alignItems: "flex-start" }}>
+          <div style={{ flex: "1 1 440px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
+            <span style={{ fontSize: 16, fontWeight: 500 }}>Your notes</span>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 16 }}>
+              {noteBox("aroma", "by smell")}
+              {noteBox("flavour", "in the mouth")}
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
+              <span className="lbl">Or browse the wheel · adds to {TARGETS[target]}</span>
+              <div role="tablist" aria-label="Flavour families" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {FLAVOUR_WHEEL.map((family) => {
+                  const on = family.name === open;
+                  return (
+                    <button key={family.name} type="button" role="tab" aria-selected={on} onClick={() => setOpen(family.name)}
+                      style={{ height: 34, padding: "0 12px", borderRadius: 999, fontSize: 13, cursor: "pointer", fontFamily: "inherit", border: "1px solid var(--ink)", background: on ? "var(--ink)" : "transparent", color: on ? "var(--paper)" : "var(--ink)", display: "inline-flex", alignItems: "center", gap: 7 }}>
+                      <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: family.color }} />
+                      {family.name}{counts[family.name] ? ` · ${counts[family.name]}` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 0" }}>
+                {openFamily.groups.map((group) => (
+                  <div key={group.name} style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "6px 14px" }}>
+                    <span className="lbl" style={{ minWidth: 130, display: "inline-flex", alignItems: "center", gap: 7 }}>
+                      <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: group.color }} />{group.name}
+                    </span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, flex: 1 }}>
+                      {group.words.map((word) => {
+                        const on = hasNote(notes[target], word.name);
+                        return (
+                          <button key={word.name} type="button" aria-pressed={on}
+                            onClick={() => (on ? remove(target, notes[target].find((n) => n.word === word.name.toLowerCase())?.word ?? "") : add({ word: word.name, family: openFamily.name, group: group.name }))}
+                            style={{ height: 32, padding: "0 11px", borderRadius: 999, border: `1px solid ${on ? word.color : "var(--line)"}`, background: on ? word.color : "var(--card)", fontFamily: "inherit", fontSize: 13, color: on ? textOn(word.color) : "var(--ink)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 7 }}>
+                            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: word.color, boxShadow: "0 0 0 1px rgba(22,21,18,.12)" }} />
+                            {word.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <svg viewBox="0 0 280 280" role="img" aria-label="Flavour families your notes fall into" style={{ width: 260, height: 260, fontFamily: "Geist,sans-serif" }}>
+              {wheelSegments().map(({ family, d, labelX, labelY }) => {
+                const on = Boolean(counts[family.name]);
+                return (
+                  <g key={family.name}>
+                    <path d={d} fill={on ? family.color : faded(family.color)} stroke="#ECECE7" strokeWidth="3" />
+                    <text x={labelX.toFixed(1)} y={labelY.toFixed(1)} textAnchor="middle" fontSize="10.5" fontWeight={on ? 600 : 400} fill={on ? textOn(family.color) : "#161512"}>
+                      {wheelLabel(family.name)}
+                    </text>
+                  </g>
+                );
+              })}
+              <circle cx="140" cy="140" r="52" fill="#ECECE7" />
+              <text x="140" y="138" textAnchor="middle" fontSize="26" fontWeight="500" fill="#161512">{total}</text>
+              <text x="140" y="156" textAnchor="middle" fontSize="10" fill="#5E5C55">NOTES</text>
+            </svg>
+            <span className="lbl">Flavour families · SCA wheel</span>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: "1px solid var(--ink-text)", paddingTop: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+            <span style={{ fontSize: 16, fontWeight: 500 }}>Intensity</span>
+            <span className="lbl">0 to 15 · tap the scale</span>
+          </div>
+          <Intensity name="Acidity" hint="Sour taste" value={acidity} onPick={setAcidity} words={acidityWords} onWords={setAcidityWords} />
+          <Intensity name="Sweetness" hint="Sweet taste and aroma" value={sweetness} onPick={setSweetness} words={sweetnessWords} onWords={setSweetnessWords} />
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 20 }}>
+          <Picks legend="Main tastes" options={TASTES} picked={mainTastes} onToggle={(v) => setMainTastes((l) => toggleUpToTwo(l, v))} />
+          <Picks legend="Mouthfeel" options={FEELS} picked={mouthfeel} onToggle={(v) => setMouthfeel((l) => toggleUpToTwo(l, v))} />
+        </div>
+
+        <div className="grain" style={{ background: "var(--lime-soft)", padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <span style={{ fontSize: 16, fontWeight: 500, color: "var(--ink-text)" }}>Roast verdict</span>
+            <span style={{ fontSize: 13, color: "var(--ink)" }}>Personal reference · not part of SCA scoring</span>
+          </div>
+          <div role="radiogroup" aria-label="Roast verdict" style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 6 }}>
+            {VERDICTS.map(([value, label]) => (
+              <button key={value} type="button" role="radio" aria-checked={verdict === value} onClick={() => setVerdict(verdict === value ? null : value)}
+                style={{ height: 48, border: 0, borderRadius: 3, fontSize: 14, cursor: "pointer", ...(verdict === value ? pickedChip : { background: "var(--lime-soft)", color: "var(--ink-text)" }) }}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 16 }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <span style={{ fontSize: 16, fontWeight: 500 }}>Overall impression</span>
+            <textarea className="in" value={overall} onChange={(event) => setOverall(event.target.value)} style={{ height: 110, padding: 12, resize: "vertical", lineHeight: 1.5 }} />
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <span style={{ fontSize: 16, fontWeight: 500 }}>Next roast</span>
+            <textarea className="in" value={nextRoast} onChange={(event) => setNextRoast(event.target.value)} style={{ height: 110, padding: 12, resize: "vertical", lineHeight: 1.5 }} />
+          </label>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function AttributeRow({ name, value, missing, onPick }: { name: string; value: number | null; missing: boolean; onPick: (n: number) => void }) {
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px 16px", padding: "10px 0", borderTop: "1px solid var(--line-soft)" }}>
+      <span style={{ width: 120, fontSize: 16, fontWeight: 500, ...(missing ? { color: "var(--error)" } : {}) }}>{name}</span>
+      <div role="radiogroup" aria-label={name} aria-invalid={missing || undefined} style={{ display: "flex", gap: 4, flex: 1, minWidth: 300 }}>
+        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => {
+          const on = value === n;
+          return (
+            <button key={n} type="button" role="radio" aria-checked={on} onClick={() => onPick(n)}
+              style={{ flex: 1, height: 44, minWidth: 30, border: 0, borderRadius: 2, fontSize: 15, fontWeight: 500, cursor: "pointer", fontFamily: "inherit",
+                background: on ? "var(--ink-text)" : value !== null && n < value ? "var(--lime-soft)" : "var(--paper)", color: on ? "var(--paper)" : "var(--ink-text)" }}>
+              {n}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Intensity({ name, hint, value, onPick, words, onWords }: {
+  name: string; hint: string; value: number | null; onPick: (n: number) => void; words: string; onWords: (text: string) => void;
+}) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "140px minmax(0,1fr) 56px minmax(160px,220px)", gap: "12px 20px", alignItems: "end" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 2, paddingBottom: 20 }}>
+        <span style={{ fontSize: 16, fontWeight: 500 }}>{name}</span>
+        <span className="lbl">{hint}</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <div role="radiogroup" aria-label={`${name} intensity`} style={{ display: "grid", gridTemplateColumns: "repeat(16,minmax(0,1fr))", height: 40, borderLeft: "1.5px solid var(--ink)", borderBottom: "1.5px solid var(--ink)" }}>
+          {Array.from({ length: 16 }, (_, n) => (
+            <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${name} ${n}`} onClick={() => onPick(n)}
+              style={{ border: 0, borderRight: `1px solid ${n % 5 === 4 ? "var(--ink)" : "var(--line)"}`, cursor: "pointer", padding: 0,
+                background: value === null || n > value ? "transparent" : n === value ? "var(--green)" : "var(--green-light)" }} />
+          ))}
+        </div>
+        <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: "repeat(16,minmax(0,1fr))", fontFamily: "'Geist Mono',monospace", fontSize: 11, color: "var(--muted)" }}>
+          {Array.from({ length: 16 }, (_, n) => <span key={n}>{n % 5 === 0 ? n : ""}</span>)}
+        </div>
+      </div>
+      <span style={{ fontSize: 32, lineHeight: 1, fontWeight: 500, letterSpacing: "-.02em", paddingBottom: 18 }}>{value ?? BLANK}</span>
+      <label style={{ display: "block", paddingBottom: 18 }}>
+        <span className="vh">{name} words</span>
+        <input placeholder="Your words" value={words} onChange={(event) => onWords(event.target.value)} style={{ ...underlineInput, height: 32 }} />
+      </label>
+    </div>
+  );
+}
+
+function Picks<T extends string>({ legend, options, picked, onToggle }: {
+  legend: string; options: readonly (readonly [T, string])[]; picked: readonly T[]; onToggle: (value: T) => void;
+}): ReactNode {
+  return (
+    <fieldset style={{ border: 0, margin: 0, padding: "14px 0 0", borderTop: "1px solid var(--ink-text)", display: "flex", flexDirection: "column", gap: 10 }}>
+      <legend style={{ padding: 0, fontSize: 16, fontWeight: 500, float: "left", width: "100%" }}>
+        {legend} <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>· up to 2</span>
+      </legend>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {options.map(([value, label]) => (
+          <button key={value} type="button" className="chip" aria-pressed={picked.includes(value)} onClick={() => onToggle(value)}
+            style={picked.includes(value) ? pickedChip : undefined}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}

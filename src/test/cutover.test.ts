@@ -5,10 +5,6 @@ import {
   CorrectRoastEventRequestSchema,
   ResolvePlanRequestSchema,
 } from "../shared/api/contracts";
-import {
-  RUN_SHEET_RULES,
-  STEP_ACTIONS,
-} from "../features/roasts/lib/run-sheet-actions";
 
 /**
  * PROOF THE OLD PLANNING PATH IS GONE, not merely undocumented.
@@ -117,17 +113,6 @@ describe("the run sheet invents no schedule", () => {
     // M10-shaped table the machine model exists to stop assuming.
     expect(hits(/\{\s*heat[:,][^}]*air[:,][^}]*drum[:,]/i)).toEqual([]);
   });
-
-  it("keeps run-sheet prose free of telemetry the app does not have", () => {
-    // Asserted on the VALUES, not the file — the module's own comment explains
-    // why rate-of-rise targets are excluded, and a text grep cannot tell an
-    // explanation from the thing it forbids.
-    const prose = [...Object.values(STEP_ACTIONS), ...RUN_SHEET_RULES].join(" ");
-    expect(prose).not.toMatch(/\bRoR\b/);
-    expect(prose).not.toMatch(/BT still climbing|bead temperature flattening/i);
-    // And it still says something useful at the step that used to report it.
-    expect(STEP_ACTIONS["s11"]).toMatch(/Aim for easing momentum/);
-  });
 });
 
 /**
@@ -141,17 +126,6 @@ describe("the run sheet invents no schedule", () => {
 describe("the review layer adds no GraphQL capability", () => {
   it("has no parallel schema to receive empirical capability", () => {
     expect(existsSync("schema.graphql")).toBe(false);
-  });
-
-  it("reads recently cupped roasts from the roast list, not from GraphQL", () => {
-    // GET /api/roasts already projects batch, lot, DTR and cup total. A second
-    // transport answering the same question is how two surfaces drift.
-    expect(
-      readFileSync("src/features/worklist/hooks/use-recently-cupped.ts", "utf8"),
-    ).toMatch(/\.roasts\(\{ filter: \{ status: \["CUPPED"\]/);
-    expect(
-      readFileSync("src/features/worklist/hooks/use-current-work.ts", "utf8"),
-    ).toContain("api.worklist()");
   });
 
   it("keeps the artifact's storage locator off the wire", () => {
@@ -210,7 +184,7 @@ describe("tasting has one authority and infers nothing", () => {
   it("has cupping screens to check", () => {
     expect(productionFiles.length).toBeGreaterThan(3);
     expect(productionFiles).toContain(
-      "src/features/cupping/components/cupping-sheet.tsx",
+      "src/features/cupping/components/cupping-page.tsx",
     );
   });
 

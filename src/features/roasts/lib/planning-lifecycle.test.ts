@@ -14,7 +14,6 @@ import { CUP_GOAL_OFFSETS } from "../../../entities/roast/cup-goal";
 import { GENERIC_V1 } from "../../../entities/roast/generic-v1";
 import { M10_CONFIG } from "../../../entities/roast/machine";
 import { resolvePlan } from "../../../entities/roast/resolve-plan";
-import { projectRunSheet } from "./run-sheet-columns";
 import { selectFirstRoast, type SameLotRoast } from "./first-roast-selection";
 
 /**
@@ -77,12 +76,6 @@ describe("a coffee from nothing, through a roast, to the next plan", () => {
     // 3. Persisted and reloaded — the RELATIONSHIP survives, not its result.
     const reloaded = deserializeProfile(serializeProfile(profile));
     expect(reloaded).toEqual(profile);
-
-    // 4. Rendered. Columns are the machine's; the cue is what was snapshotted.
-    const sheet = projectRunSheet(M10_CONFIG, resolved.resolvedSequence, resolved.resolvedCues);
-    expect(sheet.columns.map((c) => c.label)).toEqual(["Heat", "Air", "Drum"]);
-    expect(sheet.rows.find((r) => r.stepId === "s11")!.conditionSource).toBe("STARTING_GUESS");
-    expect(sheet.unmeasuredBaselines).toContain("dry end");
 
     // 5. Executed, with one correction.
     const executed = applyCorrections(resolved.resolvedSequence, [
