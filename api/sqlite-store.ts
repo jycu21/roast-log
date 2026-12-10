@@ -24,7 +24,9 @@ export const addColumnIfMissing = (
   table: string,
   column: string,
   alterSql: string,
-): void => {
+): boolean => {
   const columns = database.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[];
-  if (!columns.some((c) => c.name === column)) database.exec(alterSql);
+  if (columns.some((c) => c.name === column)) return false;
+  database.exec(alterSql);
+  return true;
 };

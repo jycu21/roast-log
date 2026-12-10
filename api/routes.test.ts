@@ -33,6 +33,8 @@ describe("routeOwner", () => {
     ["/api/roasts/r-1", "roasts"],
     ["/api/roasts/context", "roasts"],
     ["/api/roasters", "roasters"],
+    ["/api/green-lots", "greenLots"],
+    ["/api/green-lots/lot-1", "greenLots"],
     ["/api/roasters/m-1", "roasters"],
     ["/api/roasters/m-1/controls", "roasters"],
     ["/api/roasters/m-1/sizes/750", "roasters"],
@@ -50,6 +52,7 @@ describe("routeOwner", () => {
     "/api/plans",
     "/api/health/extra",
     "/api/roasters/m-1/sizes",
+    "/api/green-lots/lot-1/roasts",
     "/api/roasters/m-1/sizes/big",
   ])("owns nothing at %s", (path) => {
     expect(routeOwner(path)).toBeNull();

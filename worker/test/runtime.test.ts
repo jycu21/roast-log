@@ -72,6 +72,24 @@ describe("Cloudflare runtime roasters", () => {
   });
 });
 
+describe("Cloudflare runtime green lots", () => {
+  it("creates, reads and edits a lot through the shared D1 store", async () => {
+    const lot = {
+      name: "Rwanda Inzovu Peaberry", shortName: "Inzovu PB", origin: "Rwanda", region: null, variety: null,
+      altitudeMinM: 1700, altitudeMaxM: 1900, supplier: null, cropYear: "2025/26", receivedDate: "2026-12-02",
+      process: "Washed", receivedGrams: 10000, densityGramsPerLitre: null, moisturePct: null,
+    };
+    const created = await call("POST", "/api/green-lots", lot);
+    expect(created.response.status).toBe(201);
+    const id = (created.body as { id: string }).id;
+    expect(created.body).toMatchObject({ ...lot, stockGrams: 10000 });
+    const saved = await call("PUT", `/api/green-lots/${id}`, { ...lot, receivedGrams: null });
+    expect(saved.body).toMatchObject({ receivedGrams: null, stockGrams: null });
+    const listed = await call("GET", "/api/green-lots");
+    expect((listed.body as { lots: { id: string }[] }).lots.map((l) => l.id)).toContain(id);
+  });
+});
+
 describe("Cloudflare runtime roasting loop", () => {
   it("keeps editable machine identity and delete safety in the D1 REST path", async () => {
     let app = await createWorkerRoastLogApp(env);

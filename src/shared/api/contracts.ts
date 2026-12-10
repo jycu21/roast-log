@@ -2044,3 +2044,45 @@ export const SaveSizeRequestSchema = z.object({
   rows: z.array(RunSheetRowSchema).nullable(),
 });
 export type SaveSizeRequest = z.infer<typeof SaveSizeRequestSchema>;
+
+/* -- Green lots, as the poster screens edit them --------------------------- */
+
+const optionalText = z.string().trim().transform((value) => (value === "" ? null : value)).nullable();
+
+export const LotFieldsSchema = z.object({
+  name: z.string().trim().min(1),
+  shortName: optionalText,
+  origin: optionalText,
+  region: optionalText,
+  variety: optionalText,
+  altitudeMinM: z.number().int().positive().nullable(),
+  altitudeMaxM: z.number().int().positive().nullable(),
+  supplier: optionalText,
+  cropYear: optionalText,
+  /** yyyy-mm-dd */
+  receivedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  process: optionalText,
+  /** Null when green weight is not tracked. */
+  receivedGrams: z.number().int().nonnegative().nullable(),
+  densityGramsPerLitre: z.number().positive().nullable(),
+  moisturePct: z.number().positive().nullable(),
+});
+export type LotFields = z.infer<typeof LotFieldsSchema>;
+
+export const SaveLotRequestSchema = LotFieldsSchema.refine(
+  (lot) => lot.altitudeMinM === null || lot.altitudeMaxM === null || lot.altitudeMinM <= lot.altitudeMaxM,
+  { message: "The lowest altitude must not be above the highest." },
+);
+
+export const LotSchema = LotFieldsSchema.extend({
+  id: z.string(),
+  /** Received weight minus every charge roasted from the lot. Null when untracked. */
+  stockGrams: z.number().int().nullable(),
+});
+export type Lot = z.infer<typeof LotSchema>;
+
+export const LotListSchema = z.object({
+  /** Newest first. */
+  lots: z.array(LotSchema),
+  processes: z.array(z.string()),
+});

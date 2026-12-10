@@ -26,6 +26,8 @@ import { routeOwner, type HandlerOwner } from "./routes";
 import { DatabaseSync } from "node:sqlite";
 import { ROASTER_SCHEMA, ROASTER_SEEDED_COLUMN, createRoasterRepository } from "./roasters/repository";
 import { createRoasterRestHandler } from "./roasters/rest";
+import { BACKFILL_RECEIVED, LOT_COLUMNS, createLotRepository } from "./green-lots/repository";
+import { createLotRestHandler } from "./green-lots/rest";
 import { addColumnIfMissing, createSqliteStore } from "./sqlite-store";
 
 /**
@@ -103,6 +105,10 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
   const database = new DatabaseSync(paths.databasePath);
   database.exec(ROASTER_SCHEMA);
   addColumnIfMissing(database, "machines", "roaster_seeded", ROASTER_SEEDED_COLUMN);
+  for (const [column, type] of LOT_COLUMNS) {
+    const added = addColumnIfMissing(database, "green_lots", column, `ALTER TABLE green_lots ADD COLUMN ${column} ${type}`);
+    if (added && column === "received_grams") database.exec(BACKFILL_RECEIVED);
+  }
   const store = createSqliteStore(database);
 
   const empiricalService = createEmpiricalService(empiricalRepository);
@@ -132,6 +138,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     lots: greenLots,
     roasts,
     roasters: createRoasterRestHandler(createRoasterRepository(store)),
+    greenLots: createLotRestHandler(createLotRepository(store)),
   };
 
   const handle = async (request: Request): Promise<Response> => {
