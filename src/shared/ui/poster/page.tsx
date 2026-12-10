@@ -1,0 +1,58 @@
+import type { CSSProperties, ReactNode } from "react";
+
+/** The title block: 64px title on the paper, a 1.5px ink rule under it. */
+export function PageBand({
+  title,
+  note,
+  above,
+  actions,
+}: {
+  title: ReactNode;
+  note?: ReactNode;
+  above?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <section
+      className="band"
+      style={{
+        borderBottom: "1.5px solid var(--ink)",
+        padding: "4px 0 22px",
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "flex-end",
+        justifyContent: "space-between",
+        gap: 20,
+      }}
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {above}
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 18 }}>
+          <h1 style={{ margin: 0, fontSize: 64, lineHeight: 0.9, fontWeight: 500, letterSpacing: "-.045em" }}>{title}</h1>
+          {note === undefined ? null : <span className="lbl" style={{ paddingTop: 8 }}>{note}</span>}
+        </div>
+      </div>
+      {actions === undefined ? null : (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>{actions}</div>
+      )}
+    </section>
+  );
+}
+
+export const h2Style: CSSProperties = { margin: 0, fontSize: 26, fontWeight: 500, letterSpacing: "-.02em" };
+
+export const helperStyle: CSSProperties = { margin: 0, fontSize: 13, color: "var(--muted)" };
+
+export const errorStyle: CSSProperties = { margin: 0, fontSize: 13, color: "var(--error)" };
+
+/** A failed load, said plainly, with a way to try again. */
+export function LoadFailed({ error, retry }: { error: Error; retry: () => void }) {
+  return (
+    <div className="card" role="alert" style={{ display: "flex", flexDirection: "column", gap: 12, alignItems: "flex-start" }}>
+      <p style={errorStyle}>{error.message}</p>
+      <button type="button" className="btn2" onClick={retry}>
+        Try again
+      </button>
+    </div>
+  );
+}

@@ -72,6 +72,12 @@ import {
   type PatchRoastRequest,
   type RoastListRequest,
   type SetRoastExecutionRequest,
+  CreateRoasterRequestSchema,
+  RoasterSchema,
+  SaveControlsRequestSchema,
+  SaveSizeRequestSchema,
+  type SaveControlsRequest,
+  type SaveSizeRequest,
 } from "./contracts";
 
 /**
@@ -235,6 +241,31 @@ export const api = {
   tastingNotes: () => request("/tasting-notes", z.string().array()),
 
   machines: () => request("/machines", MachineSchema.array()),
+
+  /* -- Roasters: controls, sizes, default run sheets ---------------------- */
+
+  roasters: () => request("/roasters", RoasterSchema.array()),
+
+  createRoaster: (name: string) =>
+    request("/roasters", RoasterSchema, {
+      method: "POST",
+      body: JSON.stringify(parseOrThrow(CreateRoasterRequestSchema, { name }, "createRoaster body")),
+    }),
+
+  saveRoasterControls: (roasterId: string, body: SaveControlsRequest) =>
+    request(`/roasters/${encodeURIComponent(roasterId)}/controls`, RoasterSchema, {
+      method: "PUT",
+      body: JSON.stringify(parseOrThrow(SaveControlsRequestSchema, body, "saveRoasterControls body")),
+    }),
+
+  saveRoasterSize: (roasterId: string, grams: number, body: SaveSizeRequest) =>
+    request(`/roasters/${encodeURIComponent(roasterId)}/sizes/${grams}`, RoasterSchema, {
+      method: "PUT",
+      body: JSON.stringify(parseOrThrow(SaveSizeRequestSchema, body, "saveRoasterSize body")),
+    }),
+
+  removeRoasterSize: (roasterId: string, grams: number) =>
+    request(`/roasters/${encodeURIComponent(roasterId)}/sizes/${grams}`, RoasterSchema, { method: "DELETE" }),
 
   /* -- Maintaining the catalogue ------------------------------------------ */
 

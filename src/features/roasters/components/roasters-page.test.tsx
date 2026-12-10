@@ -1,0 +1,97 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { renderApp } from "../../../test/render";
+import { withRealApi } from "../../../test/real-api";
+import type { Roaster } from "../../../shared/api/contracts";
+
+const { app } = withRealApi();
+
+const roasters = async (): Promise<Roaster[]> =>
+  (await app().handle(new Request("http://local/api/roasters"))).json() as Promise<Roaster[]>;
+
+describe("Roasters", () => {
+  it("shows each roaster's card, controls and batch sizes", async () => {
+    renderApp("/roasters");
+    expect(await screen.findByRole("heading", { level: 1, name: "Roasters" })).toBeInTheDocument();
+    expect(screen.getByText("2 machines")).toBeInTheDocument();
+    const m10 = screen.getByRole("button", { name: "Kaleido M10" });
+    expect(within(m10).getByText("HEAT · AIR · DRUM")).toBeInTheDocument();
+    expect(within(m10).getByText("No default sheets")).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox", { name: "Name" }).map((input) => (input as HTMLInputElement).value))
+      .toEqual(["Heat", "Air", "Drum"]);
+    expect(screen.getByRole("button", { name: /^1000 g/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("adds a batch size, and says so when the weight is not usable", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasters");
+    const input = await screen.findByPlaceholderText("e.g. 750");
+    await user.type(input, "50");
+    await user.click(screen.getByRole("button", { name: "Add size" }));
+    expect(screen.getByText("Enter a batch weight in grams.")).toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, "1000");
+    await user.click(screen.getByRole("button", { name: "Add size" }));
+    expect(screen.getByText("1000 g already exists.")).toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, "750");
+    await user.click(screen.getByRole("button", { name: "Add size" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "750 g" })).toBeInTheDocument();
+    const m10 = (await roasters()).find((r) => r.name === "Kaleido M10")!;
+    expect(m10.sizes.map((s) => s.grams)).toContain(750);
+  });
+
+  it("builds and saves a default run sheet, with times parsed where they are typed", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasters");
+    await screen.findByRole("heading", { level: 2, name: "1000 g" });
+    await user.type(screen.getByLabelText("Charge °C"), "212");
+    await user.click(screen.getByRole("button", { name: "Add step" }));
+    await user.click(screen.getByRole("button", { name: "Add step" }));
+    const times = screen.getAllByRole("textbox", { name: "Time" });
+    await user.clear(times[1]!);
+    await user.type(times[1]!, "fc+0:40{Enter}");
+    const stages = screen.getAllByRole("textbox", { name: "Stage" });
+    await user.type(stages[0]!, "Charge");
+    await user.type(stages[1]!, "Development");
+    const heat = screen.getAllByRole("textbox", { name: "Heat" });
+    await user.type(heat[0]!, "70{Enter}");
+    await user.click(screen.getByRole("button", { name: "Save sheet" }));
+
+    await waitFor(async () => {
+      const size = (await roasters()).find((r) => r.name === "Kaleido M10")!.sizes.find((s) => s.grams === 1000)!;
+      expect(size.chargeC).toBe(212);
+      expect(size.rows?.map((row) => [row.time, row.stage])).toEqual([
+        [{ kind: "CLOCK", seconds: 0 }, "Charge"],
+        [{ kind: "FC", seconds: 40 }, "Development"],
+      ]);
+      expect(Object.values(size.rows![0]!.settings)).toContain(70);
+    });
+    expect(await screen.findByRole("button", { name: "1000 g, Charge 212 °C · 2 steps" })).toBeInTheDocument();
+  });
+
+  it("refuses a time it cannot read and keeps the last good one", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasters");
+    await screen.findByRole("heading", { level: 2, name: "1000 g" });
+    await user.click(screen.getByRole("button", { name: "Add step" }));
+    const time = screen.getByRole("textbox", { name: "Time" });
+    await user.clear(time);
+    await user.type(time, "soon{Enter}");
+    expect(time).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("saves an edited control when the field is left", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasters");
+    const steps = await screen.findAllByRole("textbox", { name: "Step" });
+    await user.clear(steps[1]!);
+    await user.type(steps[1]!, "10");
+    await user.tab();
+    await waitFor(async () => {
+      const air = (await roasters()).find((r) => r.name === "Kaleido M10")!.controls[1]!;
+      expect(air).toMatchObject({ name: "Air", step: 10 });
+    });
+  });
+});

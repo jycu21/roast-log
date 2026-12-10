@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { RoasterTable } from "../../features/roasters/components/roaster-table";
+import { RoastersPage } from "../../features/roasters/components/roasters-page";
 
 export const Route = createFileRoute("/roasters/")({
-  component: RoasterTable,
+  component: RoastersPage,
 });

@@ -418,6 +418,10 @@ export const restHandlers = [
     );
   }),
 
+  // The poster shell asks for roasters on every page. Screens still on this mock
+  // answer from the real API instead (src/test/real-api.ts); these do not need any.
+  http.get("/api/roasters", () => HttpResponse.json([])),
+
   http.get("/api/machines", () =>
     HttpResponse.json(db.roasters.map(shapeMachine)),
   ),

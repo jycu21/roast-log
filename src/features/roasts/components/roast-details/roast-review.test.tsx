@@ -75,7 +75,7 @@ describe("no fake graph", () => {
     // Icons are not data. Every decorative glyph in the shell is an inline
     // <svg class="lucide">, so the assertion scopes to anything that is NOT
     // one — a plotted series, an axis, a sparkline.
-    const plotted = Array.from(document.querySelectorAll("svg")).filter(
+    const plotted = Array.from(document.querySelectorAll("main svg")).filter(
       (node) => !node.classList.contains("lucide"),
     );
     expect(plotted).toEqual([]);

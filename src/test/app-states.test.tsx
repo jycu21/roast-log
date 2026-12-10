@@ -51,12 +51,11 @@ describe("application states", () => {
   });
 
   it("survives a transport-level failure", async () => {
-    server.use(http.get("/api/machines", () => HttpResponse.error()));
+    server.use(http.get("/api/roasters", () => HttpResponse.error()));
 
     renderApp("/roasters");
-    expect(
-      await screen.findByText("This page could not load."),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("404s on an unknown roast", async () => {

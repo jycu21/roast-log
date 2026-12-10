@@ -114,7 +114,7 @@ describe("the lots screen and the planner", () => {
   it("creates a lot the planner can immediately resolve against", async () => {
     const user = userEvent.setup();
     renderApp("/green-lots");
-    await user.click(await screen.findByRole("link", { name: /Add green lot/ }));
+    await user.click(await within(await screen.findByRole("main")).findByRole("link", { name: /Add green lot/ }));
     const sheet = within(await screen.findByRole("dialog"));
 
     await user.type(sheet.getByLabelText(/Lot name/), "Rwanda Nyamasheke");

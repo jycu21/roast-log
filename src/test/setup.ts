@@ -22,6 +22,7 @@ beforeAll(() =>
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   server.resetHandlers();
   // Mutating tests share one in-memory store; reset it or test order matters.
   resetDb();
