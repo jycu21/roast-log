@@ -124,9 +124,23 @@ describe("plan, record, and the lot", () => {
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("opens the newest lot from Green lots", async () => {
+  it("starts Plan a roast on the newest lot, with the lot open to change", async () => {
+    const user = userEvent.setup();
+    const { lot } = await setUp();
+    const { router } = renderApp("/roasters");
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    await user.click(nav.getByRole("link", { name: "Plan a roast" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/plans/new"));
+    expect(router.state.location.search).toMatchObject({ lotId: lot.id });
+    expect(await screen.findByRole("combobox", { name: "Lot" })).toHaveValue(lot.id);
+  });
+
+  it("lists the lots under Green lots, and opens the one you pick", async () => {
+    const user = userEvent.setup();
     const { lot } = await setUp();
     const { router } = renderApp("/green-lots");
+    expect(await screen.findByRole("heading", { level: 1, name: "Green lots" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: `Open ${lot.shortName ?? lot.name}` }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
   });
 });

@@ -115,10 +115,14 @@ describe("cupping", () => {
     expect(await screen.findByText("Pick a score for every attribute.")).toBeInTheDocument();
   });
 
-  it("opens the newest roast still waiting for a cupping from the nav", async () => {
+  it("lists the roasts to cup from the nav, and opens the one you pick", async () => {
+    const user = userEvent.setup();
     const { first, second } = await setUp();
     await call("PUT", `/api/roast-records/${second.id}/cupping`, cupping());
     const { router } = renderApp("/cupping");
+    expect(await screen.findByRole("heading", { level: 1, name: "Cupping" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: `Open ${second.number}` })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: `Cup ${first.number}` }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${first.id}/cupping`));
   });
 });

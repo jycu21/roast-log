@@ -1,10 +1,11 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, redirect, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { Lot, LotProfile, Plan, PlanFields, Roaster, RunSheetRow } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { RoasterChip } from "../../../shared/roaster/roaster-chip";
+import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { changeCountLine, changeLines, diffRunSheet } from "../../../entities/run-sheet/run-sheet";
@@ -20,9 +21,27 @@ const today = () => new Date().toISOString().slice(0, 10);
 const loadPlan = (target: PlanTarget) => async () => {
   const plan = target.kind === "edit" ? await api.plan(target.planId) : null;
   const lotId = plan?.lotId ?? (target.kind === "new" ? target.lotId : "");
-  const [lot, profiles] = await Promise.all([api.greenLot(lotId), api.lotProfiles(lotId)]);
-  return { plan, lot, profiles };
+  const [lot, profiles, lots] = await Promise.all([
+    api.greenLot(lotId),
+    api.lotProfiles(lotId),
+    plan === null ? api.greenLots().then((list) => list.lots) : [],
+  ]);
+  return { plan, lot, profiles, lots };
 };
+
+/**
+ * For Plan a roast in the sidebar, which has no lot in hand: start the plan on
+ * the newest lot (the plan page offers the others), or add a lot when there is
+ * none. On a failed load it returns, and the plan page shows the failure.
+ */
+export async function planForNewestLot(search: { grams?: number; roasterId?: string }): Promise<void> {
+  const lots = await api.greenLots().then((list) => list.lots, () => null);
+  if (lots === null) return;
+  const [newest] = lots;
+  throw newest === undefined
+    ? redirect({ to: "/green-lots/new", replace: true })
+    : redirect({ to: "/plans/new", search: { ...search, lotId: newest.id }, replace: true });
+}
 
 /** Plan the roast: a new plan for a lot, or an existing one until its roast is recorded. */
 export const planResource = (target: PlanTarget) => ({
@@ -35,11 +54,12 @@ export function PlanPage({ target }: { target: PlanTarget }) {
   const { resource, reload } = useResource(spec.load, spec.key);
   const { roasters, current } = useCurrentRoaster();
   const [picked, setPicked] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   if (roasters.state === "failed") return null;
-  const { plan, lot, profiles } = resource.data;
+  const { plan, lot, profiles, lots } = resource.data;
   const roasterId = plan?.roasterId ?? picked ?? (target.kind === "new" ? target.roasterId : undefined) ?? current?.id;
   const roaster = roasters.data.find((r) => r.id === roasterId);
   if (roaster === undefined) return null;
@@ -47,7 +67,13 @@ export function PlanPage({ target }: { target: PlanTarget }) {
   const grams = plan?.grams ?? asked ?? startingGrams(roaster, profiles);
   return (
     <PlanEditor key={`${spec.key}:${roaster.id}`} lot={lot} profiles={profiles} roaster={roaster} plan={plan} grams={grams}
-      roasterPicker={plan === null ? <RoasterChip value={roaster.id} onPick={setPicked} /> : null} />
+      roasterPicker={plan === null ? (
+        <>
+          <ChipSelect label="Lot" value={lot.id} options={lots.map((l) => [l.id, lotTitle(l)] as const)} picked
+            onChange={(lotId) => void navigate({ to: "/plans/new", search: { lotId, roasterId: roaster.id }, replace: true })} />
+          <RoasterChip value={roaster.id} onPick={setPicked} />
+        </>
+      ) : null} />
   );
 }
 

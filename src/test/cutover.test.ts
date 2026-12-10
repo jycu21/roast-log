@@ -330,7 +330,7 @@ describe("green lots have one authority", () => {
   });
 
   it("keeps the lot feature's data access on the typed REST client", () => {
-    const screens = ["lot-form-page.tsx", "lot-page.tsx", "latest-lot.tsx"]
+    const screens = ["lot-form-page.tsx", "lot-page.tsx", "lot-list-page.tsx"]
       .map((file) => readFileSync(`src/features/green-lots/components/${file}`, "utf8"))
       .join("\n");
     for (const call of ["api.greenLots", "api.greenLot(", "api.createGreenLot(", "api.saveGreenLot("])

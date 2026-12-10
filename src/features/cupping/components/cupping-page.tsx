@@ -408,7 +408,7 @@ function Intensity({ name, hint, value, onPick, words, onWords }: {
         </div>
       </div>
       <span style={{ flex: "0 0 56px", fontSize: 32, lineHeight: 1, fontWeight: 500, letterSpacing: "-.02em", paddingBottom: 18 }}>{value ?? BLANK}</span>
-      <label style={{ flex: "1 0 160px", maxWidth: 220, display: "block", paddingBottom: 18 }}>
+      <label style={{ flex: "2 1 220px", minWidth: 0, display: "block", paddingBottom: 18 }}>
         <span className="vh">{name} words</span>
         <input placeholder="Your words" value={words} onChange={(event) => onWords(event.target.value)} style={{ ...underlineInput, height: 32 }} />
       </label>

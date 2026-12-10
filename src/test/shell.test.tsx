@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { renderApp } from "./render";
@@ -7,7 +7,7 @@ import { withRealApi } from "./real-api";
 withRealApi();
 
 describe("the shell", () => {
-  it("offers the four sections in the design's order, then Add green lot", async () => {
+  it("offers the four sections in the design's order, then Plan a roast", async () => {
     renderApp("/roasters");
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
     expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
@@ -15,7 +15,7 @@ describe("the shell", () => {
       "Green lots",
       "Cupping",
       "Roasters",
-      "Add green lot",
+      "Plan a roast",
     ]);
   });
 
@@ -37,11 +37,19 @@ describe("the shell", () => {
     expect(localStorage.getItem("roast-log.roaster")).toBe("machine-kaleido-m2");
   });
 
+  it("sends Plan a roast to Add green lot while there is no lot to plan", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp("/roasters");
+    const nav = within(await screen.findByRole("navigation", { name: "Main" }));
+    await user.click(nav.getByRole("link", { name: "Plan a roast" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/green-lots/new"));
+  });
+
   it("labels the icon buttons", async () => {
     renderApp("/roasters");
     expect(await screen.findByRole("link", { name: "Search" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Account" })).toBeInTheDocument();
     const header = within(screen.getByRole("banner"));
-    expect(header.getByRole("link", { name: "Add green lot" })).toHaveAttribute("href", "/green-lots/new");
+    expect(header.getByRole("link", { name: "Plan a roast" })).toHaveAttribute("href", "/plans/new");
   });
 });

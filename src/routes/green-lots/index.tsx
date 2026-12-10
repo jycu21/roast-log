@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { LatestLot, openLatestLot } from "../../features/green-lots/components/latest-lot";
+import { LotListPage, lotListResource } from "../../features/green-lots/components/lot-list-page";
+import { preload } from "../../shared/lib/use-resource";
 
-/** There is no list of lots: Green lots opens the newest one. */
 export const Route = createFileRoute("/green-lots/")({
-  loader: openLatestLot,
-  component: LatestLot,
+  loader: () => preload(lotListResource),
+  component: LotListPage,
 });

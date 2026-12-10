@@ -11,14 +11,14 @@ import { RouteNotFound } from "../shared/ui/route-states";
 
 /**
  * The poster shell: wordmark and icon buttons across the top; four sections and
- * "Add green lot" down the left. On a phone the sections become a bar pinned to
- * the bottom and "Add green lot" moves to a header button (see `.shell-nav` in
+ * "Plan a roast" down the left. On a phone the sections become a bar pinned to
+ * the bottom and "Plan a roast" moves to a header button (see `.shell-nav` in
  * index.css). `match` is wider than `to` so a detail page keeps its section lit.
  */
 const SECTIONS = [
   { to: "/", label: "Roast log", Icon: LogIcon, match: /^\/($|roasts(?!\/[^/]+\/cupping)|plans\/[^/]+\/record)/ },
   { to: "/green-lots", label: "Green lots", Icon: BeanIcon, match: /^\/(green-lots|plans(?!\/[^/]+\/record))/ },
-  { to: "/cupping", label: "Cupping", Icon: CupIcon, match: /^\/roasts\/[^/]+\/cupping/ },
+  { to: "/cupping", label: "Cupping", Icon: CupIcon, match: /^\/(cupping|roasts\/[^/]+\/cupping)/ },
   { to: "/roasters", label: "Roasters", Icon: RoasterIcon, match: /^\/roasters/ },
 ] as const;
 
@@ -56,7 +56,7 @@ function ApplicationShell() {
           ROAST LOG
         </Link>
         <div className="shell-icons">
-          <Link to="/green-lots/new" aria-label="Add green lot" className="phone-only" style={iconButton}>
+          <Link to="/plans/new" search={{}} aria-label="Plan a roast" className="phone-only" style={iconButton}>
             <PlusIcon size={22} />
           </Link>
           <Link to="/" hash="search" aria-label="Search" style={iconButton}>
@@ -84,8 +84,8 @@ function ApplicationShell() {
               </Link>
             );
           })}
-          <Link to="/green-lots/new" className="nav-add">
-            Add green lot
+          <Link to="/plans/new" search={{}} className="nav-add">
+            Plan a roast
           </Link>
         </nav>
         <main
