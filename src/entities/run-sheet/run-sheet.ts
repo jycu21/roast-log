@@ -1,0 +1,249 @@
+/**
+ * Run sheets: times, differences between two sheets, and the fixed sentences
+ * that describe those differences.
+ *
+ * A sheet is a list of rows. Each row has a time (a clock time from charge, or
+ * an FC+ time from the real first crack), a stage, what to watch for, and one
+ * setting per machine control. A blank setting holds the previous one.
+ *
+ * Every sentence here comes from a template in wording.json, rows 351-358.
+ * Nothing else may build a sentence about a change.
+ */
+
+export type SheetTime =
+  | { kind: "CLOCK"; seconds: number }
+  | { kind: "FC"; seconds: number };
+
+const CLOCK = /^(\d{1,2}):([0-5]\d)$/;
+const FC_PREFIX = /^FC\+/i;
+
+export const parseSheetTime = (text: string): SheetTime | null => {
+  const trimmed = text.trim();
+  const isFc = FC_PREFIX.test(trimmed);
+  const match = CLOCK.exec(isFc ? trimmed.replace(FC_PREFIX, "") : trimmed);
+  if (!match) return null;
+  const seconds = Number(match[1]) * 60 + Number(match[2]);
+  return { kind: isFc ? "FC" : "CLOCK", seconds };
+};
+
+export const formatClock = (seconds: number): string => {
+  const whole = Math.round(seconds);
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
+
+export const formatSheetTime = (time: SheetTime): string =>
+  time.kind === "FC" ? `FC+${formatClock(time.seconds)}` : formatClock(time.seconds);
+
+/** Seconds from charge. FC+ times need the real first crack. */
+export const resolveSheetTime = (
+  time: SheetTime,
+  firstCrackSeconds: number | null,
+): number | null => {
+  if (time.kind === "CLOCK") return time.seconds;
+  return firstCrackSeconds === null ? null : firstCrackSeconds + time.seconds;
+};
+
+export interface RunSheetControl {
+  id: string;
+  label: string;
+}
+
+export interface RunSheetRow {
+  /** Stable across edits, so a row can be matched to the row it came from. */
+  id: string;
+  time: string;
+  stage: string;
+  watchFor: string;
+  /** Keyed by control id. Null holds the previous setting. */
+  settings: Record<string, number | null>;
+}
+
+export type RunSheetChange =
+  | { kind: "MOVED"; rowId: string; seconds: number | null; was: string; now: string }
+  /** `was` is null when nothing earlier in the source set this control. */
+  | { kind: "SETTING"; rowId: string; controlId: string; was: number | null; now: number }
+  | { kind: "SKIPPED"; rowId: string; controlId: string; value: number; time: string }
+  | { kind: "ADDED"; rowId: string; time: string };
+
+export interface RowDiff {
+  row: RunSheetRow;
+  status: "SAME" | "CHANGED" | "ADDED";
+  /** The source's time, when this row's time differs from it. */
+  timeWas: string | null;
+  /** The source's value for each control whose value differs. */
+  settingsWas: Record<string, number | null>;
+}
+
+export interface RunSheetDiff {
+  rows: RowDiff[];
+  changes: RunSheetChange[];
+}
+
+const movedSeconds = (
+  was: string,
+  now: string,
+  firstCrackSeconds: number | null,
+): number | null => {
+  const from = parseSheetTime(was);
+  const to = parseSheetTime(now);
+  if (!from || !to) return null;
+  if (from.kind === to.kind) return to.seconds - from.seconds;
+  const a = resolveSheetTime(from, firstCrackSeconds);
+  const b = resolveSheetTime(to, firstCrackSeconds);
+  return a === null || b === null ? null : b - a;
+};
+
+/** The setting in force at a row: its own, or the last one set above it. */
+export const heldSetting = (
+  rows: readonly RunSheetRow[],
+  index: number,
+  controlId: string,
+): number | null => {
+  for (let at = index; at >= 0; at--) {
+    const value = rows[at]?.settings[controlId];
+    if (value !== null && value !== undefined) return value;
+  }
+  return null;
+};
+
+const skipsOf = (
+  row: RunSheetRow,
+  controls: readonly RunSheetControl[],
+): RunSheetChange[] =>
+  controls.flatMap((control) => {
+    const value = row.settings[control.id];
+    return value === null || value === undefined
+      ? []
+      : [{ kind: "SKIPPED" as const, rowId: row.id, controlId: control.id, value, time: row.time }];
+  });
+
+/**
+ * Compares an edited sheet with the sheet it started from (a profile, the
+ * machine default or the plan). Rows are matched by id. Changes come out in
+ * sheet order; a removed row's skips sit where that row used to be.
+ */
+export const diffRunSheet = (
+  source: readonly RunSheetRow[],
+  edited: readonly RunSheetRow[],
+  controls: readonly RunSheetControl[],
+  options: { firstCrackSeconds?: number | null } = {},
+): RunSheetDiff => {
+  const firstCrackSeconds = options.firstCrackSeconds ?? null;
+  const sourceIndex = new Map(source.map((row, index) => [row.id, index]));
+  const keptIds = new Set(edited.map((row) => row.id));
+  const rows: RowDiff[] = [];
+  const changes: RunSheetChange[] = [];
+
+  const flushRemovedFrom = (start: number) => {
+    for (const row of source.slice(start)) {
+      if (keptIds.has(row.id)) return;
+      changes.push(...skipsOf(row, controls));
+    }
+  };
+  flushRemovedFrom(0);
+
+  for (const row of edited) {
+    const index = sourceIndex.get(row.id);
+    const was = index === undefined ? undefined : source[index];
+    if (index === undefined || was === undefined) {
+      rows.push({ row, status: "ADDED", timeWas: null, settingsWas: {} });
+      changes.push({ kind: "ADDED", rowId: row.id, time: row.time });
+      continue;
+    }
+    const timeWas = was.time.trim() === row.time.trim() ? null : was.time;
+    if (timeWas !== null)
+      changes.push({
+        kind: "MOVED",
+        rowId: row.id,
+        seconds: movedSeconds(was.time, row.time, firstCrackSeconds),
+        was: was.time,
+        now: row.time,
+      });
+    const settingsWas: Record<string, number | null> = {};
+    for (const control of controls) {
+      const before = was.settings[control.id] ?? null;
+      const after = row.settings[control.id] ?? null;
+      if (before === after) continue;
+      settingsWas[control.id] = before;
+      if (before === null)
+        // A blank held the setting from an earlier row: that is what it replaced.
+        changes.push({
+          kind: "SETTING",
+          rowId: row.id,
+          controlId: control.id,
+          was: heldSetting(source, index, control.id),
+          now: after as number,
+        });
+      else if (after === null)
+        changes.push({ kind: "SKIPPED", rowId: row.id, controlId: control.id, value: before, time: was.time });
+      else changes.push({ kind: "SETTING", rowId: row.id, controlId: control.id, was: before, now: after });
+    }
+    const changed = timeWas !== null || Object.keys(settingsWas).length > 0;
+    rows.push({ row, status: changed ? "CHANGED" : "SAME", timeWas, settingsWas });
+    flushRemovedFrom(index + 1);
+  }
+  return { rows, changes };
+};
+
+const labelOf = (controls: readonly RunSheetControl[], id: string): string =>
+  controls.find((control) => control.id === id)?.label ?? id;
+
+const direction = (seconds: number): string => (seconds < 0 ? "earlier" : "later");
+
+/** Template: Moved {n} s {earlier/later} (was {old time} in {source}) */
+export const movedLine = (seconds: number, was: string, source: string): string =>
+  `Moved ${Math.abs(seconds)} s ${direction(seconds)} (was ${was} in ${source})`;
+
+/** Template: {Control}: {old} → {new} */
+export const settingLine = (control: string, was: string | number, now: string | number): string =>
+  `${control}: ${was} → ${now}`;
+
+/** Template: Added (not in {source}) */
+export const addedLine = (source: string): string => `Added (not in ${source})`;
+
+/** Template: Skipped (was {Control} {value} at {time}) */
+export const skippedLine = (control: string, value: number, time: string): string =>
+  `Skipped (was ${control} ${value} at ${time})`;
+
+/** Template: {n} s {earlier/later} than planned. Null when on time. */
+export const milestoneOffsetLine = (actualSeconds: number, plannedSeconds: number): string | null => {
+  const seconds = actualSeconds - plannedSeconds;
+  return seconds === 0 ? null : `${Math.abs(seconds)} s ${direction(seconds)} than planned`;
+};
+
+/** Template: {n} changes vs. {source} */
+export const changeCountLine = (count: number, source: string): string =>
+  `${count} changes vs. ${source}`;
+
+/** Template: Why: {reason} */
+export const whyLine = (reason: string): string => `Why: ${reason}`;
+
+/** The column header the setting template uses for a time it cannot measure. */
+const TIME_LABEL = "Time";
+/** How the design's tables show an empty value. */
+const EMPTY = "—";
+
+export const changeLine = (
+  change: RunSheetChange,
+  controls: readonly RunSheetControl[],
+  source: string,
+): string => {
+  switch (change.kind) {
+    case "MOVED":
+      return change.seconds === null
+        ? settingLine(TIME_LABEL, change.was, change.now)
+        : movedLine(change.seconds, change.was, source);
+    case "SETTING":
+      return settingLine(labelOf(controls, change.controlId), change.was ?? EMPTY, change.now);
+    case "SKIPPED":
+      return skippedLine(labelOf(controls, change.controlId), change.value, change.time);
+    case "ADDED":
+      return addedLine(source);
+  }
+};
+
+export const changeLines = (
+  changes: readonly RunSheetChange[],
+  controls: readonly RunSheetControl[],
+  source: string,
+): string[] => changes.map((change) => changeLine(change, controls, source));
