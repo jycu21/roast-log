@@ -47,6 +47,31 @@ const callApp = async (
   return { response, body: await response.clone().json() as unknown };
 };
 
+describe("Cloudflare runtime roasters", () => {
+  it("seeds, edits and deletes through the shared D1 store", async () => {
+    const listed = await call("GET", "/api/roasters");
+    expect(listed.response.status).toBe(200);
+    const m10 = (listed.body as { id: string; name: string; controls: unknown[]; sizes: { grams: number }[] }[])
+      .find((r) => r.name === "Kaleido M10")!;
+    expect(m10.controls).toHaveLength(3);
+    expect(m10.sizes.map((s) => s.grams)).toEqual([1000, 900, 800, 700, 600, 500]);
+
+    const row = { id: "r", time: { kind: "FC", seconds: 40 }, stage: "Development", watchFor: "", settings: {} };
+    const saved = await call("PUT", `/api/roasters/${m10.id}/sizes/1000`, { chargeC: 212, rows: [row] });
+    expect(saved.body).toMatchObject({ sizes: expect.arrayContaining([{ grams: 1000, chargeC: 212, rows: [row] }]) });
+
+    const created = await call("POST", "/api/roasters", { name: "Test roaster" });
+    const id = (created.body as { id: string }).id;
+    await call("PUT", `/api/roasters/${id}/controls`, {
+      controls: [{ id: null, name: "Heat", unit: "%", min: 0, max: 100, step: 5 }],
+    });
+    await call("PUT", `/api/roasters/${id}/sizes/500`, { chargeC: null, rows: null });
+    const deleted = await call("DELETE", `/api/machines/${id}`);
+    expect(deleted.body).toEqual({ deletedMachineId: id });
+    expect((await call("GET", `/api/roasters/${id}`)).response.status).toBe(404);
+  });
+});
+
 describe("Cloudflare runtime roasting loop", () => {
   it("keeps editable machine identity and delete safety in the D1 REST path", async () => {
     let app = await createWorkerRoastLogApp(env);

@@ -201,7 +201,8 @@ export class D1CoreRoastRepository {
         "This roaster is attached to logged roasts. Retire it instead of deleting it.",
       );
     const changed = await run(this.db, "DELETE FROM machines WHERE id = ?", id);
-    if (changed.meta.changes !== 1) throw new Error(`No machine ${id}.`);
+    // D1 counts the rows a cascade removes too, so only zero means nothing was there.
+    if (changed.meta.changes === 0) throw new Error(`No machine ${id}.`);
   }
 
   async context(): Promise<RoastContext> {

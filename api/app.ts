@@ -23,6 +23,10 @@ import { createRoastEventRestHandler } from "./roast-events/rest";
 import { SqliteRoastEventRepository } from "./roast-events/sqlite-repository";
 import { createWorklistRestHandler } from "./worklist/rest";
 import { routeOwner, type HandlerOwner } from "./routes";
+import { DatabaseSync } from "node:sqlite";
+import { ROASTER_SCHEMA, ROASTER_SEEDED_COLUMN, createRoasterRepository } from "./roasters/repository";
+import { createRoasterRestHandler } from "./roasters/rest";
+import { addColumnIfMissing, createSqliteStore } from "./sqlite-store";
 
 /**
  * THE COMPOSITION ROOT. One database file, one artifact directory, one graph.
@@ -95,6 +99,12 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     });
   profiles.seed(authoredStartingProfiles(M10_CONFIG));
 
+  // Repositories written against the shared store share this one connection.
+  const database = new DatabaseSync(paths.databasePath);
+  database.exec(ROASTER_SCHEMA);
+  addColumnIfMissing(database, "machines", "roaster_seeded", ROASTER_SEEDED_COLUMN);
+  const store = createSqliteStore(database);
+
   const empiricalService = createEmpiricalService(empiricalRepository);
   const artifacts = new FilesystemArtifactStore(paths.artifactRoot);
 
@@ -121,6 +131,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     catalogue,
     lots: greenLots,
     roasts,
+    roasters: createRoasterRestHandler(createRoasterRepository(store)),
   };
 
   const handle = async (request: Request): Promise<Response> => {
@@ -147,6 +158,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     close: () => {
       // Reverse construction order, so a repository never outlives one that
       // shares its file.
+      database.close();
       profiles.close();
       eventRepository.close();
       core.close();

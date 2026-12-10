@@ -13,7 +13,8 @@ export type RouteOwner =
   | "review"
   | "catalogue"
   | "lots"
-  | "roasts";
+  | "roasts"
+  | "roasters";
 
 /** Every owner except health, which each runtime answers itself. */
 export type HandlerOwner = Exclude<RouteOwner, "health">;
@@ -33,6 +34,7 @@ const ROUTES: ReadonlyArray<readonly [RouteOwner, RegExp]> = [
   ["catalogue", /^\/api\/plans\/(resolve|starting-points)$/],
   ["lots", /^\/api\/lots(\/[^/]+)?$/],
   ["roasts", /^\/api\/roasts(\/[^/]+)?$/],
+  ["roasters", /^\/api\/roasters(\/[^/]+(\/controls|\/sizes\/\d+)?)?$/],
 ];
 
 export const routeOwner = (path: string): RouteOwner | null =>

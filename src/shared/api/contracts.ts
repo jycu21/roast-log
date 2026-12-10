@@ -1984,3 +1984,63 @@ export type RecordCuppingRequest = z.infer<typeof RecordCuppingRequestSchema>;
 export type RoastApproval = z.infer<typeof RoastApprovalSchema>;
 export type CuppingOutcome = z.infer<typeof CuppingOutcomeSchema>;
 export type Health = z.infer<typeof HealthSchema>;
+
+/* -- Roasters: controls, batch sizes and default run sheets ---------------- */
+
+export const SheetTimeSchema = z.object({
+  kind: z.enum(["CLOCK", "FC"]),
+  seconds: z.number().int().nonnegative(),
+});
+
+export const RunSheetRowSchema = z.object({
+  id: z.string().min(1),
+  time: SheetTimeSchema,
+  stage: z.string(),
+  watchFor: z.string(),
+  /** Keyed by control id. Null holds the previous setting. */
+  settings: z.record(z.string(), z.number().nullable()),
+});
+
+export const RoasterControlSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().trim().min(1),
+  unit: z.string().trim(),
+  min: z.number().nullable(),
+  max: z.number().nullable(),
+  step: z.number().positive(),
+});
+export type RoasterControl = z.infer<typeof RoasterControlSchema>;
+
+export const RoasterSizeSchema = z.object({
+  grams: z.number().int().positive(),
+  chargeC: z.number().nullable(),
+  /** Null until a default run sheet is saved for this size. */
+  rows: z.array(RunSheetRowSchema).nullable(),
+});
+export type RoasterSize = z.infer<typeof RoasterSizeSchema>;
+
+export const RoasterSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  controls: z.array(RoasterControlSchema),
+  /** Largest first. */
+  sizes: z.array(RoasterSizeSchema),
+});
+export type Roaster = z.infer<typeof RoasterSchema>;
+
+export const CreateRoasterRequestSchema = z.object({ name: z.string().trim().min(1) });
+
+/** The whole list, in order. A control without an id is new. */
+export const SaveControlsRequestSchema = z.object({
+  controls: z.array(RoasterControlSchema.extend({ id: z.string().min(1).nullable() }))
+    .refine((controls) => controls.every((c) => c.min === null || c.max === null || c.min <= c.max), {
+      message: "A control's min must not be above its max.",
+    }),
+});
+export type SaveControlsRequest = z.infer<typeof SaveControlsRequestSchema>;
+
+export const SaveSizeRequestSchema = z.object({
+  chargeC: z.number().nullable(),
+  rows: z.array(RunSheetRowSchema).nullable(),
+});
+export type SaveSizeRequest = z.infer<typeof SaveSizeRequestSchema>;

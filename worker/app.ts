@@ -9,6 +9,9 @@ import { createGreenLotRestHandler } from "../api/lots/rest";
 import { createRoastEventRestHandler } from "../api/roast-events/rest";
 import { createWorklistRestHandler } from "../api/worklist/rest";
 import { routeOwner, type HandlerOwner } from "../api/routes";
+import { createRoasterRepository } from "../api/roasters/repository";
+import { createRoasterRestHandler } from "../api/roasters/rest";
+import { createD1Store } from "./d1-store";
 import { D1CoreRoastRepository } from "./d1-core-roast-repository";
 import { D1EmpiricalRepository, createD1EmpiricalService } from "./d1-empirical-repository";
 import { D1GreenLotRepository } from "./d1-lot-repository";
@@ -56,6 +59,7 @@ export const createWorkerRoastLogApp = async (env: Env): Promise<WorkerRoastLogA
 
   const handlers: Record<HandlerOwner, (request: Request) => Promise<Response>> = {
     cupping, worklist, events, review, catalogue, lots: greenLots, roasts,
+    roasters: createRoasterRestHandler(createRoasterRepository(createD1Store(env.DB))),
   };
 
   return {
