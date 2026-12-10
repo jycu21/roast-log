@@ -16,6 +16,6 @@ export const SearchIcon = ({ size = 22, stroke = "#17160F", weight = 1.6 }: { si
 export const AccountIcon = () => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#17160F" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>
 );
-export const PlusIcon = () => (
-  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#17160F" strokeWidth="1.4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+export const PlusIcon = ({ size = 40 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#17160F" strokeWidth="1.4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
 );

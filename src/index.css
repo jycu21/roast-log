@@ -530,6 +530,22 @@ body {
   .poster button, .poster input, .poster textarea, .poster select { font-family: inherit; }
   .nav { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 14px; border-radius: 3px; font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
   .poster .nav:hover { background: var(--line-soft); color: var(--ink-text); }
+  .shell { padding: 24px 32px 56px; }
+  .shell-header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 40px; }
+  .shell-icons { margin-left: auto; display: flex; gap: 6px; }
+  .shell-nav { flex: 1 1 200px; max-width: 232px; display: flex; flex-direction: column; gap: 4px; }
+  .nav-add { margin-top: 20px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 3px; border: 1px solid var(--ink-text); font-size: 14px; font-weight: 500; }
+  .phone-only { display: none !important; }
+  /* Phones: the sections become a bar pinned to the bottom, so they cost one row instead of a screenful. */
+  @media (max-width: 760px) {
+    .shell { padding: 20px 16px calc(56px + 40px + env(safe-area-inset-bottom)); }
+    .shell-header { column-gap: 8px; }
+    .shell-icons { gap: 0; }
+    .shell-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; max-width: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding-bottom: env(safe-area-inset-bottom); background: var(--paper); border-top: 1px solid var(--ink-text); }
+    .shell-nav .nav { flex-direction: column; justify-content: center; gap: 4px; height: 56px; padding: 0 2px; border-radius: 0; letter-spacing: .02em; text-align: center; }
+    .shell-nav .nav-add { display: none; }
+    .phone-only { display: flex !important; }
+  }
   .lbl { font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; font-weight: 500; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
   /* The log's list and photo panel sit side by side; on a narrow screen they stack and the resize handle goes. */
   .log-panes { display: flex; align-items: flex-start; gap: 4px; }

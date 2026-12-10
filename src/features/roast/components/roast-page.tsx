@@ -152,7 +152,7 @@ function RoastView({
             </div>
             {cupping === null ? null : (
               <>
-                <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 12 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 12 }}>
                   <span style={{ fontSize: 96, lineHeight: 0.8, fontWeight: 500, letterSpacing: "-.05em" }}>{scoreText(cupping.score)}</span>
                   <span style={{ fontSize: 12, fontWeight: 500, letterSpacing: ".05em", textAlign: "right" }}>SCA<br />SCORE</span>
                 </div>

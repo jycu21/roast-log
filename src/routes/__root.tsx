@@ -5,14 +5,15 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { CurrentRoasterProvider } from "../shared/roaster/current-roaster";
-import { AccountIcon, BeanIcon, CupIcon, LogIcon, RoasterIcon, SearchIcon } from "../shared/ui/poster/icons";
+import { AccountIcon, BeanIcon, CupIcon, LogIcon, PlusIcon, RoasterIcon, SearchIcon } from "../shared/ui/poster/icons";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
 import { RouteNotFound } from "../shared/ui/route-states";
 
 /**
- * The poster shell: wordmark, roaster switcher and two icon buttons across the
- * top; four sections and "Add green lot" down the left. `match` is wider than
- * `to` so a detail page keeps its section lit.
+ * The poster shell: wordmark and icon buttons across the top; four sections and
+ * "Add green lot" down the left. On a phone the sections become a bar pinned to
+ * the bottom and "Add green lot" moves to a header button (see `.shell-nav` in
+ * index.css). `match` is wider than `to` so a detail page keeps its section lit.
  */
 const SECTIONS = [
   { to: "/", label: "Roast log", Icon: LogIcon, match: /^\/($|roasts(?!\/[^/]+\/cupping)|plans\/[^/]+\/record)/ },
@@ -47,14 +48,17 @@ function ApplicationShell() {
 
   return (
     <div
-      className="poster"
-      style={{ boxSizing: "border-box", maxWidth: 1440, margin: "0 auto", padding: "24px 32px 56px", display: "flex", flexDirection: "column", gap: 28 }}
+      className="poster shell"
+      style={{ boxSizing: "border-box", maxWidth: 1440, margin: "0 auto", display: "flex", flexDirection: "column", gap: 28 }}
     >
-      <header style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "16px 40px" }}>
+      <header className="shell-header">
         <Link to="/" style={{ fontSize: 26, fontWeight: 700, letterSpacing: "-.03em" }}>
           ROAST LOG
         </Link>
-        <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+        <div className="shell-icons">
+          <Link to="/green-lots/new" aria-label="Add green lot" className="phone-only" style={iconButton}>
+            <PlusIcon size={22} />
+          </Link>
           <Link to="/" hash="search" aria-label="Search" style={iconButton}>
             <SearchIcon />
           </Link>
@@ -64,7 +68,7 @@ function ApplicationShell() {
         </div>
       </header>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 32, alignItems: "flex-start" }}>
-        <nav aria-label="Main" style={{ flex: "1 1 200px", maxWidth: 232, display: "flex", flexDirection: "column", gap: 4 }}>
+        <nav aria-label="Main" className="shell-nav">
           {SECTIONS.map(({ to, label, Icon, match }) => {
             const active = match.test(pathname);
             return (
@@ -80,10 +84,7 @@ function ApplicationShell() {
               </Link>
             );
           })}
-          <Link
-            to="/green-lots/new"
-            style={{ marginTop: 20, height: 44, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 3, border: "1px solid var(--ink-text)", fontSize: 14, fontWeight: 500 }}
-          >
+          <Link to="/green-lots/new" className="nav-add">
             Add green lot
           </Link>
         </nav>

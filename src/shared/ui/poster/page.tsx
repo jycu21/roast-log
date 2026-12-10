@@ -33,7 +33,7 @@ export function PageBand({
     >
       <div style={{ display: "flex", flexDirection: "column", gap }}>
         {above}
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 18 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: "4px 18px" }}>
           <h1 style={{ margin: 0, fontSize: 64, lineHeight: 0.9, fontWeight: 500, letterSpacing: "-.045em" }}>{title}</h1>
           {note === undefined ? null : <span className="lbl" style={{ paddingTop: 8 }}>{note}</span>}
         </div>

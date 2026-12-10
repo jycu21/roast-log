@@ -41,5 +41,7 @@ describe("the shell", () => {
     renderApp("/roasters");
     expect(await screen.findByRole("link", { name: "Search" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Account" })).toBeInTheDocument();
+    const header = within(screen.getByRole("banner"));
+    expect(header.getByRole("link", { name: "Add green lot" })).toHaveAttribute("href", "/green-lots/new");
   });
 });

@@ -366,12 +366,12 @@ function AttributeRow({ name, value, missing, onPick }: { name: string; value: n
   return (
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px 16px", padding: "10px 0", borderTop: "1px solid var(--line-soft)" }}>
       <span style={{ width: 120, fontSize: 16, fontWeight: 500, ...(missing ? { color: "var(--error)" } : {}) }}>{name}</span>
-      <div role="radiogroup" aria-label={name} aria-invalid={missing || undefined} style={{ display: "flex", gap: 4, flex: 1, minWidth: 300 }}>
+      <div role="radiogroup" aria-label={name} aria-invalid={missing || undefined} style={{ display: "flex", gap: 4, flex: "1 1 260px", minWidth: 0 }}>
         {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => {
           const on = value === n;
           return (
             <button key={n} type="button" role="radio" aria-checked={on} onClick={() => onPick(n)}
-              style={{ flex: 1, height: 44, minWidth: 30, border: 0, borderRadius: 2, fontSize: 15, fontWeight: 500, cursor: "pointer", fontFamily: "inherit",
+              style={{ flex: 1, height: 44, minWidth: 0, border: 0, borderRadius: 2, fontSize: 15, fontWeight: 500, cursor: "pointer", fontFamily: "inherit",
                 background: on ? "var(--ink-text)" : value !== null && n < value ? "var(--lime-soft)" : "var(--paper)", color: on ? "var(--paper)" : "var(--ink-text)" }}>
               {n}
             </button>
