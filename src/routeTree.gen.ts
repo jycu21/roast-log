@@ -15,7 +15,7 @@ import { Route as RoastsRouteRouteImport } from './routes/roasts/route'
 import { Route as WorklistRouteImport } from './routes/worklist'
 import { Route as GreenLotsIndexRouteImport } from './routes/green-lots/index'
 import { Route as GreenLotsLotIdRouteImport } from './routes/green-lots/$lotId'
-import { Route as GreenLotsNewRouteImport } from './routes/green-lots/new'
+import { Route as GreenLotsNewRouteImport } from './routes/green-lots_.new'
 import { Route as RoastersIndexRouteImport } from './routes/roasters/index'
 import { Route as RoastsIndexRouteImport } from './routes/roasts/index'
 import { Route as RoastsRoastIdRouteImport } from './routes/roasts/$roastId'
@@ -57,9 +57,9 @@ const GreenLotsLotIdRoute = GreenLotsLotIdRouteImport.update({
   getParentRoute: () => GreenLotsRouteRoute,
 } as any)
 const GreenLotsNewRoute = GreenLotsNewRouteImport.update({
-  id: '/new',
-  path: '/new',
-  getParentRoute: () => GreenLotsRouteRoute,
+  id: '/green-lots_/new',
+  path: '/green-lots/new',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const RoastersIndexRoute = RoastersIndexRouteImport.update({
   id: '/roasters/',
@@ -148,7 +148,7 @@ export interface FileRoutesById {
   '/roasts': typeof RoastsRouteRouteWithChildren
   '/worklist': typeof WorklistRoute
   '/green-lots/$lotId': typeof GreenLotsLotIdRoute
-  '/green-lots/new': typeof GreenLotsNewRoute
+  '/green-lots_/new': typeof GreenLotsNewRoute
   '/roasts/$roastId': typeof RoastsRoastIdRouteWithChildren
   '/roasts/plan': typeof RoastsPlanRoute
   '/green-lots/': typeof GreenLotsIndexRoute
@@ -202,7 +202,7 @@ export interface FileRouteTypes {
     | '/roasts'
     | '/worklist'
     | '/green-lots/$lotId'
-    | '/green-lots/new'
+    | '/green-lots_/new'
     | '/roasts/$roastId'
     | '/roasts/plan'
     | '/green-lots/'
@@ -220,6 +220,7 @@ export interface RootRouteChildren {
   GreenLotsRouteRoute: typeof GreenLotsRouteRouteWithChildren
   RoastsRouteRoute: typeof RoastsRouteRouteWithChildren
   WorklistRoute: typeof WorklistRoute
+  GreenLotsNewRoute: typeof GreenLotsNewRoute
   RoastersIndexRoute: typeof RoastersIndexRoute
 }
 
@@ -267,12 +268,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GreenLotsLotIdRouteImport
       parentRoute: typeof GreenLotsRouteRoute
     }
-    '/green-lots/new': {
-      id: '/green-lots/new'
-      path: '/new'
+    '/green-lots_/new': {
+      id: '/green-lots_/new'
+      path: '/green-lots/new'
       fullPath: '/green-lots/new'
       preLoaderRoute: typeof GreenLotsNewRouteImport
-      parentRoute: typeof GreenLotsRouteRoute
+      parentRoute: typeof rootRouteImport
     }
     '/roasters/': {
       id: '/roasters/'
@@ -342,13 +343,11 @@ declare module '@tanstack/react-router' {
 
 interface GreenLotsRouteRouteChildren {
   GreenLotsLotIdRoute: typeof GreenLotsLotIdRoute
-  GreenLotsNewRoute: typeof GreenLotsNewRoute
   GreenLotsIndexRoute: typeof GreenLotsIndexRoute
 }
 
 const GreenLotsRouteRouteChildren: GreenLotsRouteRouteChildren = {
   GreenLotsLotIdRoute: GreenLotsLotIdRoute,
-  GreenLotsNewRoute: GreenLotsNewRoute,
   GreenLotsIndexRoute: GreenLotsIndexRoute,
 }
 
@@ -397,6 +396,7 @@ const rootRouteChildren: RootRouteChildren = {
   GreenLotsRouteRoute: GreenLotsRouteRouteWithChildren,
   RoastsRouteRoute: RoastsRouteRouteWithChildren,
   WorklistRoute: WorklistRoute,
+  GreenLotsNewRoute: GreenLotsNewRoute,
   RoastersIndexRoute: RoastersIndexRoute,
 }
 export const routeTree = rootRouteImport

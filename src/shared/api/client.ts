@@ -73,6 +73,10 @@ import {
   type RoastListRequest,
   type SetRoastExecutionRequest,
   CreateRoasterRequestSchema,
+  LotListSchema,
+  LotSchema,
+  SaveLotRequestSchema,
+  type LotFields,
   RoasterSchema,
   SaveControlsRequestSchema,
   SaveSizeRequestSchema,
@@ -241,6 +245,24 @@ export const api = {
   tastingNotes: () => request("/tasting-notes", z.string().array()),
 
   machines: () => request("/machines", MachineSchema.array()),
+
+  /* -- Green lots, as the poster screens edit them ----------------------- */
+
+  greenLots: () => request("/green-lots", LotListSchema),
+
+  greenLot: (lotId: string) => request(`/green-lots/${encodeURIComponent(lotId)}`, LotSchema),
+
+  createGreenLot: (body: LotFields) =>
+    request("/green-lots", LotSchema, {
+      method: "POST",
+      body: JSON.stringify(parseOrThrow(SaveLotRequestSchema, body, "createGreenLot body")),
+    }),
+
+  saveGreenLot: (lotId: string, body: LotFields) =>
+    request(`/green-lots/${encodeURIComponent(lotId)}`, LotSchema, {
+      method: "PUT",
+      body: JSON.stringify(parseOrThrow(SaveLotRequestSchema, body, "saveGreenLot body")),
+    }),
 
   /* -- Roasters: controls, sizes, default run sheets ---------------------- */
 

@@ -522,6 +522,8 @@ body {
 }
 
 @layer components {
+  /* The design leaves line height at the browser default. */
+  .poster { line-height: normal; }
   .poster a { color: var(--ink-text); text-decoration: none; }
   .poster a:hover { color: var(--green-hover); }
   .poster button, .poster input, .poster textarea, .poster select { font-family: inherit; }

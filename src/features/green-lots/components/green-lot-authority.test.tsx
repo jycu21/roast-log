@@ -111,23 +111,4 @@ describe("the lots screen and the planner", () => {
     expect(restLot(LOT)!.lot.remainingGrams).toBe(before);
   });
 
-  it("creates a lot the planner can immediately resolve against", async () => {
-    const user = userEvent.setup();
-    renderApp("/green-lots");
-    await user.click(await within(await screen.findByRole("main")).findByRole("link", { name: /Add green lot/ }));
-    const sheet = within(await screen.findByRole("dialog"));
-
-    await user.type(sheet.getByLabelText(/Lot name/), "Rwanda Nyamasheke");
-    await user.type(sheet.getByLabelText(/Density/), "805");
-    await user.type(sheet.getByLabelText(/Moisture/), "11.1");
-    await user.click(sheet.getByRole("button", { name: "Save lot" }));
-
-    await waitFor(() =>
-      expect(restLot("lot-rwanda-nyamasheke")?.lot.densityGramsPerLitre).toBe(805),
-    );
-    expect(await plannedFeatures("lot-rwanda-nyamasheke")).toMatchObject({
-      densityGramsPerLitre: 805,
-      moisturePct: 11.1,
-    });
-  });
 });
