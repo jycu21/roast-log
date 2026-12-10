@@ -10,6 +10,7 @@ import {
   resolveSheetTime,
   whyLine,
   type RunSheetRow,
+  type SheetTime,
 } from "./run-sheet";
 
 describe("parseSheetTime", () => {
@@ -64,6 +65,8 @@ const CONTROLS = [
   { id: "drum", label: "Drum" },
 ];
 
+const t = (text: string): SheetTime => parseSheetTime(text)!;
+
 const row = (
   id: string,
   time: string,
@@ -71,7 +74,7 @@ const row = (
   settings: Record<string, number | null>,
 ): RunSheetRow => ({
   id,
-  time,
+  time: t(time),
   stage,
   watchFor: "",
   settings: { ...Object.fromEntries(CONTROLS.map((c) => [c.id, null])), ...settings },
@@ -97,18 +100,18 @@ describe("diffRunSheet", () => {
   it("marks the exact cells that changed, with their old values", () => {
     const edited = PROFILE.map((r) =>
       r.id === "maillard"
-        ? { ...r, time: "6:20" }
+        ? { ...r, time: t("6:20") }
         : r.id === "dev"
           ? { ...r, settings: { ...r.settings, heater: 45 } }
           : r.id === "drop"
-            ? { ...r, time: "FC+1:20" }
+            ? { ...r, time: t("FC+1:20") }
             : r,
     );
     const diff = diffRunSheet(PROFILE, edited, CONTROLS);
     const byId = Object.fromEntries(diff.rows.map((r) => [r.row.id, r]));
-    expect(byId.maillard!.timeWas).toBe("6:30");
+    expect(byId.maillard!.timeWas).toEqual(t("6:30"));
     expect(byId.dev!.settingsWas).toEqual({ heater: 40 });
-    expect(byId.drop!.timeWas).toBe("FC+1:10");
+    expect(byId.drop!.timeWas).toEqual(t("FC+1:10"));
     expect(byId.charge!.status).toBe("SAME");
     expect(diff.changes).toHaveLength(3);
   });
@@ -122,7 +125,7 @@ describe("diffRunSheet", () => {
     const diff = diffRunSheet(PROFILE, edited, CONTROLS);
     const added = diff.rows.find((r) => r.row.id === "extra")!;
     expect(added.status).toBe("ADDED");
-    expect(diff.changes).toEqual([{ kind: "ADDED", rowId: "extra", time: "FC+1:00" }]);
+    expect(diff.changes).toEqual([{ kind: "ADDED", rowId: "extra", time: t("FC+1:00") }]);
   });
 
   it("reports a planned setting left blank as skipped", () => {
@@ -130,29 +133,29 @@ describe("diffRunSheet", () => {
       r.id === "dev" ? { ...r, settings: { ...r.settings, heater: null } } : r,
     );
     expect(diffRunSheet(PROFILE, edited, CONTROLS).changes).toEqual([
-      { kind: "SKIPPED", rowId: "dev", controlId: "heater", value: 40, time: "FC+0:40" },
+      { kind: "SKIPPED", rowId: "dev", controlId: "heater", value: 40, time: t("FC+0:40") },
     ]);
   });
 
   it("reports every setting of a removed row as skipped", () => {
     const edited = PROFILE.filter((r) => r.id !== "fc");
     expect(diffRunSheet(PROFILE, edited, CONTROLS).changes).toEqual([
-      { kind: "SKIPPED", rowId: "fc", controlId: "heater", value: 50, time: "8:36" },
-      { kind: "SKIPPED", rowId: "fc", controlId: "airflow", value: 5, time: "8:36" },
+      { kind: "SKIPPED", rowId: "fc", controlId: "heater", value: 50, time: t("8:36") },
+      { kind: "SKIPPED", rowId: "fc", controlId: "airflow", value: 5, time: t("8:36") },
     ]);
   });
 
   it("measures a move across clock and FC+ times when first crack is known", () => {
-    const edited = PROFILE.map((r) => (r.id === "drop" ? { ...r, time: "9:56" } : r));
+    const edited = PROFILE.map((r) => (r.id === "drop" ? { ...r, time: t("9:56") } : r));
     // FC at 8:34: FC+1:10 is 9:44, so 9:56 is 12 s later.
     const [change] = diffRunSheet(PROFILE, edited, CONTROLS, { firstCrackSeconds: 514 }).changes;
-    expect(change).toEqual({ kind: "MOVED", rowId: "drop", seconds: 12, was: "FC+1:10", now: "9:56" });
+    expect(change).toEqual({ kind: "MOVED", rowId: "drop", seconds: 12, was: t("FC+1:10"), now: t("9:56") });
   });
 
   it("still reports a move it cannot measure", () => {
-    const edited = PROFILE.map((r) => (r.id === "drop" ? { ...r, time: "9:56" } : r));
+    const edited = PROFILE.map((r) => (r.id === "drop" ? { ...r, time: t("9:56") } : r));
     const [change] = diffRunSheet(PROFILE, edited, CONTROLS).changes;
-    expect(change).toEqual({ kind: "MOVED", rowId: "drop", seconds: null, was: "FC+1:10", now: "9:56" });
+    expect(change).toEqual({ kind: "MOVED", rowId: "drop", seconds: null, was: t("FC+1:10"), now: t("9:56") });
   });
 });
 
@@ -165,12 +168,12 @@ describe("change lines", () => {
     );
 
   it("words a move from the template", () => {
-    const edited = PROFILE.map((r) => (r.id === "maillard" ? { ...r, time: "6:20" } : r));
+    const edited = PROFILE.map((r) => (r.id === "maillard" ? { ...r, time: t("6:20") } : r));
     expect(lines(edited)).toEqual(["Moved 10 s earlier (was 6:30 in profile)"]);
   });
 
   it("words a later move from the template", () => {
-    const edited = PROFILE.map((r) => (r.id === "drop" ? { ...r, time: "FC+1:20" } : r));
+    const edited = PROFILE.map((r) => (r.id === "drop" ? { ...r, time: t("FC+1:20") } : r));
     expect(lines(edited)).toEqual(["Moved 10 s later (was FC+1:10 in profile)"]);
   });
 
@@ -202,7 +205,7 @@ describe("change lines", () => {
   });
 
   it("falls back to the setting template for a move it cannot measure", () => {
-    const edited = PROFILE.map((r) => (r.id === "drop" ? { ...r, time: "9:56" } : r));
+    const edited = PROFILE.map((r) => (r.id === "drop" ? { ...r, time: t("9:56") } : r));
     expect(lines(edited)).toEqual(["Time: FC+1:10 → 9:56"]);
   });
 

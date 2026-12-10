@@ -51,7 +51,8 @@ export interface RunSheetControl {
 export interface RunSheetRow {
   /** Stable across edits, so a row can be matched to the row it came from. */
   id: string;
-  time: string;
+  /** Parsed once where it is typed; a sheet never holds an unparsed time. */
+  time: SheetTime;
   stage: string;
   watchFor: string;
   /** Keyed by control id. Null holds the previous setting. */
@@ -59,17 +60,17 @@ export interface RunSheetRow {
 }
 
 export type RunSheetChange =
-  | { kind: "MOVED"; rowId: string; seconds: number | null; was: string; now: string }
+  | { kind: "MOVED"; rowId: string; seconds: number | null; was: SheetTime; now: SheetTime }
   /** `was` is null when nothing earlier in the source set this control. */
   | { kind: "SETTING"; rowId: string; controlId: string; was: number | null; now: number }
-  | { kind: "SKIPPED"; rowId: string; controlId: string; value: number; time: string }
-  | { kind: "ADDED"; rowId: string; time: string };
+  | { kind: "SKIPPED"; rowId: string; controlId: string; value: number; time: SheetTime }
+  | { kind: "ADDED"; rowId: string; time: SheetTime };
 
 export interface RowDiff {
   row: RunSheetRow;
   status: "SAME" | "CHANGED" | "ADDED";
   /** The source's time, when this row's time differs from it. */
-  timeWas: string | null;
+  timeWas: SheetTime | null;
   /** The source's value for each control whose value differs. */
   settingsWas: Record<string, number | null>;
 }
@@ -79,14 +80,14 @@ export interface RunSheetDiff {
   changes: RunSheetChange[];
 }
 
+export const sameSheetTime = (a: SheetTime, b: SheetTime): boolean =>
+  a.kind === b.kind && a.seconds === b.seconds;
+
 const movedSeconds = (
-  was: string,
-  now: string,
+  from: SheetTime,
+  to: SheetTime,
   firstCrackSeconds: number | null,
 ): number | null => {
-  const from = parseSheetTime(was);
-  const to = parseSheetTime(now);
-  if (!from || !to) return null;
   if (from.kind === to.kind) return to.seconds - from.seconds;
   const a = resolveSheetTime(from, firstCrackSeconds);
   const b = resolveSheetTime(to, firstCrackSeconds);
@@ -150,7 +151,7 @@ export const diffRunSheet = (
       changes.push({ kind: "ADDED", rowId: row.id, time: row.time });
       continue;
     }
-    const timeWas = was.time.trim() === row.time.trim() ? null : was.time;
+    const timeWas = sameSheetTime(was.time, row.time) ? null : was.time;
     if (timeWas !== null)
       changes.push({
         kind: "MOVED",
@@ -191,8 +192,8 @@ const labelOf = (controls: readonly RunSheetControl[], id: string): string =>
 const direction = (seconds: number): string => (seconds < 0 ? "earlier" : "later");
 
 /** Template: Moved {n} s {earlier/later} (was {old time} in {source}) */
-export const movedLine = (seconds: number, was: string, source: string): string =>
-  `Moved ${Math.abs(seconds)} s ${direction(seconds)} (was ${was} in ${source})`;
+export const movedLine = (seconds: number, was: SheetTime, source: string): string =>
+  `Moved ${Math.abs(seconds)} s ${direction(seconds)} (was ${formatSheetTime(was)} in ${source})`;
 
 /** Template: {Control}: {old} → {new} */
 export const settingLine = (control: string, was: string | number, now: string | number): string =>
@@ -202,8 +203,8 @@ export const settingLine = (control: string, was: string | number, now: string |
 export const addedLine = (source: string): string => `Added (not in ${source})`;
 
 /** Template: Skipped (was {Control} {value} at {time}) */
-export const skippedLine = (control: string, value: number, time: string): string =>
-  `Skipped (was ${control} ${value} at ${time})`;
+export const skippedLine = (control: string, value: number, time: SheetTime): string =>
+  `Skipped (was ${control} ${value} at ${formatSheetTime(time)})`;
 
 /** Template: {n} s {earlier/later} than planned. Null when on time. */
 export const milestoneOffsetLine = (actualSeconds: number, plannedSeconds: number): string | null => {
@@ -231,7 +232,7 @@ export const changeLine = (
   switch (change.kind) {
     case "MOVED":
       return change.seconds === null
-        ? settingLine(TIME_LABEL, change.was, change.now)
+        ? settingLine(TIME_LABEL, formatSheetTime(change.was), formatSheetTime(change.now))
         : movedLine(change.seconds, change.was, source);
     case "SETTING":
       return settingLine(labelOf(controls, change.controlId), change.was ?? EMPTY, change.now);
