@@ -59,8 +59,8 @@ describe("formatClock", () => {
 });
 
 const CONTROLS = [
-  { id: "heat", label: "Heat" },
-  { id: "air", label: "Air" },
+  { id: "heater", label: "Heat" },
+  { id: "airflow", label: "Air" },
   { id: "drum", label: "Drum" },
 ];
 
@@ -74,17 +74,17 @@ const row = (
   time,
   stage,
   watchFor: "",
-  settings: { heat: null, air: null, drum: null, ...settings },
+  settings: { ...Object.fromEntries(CONTROLS.map((c) => [c.id, null])), ...settings },
 });
 
 const PROFILE: RunSheetRow[] = [
-  row("charge", "0:00", "Charge", { heat: 70, air: 2, drum: 6 }),
-  row("tp", "1:30", "Turning point", { heat: 80 }),
-  row("dry", "4:45", "Dry end", { air: 3 }),
-  row("maillard", "6:30", "Maillard", { heat: 65 }),
-  row("fc", "8:36", "First crack", { heat: 50, air: 5 }),
-  row("dev", "FC+0:40", "Development", { heat: 40 }),
-  row("drop", "FC+1:10", "Drop", { air: 9 }),
+  row("charge", "0:00", "Charge", { heater: 70, airflow: 2, drum: 6 }),
+  row("tp", "1:30", "Turning point", { heater: 80 }),
+  row("dry", "4:45", "Dry end", { airflow: 3 }),
+  row("maillard", "6:30", "Maillard", { heater: 65 }),
+  row("fc", "8:36", "First crack", { heater: 50, airflow: 5 }),
+  row("dev", "FC+0:40", "Development", { heater: 40 }),
+  row("drop", "FC+1:10", "Drop", { airflow: 9 }),
 ];
 
 describe("diffRunSheet", () => {
@@ -99,7 +99,7 @@ describe("diffRunSheet", () => {
       r.id === "maillard"
         ? { ...r, time: "6:20" }
         : r.id === "dev"
-          ? { ...r, settings: { ...r.settings, heat: 45 } }
+          ? { ...r, settings: { ...r.settings, heater: 45 } }
           : r.id === "drop"
             ? { ...r, time: "FC+1:20" }
             : r,
@@ -107,7 +107,7 @@ describe("diffRunSheet", () => {
     const diff = diffRunSheet(PROFILE, edited, CONTROLS);
     const byId = Object.fromEntries(diff.rows.map((r) => [r.row.id, r]));
     expect(byId.maillard!.timeWas).toBe("6:30");
-    expect(byId.dev!.settingsWas).toEqual({ heat: 40 });
+    expect(byId.dev!.settingsWas).toEqual({ heater: 40 });
     expect(byId.drop!.timeWas).toBe("FC+1:10");
     expect(byId.charge!.status).toBe("SAME");
     expect(diff.changes).toHaveLength(3);
@@ -116,7 +116,7 @@ describe("diffRunSheet", () => {
   it("marks a row that is not in the source as added", () => {
     const edited = [
       ...PROFILE.slice(0, 6),
-      row("extra", "FC+1:00", "Development", { air: 6 }),
+      row("extra", "FC+1:00", "Development", { airflow: 6 }),
       PROFILE[6]!,
     ];
     const diff = diffRunSheet(PROFILE, edited, CONTROLS);
@@ -127,18 +127,18 @@ describe("diffRunSheet", () => {
 
   it("reports a planned setting left blank as skipped", () => {
     const edited = PROFILE.map((r) =>
-      r.id === "dev" ? { ...r, settings: { ...r.settings, heat: null } } : r,
+      r.id === "dev" ? { ...r, settings: { ...r.settings, heater: null } } : r,
     );
     expect(diffRunSheet(PROFILE, edited, CONTROLS).changes).toEqual([
-      { kind: "SKIPPED", rowId: "dev", controlId: "heat", value: 40, time: "FC+0:40" },
+      { kind: "SKIPPED", rowId: "dev", controlId: "heater", value: 40, time: "FC+0:40" },
     ]);
   });
 
   it("reports every setting of a removed row as skipped", () => {
     const edited = PROFILE.filter((r) => r.id !== "fc");
     expect(diffRunSheet(PROFILE, edited, CONTROLS).changes).toEqual([
-      { kind: "SKIPPED", rowId: "fc", controlId: "heat", value: 50, time: "8:36" },
-      { kind: "SKIPPED", rowId: "fc", controlId: "air", value: 5, time: "8:36" },
+      { kind: "SKIPPED", rowId: "fc", controlId: "heater", value: 50, time: "8:36" },
+      { kind: "SKIPPED", rowId: "fc", controlId: "airflow", value: 5, time: "8:36" },
     ]);
   });
 
@@ -176,7 +176,7 @@ describe("change lines", () => {
 
   it("words a setting change from the template", () => {
     const edited = PROFILE.map((r) =>
-      r.id === "dev" ? { ...r, settings: { ...r.settings, heat: 45 } } : r,
+      r.id === "dev" ? { ...r, settings: { ...r.settings, heater: 45 } } : r,
     );
     expect(lines(edited)).toEqual(["Heat: 40 → 45"]);
   });
@@ -184,7 +184,7 @@ describe("change lines", () => {
   it("compares a setting typed into a blank cell with the setting it replaced", () => {
     // Air was blank at Development, so it held 5 from first crack.
     const edited = PROFILE.map((r) =>
-      r.id === "dev" ? { ...r, settings: { ...r.settings, air: 7 } } : r,
+      r.id === "dev" ? { ...r, settings: { ...r.settings, airflow: 7 } } : r,
     );
     expect(lines(edited)).toEqual(["Air: 5 → 7"]);
   });
@@ -192,7 +192,7 @@ describe("change lines", () => {
   it("words added and skipped rows from the templates", () => {
     const edited = [
       ...PROFILE.slice(0, 5),
-      row("extra", "FC+1:00", "Development", { air: 6 }),
+      row("extra", "FC+1:00", "Development", { airflow: 6 }),
       PROFILE[6]!,
     ];
     expect(lines(edited)).toEqual([
