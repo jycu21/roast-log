@@ -108,10 +108,10 @@ export function SettingsChart({
   };
 
   const markers = [
-    milestones.dryEndSeconds === null ? null : { at: milestones.dryEndSeconds, label: `DRY END ${formatClock(milestones.dryEndSeconds)}` },
-    milestones.firstCrackSeconds === null ? null : { at: milestones.firstCrackSeconds, label: `FC ${formatClock(milestones.firstCrackSeconds)}` },
-    milestones.dropSeconds === null ? null : { at: milestones.dropSeconds, label: "DROP" },
-  ].filter((m): m is { at: number; label: string } => m !== null);
+    milestones.dryEndSeconds === null ? null : { at: milestones.dryEndSeconds, label: `DRY END ${formatClock(milestones.dryEndSeconds)}`, after: true },
+    milestones.firstCrackSeconds === null ? null : { at: milestones.firstCrackSeconds, label: `FC ${formatClock(milestones.firstCrackSeconds)}`, after: false },
+    milestones.dropSeconds === null ? null : { at: milestones.dropSeconds, label: "DROP", after: false },
+  ].filter((m): m is { at: number; label: string; after: boolean } => m !== null);
 
   return (
     <svg viewBox={`0 0 1000 ${height}`} role="img" aria-label="Heat, air and drum settings from charge to drop"
@@ -123,7 +123,7 @@ export function SettingsChart({
           </text>
         ))}
         {Array.from({ length: Math.floor(end / 120) + 1 }, (_, i) => i * 120).map((s) => (
-          <text key={s} x={x(s) - (s === 0 ? 4 : 16)} y={height - 6}>{formatClock(s)}</text>
+          <text key={s} x={s === end ? RIGHT : x(s) - (s === 0 ? 4 : 8)} y={height - 6} textAnchor={s === end ? "end" : undefined}>{formatClock(s)}</text>
         ))}
       </g>
       <g aria-hidden="true">
@@ -143,7 +143,9 @@ export function SettingsChart({
         <path d={markers.map((m) => `M${x(m.at)} 14V${height - 24}`).join("")} strokeDasharray="2 4" />
       </g>
       <g fontFamily="Geist,sans-serif" fontSize="11" fill="#17160F">
-        {markers.map((m) => <text key={m.label} x={x(m.at) + 5} y={m.label === "DROP" ? height - 20 : 14} textAnchor={m.label === "DROP" ? "end" : undefined}>{m.label}</text>)}
+        {markers.map((m) => (
+          <text key={m.label} x={x(m.at) + (m.after ? 5 : -5)} y={m.label === "DROP" ? height - 20 : 14} textAnchor={m.after ? undefined : "end"}>{m.label}</text>
+        ))}
       </g>
       {compared.map((other, index) =>
         stepsOf(other.rows, other.firstCrackSeconds).map((steps, c) => (

@@ -473,7 +473,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
           <button type="button" className="btn" disabled={saving} onClick={() => void save()}>Save sheet</button>
         </div>
       </div>
-      <RunSheetTable columns={columns} rows={rows} onChange={setRows} variant="plain" timeWidth={90} stageWidth={150} settingWidth={90} />
+      <RunSheetTable columns={columns} rows={rows} onChange={setRows} variant="plain" timeWidth={90} stageWidth="auto" settingWidth={90} />
       {error ? <p style={errorStyle}>{error}</p> : null}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <button

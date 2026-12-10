@@ -122,7 +122,7 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
         </div>
         <input
           aria-label={`Add a ${TARGETS[key].toLowerCase()} note`}
-          placeholder="Add a tasting note and press Enter"
+          placeholder="Add a note, e.g. apple"
           value={active ? query : ""}
           onFocus={() => focus(key)}
           onChange={(event) => setQuery(event.target.value)}

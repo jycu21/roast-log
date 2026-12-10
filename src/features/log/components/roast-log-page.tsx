@@ -78,7 +78,7 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
   const resize = (next: number) => setWidth(clampPanelWidth(next));
 
   return (
-    <>
+    <div className="log" style={{ display: "contents" }}>
       <PageBand
         title="Roast log"
         gap={8}
@@ -210,7 +210,7 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
           )}
         </div>
       </section>
-    </>
+    </div>
   );
 }
 

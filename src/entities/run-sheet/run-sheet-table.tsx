@@ -147,7 +147,8 @@ export function RunSheetTable<T extends RunSheetRow>({
   diffs?: readonly RowDiff[];
   variant?: "plain" | "edit";
   timeWidth?: number;
-  stageWidth?: number;
+  /** Omit by passing "auto" to let Stage share the free width with Watch for. */
+  stageWidth?: number | "auto";
   settingWidth?: number;
   /** Show the Watch for column. */
   watchFor?: boolean;
@@ -171,7 +172,7 @@ export function RunSheetTable<T extends RunSheetRow>({
         <thead>
           <tr>
             <th className="th" style={{ width: timeWidth }}>Time</th>
-            <th className="th" style={{ width: stageWidth }}>Stage</th>
+            <th className="th" style={stageWidth === "auto" ? undefined : { width: stageWidth }}>Stage</th>
             {watchFor ? <th className="th">Watch for</th> : null}
             {columns.map((column) => (
               <th key={column.id} className="th" style={{ width: settingWidth, textAlign: "center" }}>
@@ -179,7 +180,7 @@ export function RunSheetTable<T extends RunSheetRow>({
               </th>
             ))}
             {extra ? <th className="th" style={extra.width === undefined ? undefined : { width: extra.width }}>{extra.header}</th> : null}
-            {onChange ? <th className="th" style={{ width: 52 }}><span className="vh">Remove</span></th> : null}
+            {onChange ? <th className="th" style={{ width: 44, padding: 0 }}><span className="vh">Remove</span></th> : null}
           </tr>
         </thead>
         <tbody>
@@ -252,7 +253,7 @@ export function RunSheetTable<T extends RunSheetRow>({
                 })}
                 {extra ? <td className="td" style={{ height: rowHeight }}>{extra.cell(row, index, (patch) => update(index, patch))}</td> : null}
                 {onChange ? (
-                  <td className="td" style={{ height: rowHeight }}>
+                  <td className="td" style={{ height: rowHeight, padding: 0 }}>
                     <button
                       type="button"
                       aria-label={`Remove ${row.stage || "step"}`}

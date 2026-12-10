@@ -175,8 +175,12 @@ function PlanEditor({
                   const on = source.kind === start.kind;
                   return (
                     <button key={source.kind} type="button" role="radio" aria-checked={on} onClick={() => pick(source)} style={sourceStyle(on)}>
-                      <span style={{ fontWeight: 500 }}>{source.label}</span>
-                      {source.detail === null ? null : <span style={on ? { fontSize: 12, opacity: 0.75 } : { fontSize: 12, color: "var(--muted)" }}>{source.detail}</span>}
+                      {source.detail === null ? source.label : (
+                        <>
+                          <span style={{ fontWeight: 500 }}>{source.label}</span>
+                          <span style={on ? { fontSize: 12, opacity: 0.75 } : { fontSize: 12, color: "var(--muted)" }}>{source.detail}</span>
+                        </>
+                      )}
                     </button>
                   );
                 })}

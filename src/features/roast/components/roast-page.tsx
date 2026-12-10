@@ -195,7 +195,8 @@ function RoastView({
           {parts.length === 0 ? null : (
             <div style={{ display: "flex", height: 30, borderRadius: 2, overflow: "hidden", fontSize: 12, fontWeight: 500 }}>
               {parts.map((phase) => (
-                <div key={phase.name} style={{ width: `${phase.share * 100}%`, background: PHASE_COLOUR[phase.name], display: "flex", alignItems: "center", padding: "0 10px", whiteSpace: "nowrap", overflow: "hidden" }}>
+                <div key={phase.name} style={{ width: `${phase.share * 100}%`, background: PHASE_COLOUR[phase.name], display: "flex", alignItems: "center",
+                  ...(phase.name === "Dev" ? { padding: "0 8px", color: "var(--ink)", whiteSpace: "nowrap" } : { padding: "0 10px" }) }}>
                   {phaseLabel(phase)}
                 </div>
               ))}

@@ -285,7 +285,7 @@ function RecordEditor({
             timeWidth={92}
             stageWidth={130}
             settingWidth={104}
-            timeNote={(row) => (milestoneOf(row) === null ? null : <span className="lbl">milestone</span>)}
+            timeNote={(row) => (milestoneOf(row) === null ? null : <span className="lbl" style={{ fontSize: 9 }}>milestone</span>)}
             stageNote={(row) =>
               word !== null && diff?.rows.find((d) => d.row.id === row.id)?.status === "ADDED"
                 ? <span className="lbl">{addedLine(word)}</span>
