@@ -16,8 +16,8 @@ import { RouteNotFound } from "../shared/ui/route-states";
  * `to` so a detail page keeps its section lit.
  */
 const SECTIONS = [
-  { to: "/roasts", label: "Roast log", Icon: LogIcon, match: /^\/($|roasts(?!\/[^/]+\/cupping))/ },
-  { to: "/green-lots", label: "Green lots", Icon: BeanIcon, match: /^\/green-lots/ },
+  { to: "/roasts", label: "Roast log", Icon: LogIcon, match: /^\/($|roasts(?!\/[^/]+\/cupping)|plans\/[^/]+\/record)/ },
+  { to: "/green-lots", label: "Green lots", Icon: BeanIcon, match: /^\/(green-lots|plans(?!\/[^/]+\/record))/ },
   { to: "/roasts", label: "Cupping", Icon: CupIcon, match: /^\/roasts\/[^/]+\/cupping/ },
   { to: "/roasters", label: "Roasters", Icon: RoasterIcon, match: /^\/roasters/ },
 ] as const;

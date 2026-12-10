@@ -317,7 +317,7 @@ describe("green lots have one authority", () => {
   it("has green lot screens to check", () => {
     expect(productionFiles.length).toBeGreaterThan(4);
     expect(productionFiles).toContain(
-      "src/features/green-lots/components/green-lot-sheet.tsx",
+      "src/features/green-lots/components/lot-form-page.tsx",
     );
   });
 
@@ -356,12 +356,11 @@ describe("green lots have one authority", () => {
   });
 
   it("keeps the lot feature's data access on the typed REST client", () => {
-    const hooks = readFileSync(
-      "src/features/green-lots/hooks/use-green-lots.ts",
-      "utf8",
-    );
-    for (const call of ["api.lots(", "api.lot(", "api.createLot(", "api.patchLot("])
-      expect(hooks).toContain(call);
+    const screens = ["lot-form-page.tsx", "lot-page.tsx", "latest-lot.tsx"]
+      .map((file) => readFileSync(`src/features/green-lots/components/${file}`, "utf8"))
+      .join("\n");
+    for (const call of ["api.greenLots", "api.greenLot(", "api.createGreenLot(", "api.saveGreenLot("])
+      expect(screens).toContain(call);
     // No shadow copy of a lot's measurements anywhere in the feature.
     for (const file of productionFiles)
       expect(readFileSync(file, "utf8")).not.toMatch(

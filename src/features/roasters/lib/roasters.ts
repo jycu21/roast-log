@@ -1,5 +1,4 @@
 import type { Roaster, RoasterControl, RoasterSize } from "../../../shared/api/contracts";
-import type { RunSheetColumn } from "../../../entities/run-sheet/run-sheet-table";
 
 /** "Kaleido M10" shows M10 on its card; a one-word name shows whole. */
 export const cardMark = (name: string): string => name.trim().split(/\s+/).at(-1) ?? name;
@@ -22,8 +21,7 @@ export const nearestSheetSize = (sizes: readonly RoasterSize[], grams: number): 
     .filter((s) => s.grams !== grams && s.rows !== null)
     .sort((a, b) => Math.abs(a.grams - grams) - Math.abs(b.grams - grams) || b.grams - a.grams)[0] ?? null;
 
-export const columnsOf = (controls: readonly RoasterControl[]): RunSheetColumn[] =>
-  controls.map((c) => ({ id: c.id, label: c.name, unit: c.unit }));
+export { columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 
 /** Template errors: Enter a batch weight in grams. / {g} g already exists. */
 export const checkNewSize = (

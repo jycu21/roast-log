@@ -5,12 +5,18 @@ export function PageBand({
   title,
   note,
   above,
+  below,
   actions,
+  gap = 12,
 }: {
   title: ReactNode;
   note?: ReactNode;
   above?: ReactNode;
+  /** A label line under the title. */
+  below?: ReactNode;
   actions?: ReactNode;
+  /** Space between the lines of the title block; the designs use 12, Add lot 10 and the log 8. */
+  gap?: number;
 }) {
   return (
     <section
@@ -25,12 +31,13 @@ export function PageBand({
         gap: 20,
       }}
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap }}>
         {above}
         <div style={{ display: "flex", alignItems: "flex-start", gap: 18 }}>
           <h1 style={{ margin: 0, fontSize: 64, lineHeight: 0.9, fontWeight: 500, letterSpacing: "-.045em" }}>{title}</h1>
           {note === undefined ? null : <span className="lbl" style={{ paddingTop: 8 }}>{note}</span>}
         </div>
+        {below === undefined ? null : <span className="lbl">{below}</span>}
       </div>
       {actions === undefined ? null : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>{actions}</div>

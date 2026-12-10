@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { LatestLot } from "../../features/green-lots/components/latest-lot";
 
-/** Empty on purpose — the table lives in the parent layout (§2). */
+/** There is no list of lots: Green lots opens the newest one. */
 export const Route = createFileRoute("/green-lots/")({
-  component: () => null,
+  component: LatestLot,
 });

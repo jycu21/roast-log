@@ -1,0 +1,229 @@
+import { useState, type CSSProperties } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { api } from "../../../shared/api/client";
+import type { Lot, LotProfile, Plan, PlanFields, Roaster, RunSheetRow } from "../../../shared/api/contracts";
+import { useResource } from "../../../shared/lib/use-resource";
+import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
+import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
+import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
+import { changeCountLine, changeLines, diffRunSheet } from "../../../entities/run-sheet/run-sheet";
+import { formatDay, lotTitle, parseDay } from "../../../entities/roast-log/display";
+import { parseCharge, planSources, sourceWord, startingGrams, type PlanSource, type PlanSourceKind } from "../lib/plan";
+
+export type PlanTarget =
+  | { kind: "new"; lotId: string; grams?: number; roasterId?: string }
+  | { kind: "edit"; planId: string };
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+const loadPlan = (target: PlanTarget) => async () => {
+  const plan = target.kind === "edit" ? await api.plan(target.planId) : null;
+  const lotId = plan?.lotId ?? (target.kind === "new" ? target.lotId : "");
+  const [lot, profiles] = await Promise.all([api.greenLot(lotId), api.lotProfiles(lotId)]);
+  return { plan, lot, profiles };
+};
+
+/** Plan the roast: a new plan for a lot, or an existing one until its roast is recorded. */
+export function PlanPage({ target }: { target: PlanTarget }) {
+  const key = target.kind === "edit" ? target.planId : `${target.lotId}:${target.grams ?? ""}:${target.roasterId ?? ""}`;
+  const { resource, reload } = useResource(loadPlan(target), key);
+  const { roasters, current } = useCurrentRoaster();
+
+  if (resource.state === "loading" || roasters.state === "loading") return null;
+  if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
+  if (roasters.state === "failed") return null;
+  const { plan, lot, profiles } = resource.data;
+  const roasterId = plan?.roasterId ?? (target.kind === "new" ? target.roasterId : undefined) ?? current?.id;
+  const roaster = roasters.data.find((r) => r.id === roasterId);
+  if (roaster === undefined) return null;
+  const grams = plan?.grams ?? (target.kind === "new" ? target.grams : undefined) ?? startingGrams(roaster, profiles);
+  return <PlanEditor key={`${key}:${roaster.id}`} lot={lot} profiles={profiles} roaster={roaster} plan={plan} grams={grams} />;
+}
+
+interface SheetStart {
+  kind: PlanSourceKind;
+  rows: RunSheetRow[];
+  roastId: string | null;
+}
+
+const startOf = (source: PlanSource): SheetStart => ({ kind: source.kind, rows: source.rows, roastId: source.roastId });
+
+function PlanEditor({
+  lot,
+  profiles,
+  roaster,
+  plan,
+  grams: initialGrams,
+}: {
+  lot: Lot;
+  profiles: readonly LotProfile[];
+  roaster: Roaster;
+  plan: Plan | null;
+  grams: number | null;
+}) {
+  const navigate = useNavigate();
+  const firstSource = (grams: number | null) => (grams === null ? null : planSources(roaster, grams, profiles)[0]!);
+  const [grams, setGrams] = useState(initialGrams);
+  const [start, setStart] = useState<SheetStart>(() =>
+    plan ? { kind: plan.sourceKind, rows: plan.sourceRows, roastId: plan.sourceRoastId } : startOf(firstSource(initialGrams) ?? planSources(roaster, 0, [])[0]!),
+  );
+  const [rows, setRows] = useState<RunSheetRow[]>(() => plan?.rows ?? start.rows);
+  const [chargeText, setChargeText] = useState(() => {
+    const charge = plan ? plan.chargeC : (firstSource(initialGrams)?.chargeC ?? null);
+    return charge === null ? "" : String(charge);
+  });
+  const [dayText, setDayText] = useState(() => formatDay(plan?.plannedFor ?? today()));
+  const [invalid, setInvalid] = useState<readonly ("charge" | "day")[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const locked = plan !== null && plan.roastId !== null;
+  const columns = columnsOf(roaster.controls);
+  const sources = grams === null ? [] : planSources(roaster, grams, profiles);
+  const word = sourceWord(start.kind);
+  const diff = word === null ? null : diffRunSheet(start.rows, rows, columns);
+  const day = parseDay(dayText);
+
+  const pick = (source: PlanSource) => {
+    setStart(startOf(source));
+    setRows(source.rows);
+    setChargeText(source.chargeC === null ? "" : String(source.chargeC));
+  };
+
+  const pickSize = (next: number) => {
+    setGrams(next);
+    pick(planSources(roaster, next, profiles)[0]!);
+  };
+
+  const save = async (andRecord: boolean) => {
+    const chargeC = parseCharge(chargeText);
+    const bad = [...(chargeC === undefined ? ["charge" as const] : []), ...(day === undefined ? ["day" as const] : [])];
+    if (bad.length > 0 || grams === null) return setInvalid(bad);
+    const fields: PlanFields = {
+      lotId: lot.id, roasterId: roaster.id, grams, plannedFor: day ?? null, sourceKind: start.kind,
+      sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: chargeC ?? null, rows,
+    };
+    setSaving(true);
+    try {
+      const saved = plan === null ? await api.createPlan(fields) : await api.savePlan(plan.id, fields);
+      if (andRecord) void navigate({ to: "/plans/$planId/record", params: { planId: saved.id } });
+      else void navigate({ to: "/green-lots/$lotId", params: { lotId: lot.id } });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <PageBand
+        above={<Link to="/green-lots/$lotId" params={{ lotId: lot.id }} className="lbl">{lotTitle(lot)} /</Link>}
+        title={grams === null ? "Plan" : `Plan · ${grams} g`}
+        below={`${roaster.name} · for ${day ? formatDay(day) : dayText}`}
+        actions={
+          locked ? undefined : (
+            <>
+              <button type="button" className="btn2" disabled={saving || grams === null} onClick={() => void save(false)}>Save plan</button>
+              <button type="button" className="btn" disabled={saving || grams === null} onClick={() => void save(true)}>Save and record</button>
+            </>
+          )
+        }
+      />
+      {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
+      {locked ? <p style={helperStyle}>This plan is locked. Its roast is recorded.</p> : null}
+      <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
+        <div className="card" style={{ flex: "999 1 620px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+            <h2 style={h2Style}>Run sheet</h2>
+            <span style={{ fontSize: 14, color: "var(--muted)" }}>Use FC+ times (e.g. FC+0:20) to follow the real first crack.</span>
+          </div>
+          <RunSheetTable columns={columns} rows={rows} onChange={locked ? undefined : setRows} diffs={diff?.rows} catalogue />
+          {locked ? null : (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn2"
+                style={{ height: 44 }}
+                onClick={() => setRows((list) => [...list, blankRow(columns, list.at(-1)?.time ?? { kind: "CLOCK", seconds: 0 })])}
+              >
+                Add step
+              </button>
+              <span style={{ fontSize: 13, color: "var(--muted)" }}>Leave blank to hold the previous setting.</span>
+            </div>
+          )}
+        </div>
+        {locked ? null : (
+          <aside style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, position: "sticky", top: 24 }}>
+            <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {roaster.sizes.length > 1 ? (
+                <>
+                  <span className="lbl">Batch</span>
+                  <div role="radiogroup" aria-label="Batch" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {roaster.sizes.map((size) => (
+                      <button key={size.grams} type="button" role="radio" aria-checked={size.grams === grams} className="chip"
+                        onClick={() => pickSize(size.grams)}
+                        style={size.grams === grams ? { background: "var(--ink-text)", color: "var(--paper)" } : undefined}>
+                        {size.grams} g
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              <span className="lbl">Start from</span>
+              <div role="radiogroup" aria-label="Start from" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {sources.map((source) => {
+                  const on = source.kind === start.kind;
+                  return (
+                    <button key={source.kind} type="button" role="radio" aria-checked={on} onClick={() => pick(source)} style={sourceStyle(on)}>
+                      <span style={{ fontWeight: 500 }}>{source.label}</span>
+                      {source.detail === null ? null : <span style={on ? { fontSize: 12, opacity: 0.75 } : { fontSize: 12, color: "var(--muted)" }}>{source.detail}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span className="lbl">Charge °C</span>
+                <input className="in" inputMode="decimal" value={chargeText} aria-invalid={invalid.includes("charge") || undefined}
+                  onChange={(event) => { setChargeText(event.target.value); setInvalid((l) => l.filter((f) => f !== "charge")); }}
+                  style={{ fontSize: 22, height: 52, fontWeight: 500, ...(invalid.includes("charge") ? { borderColor: "var(--error)" } : {}) }} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span className="lbl">Roast day</span>
+                <input className="in" value={dayText} aria-invalid={invalid.includes("day") || undefined}
+                  onChange={(event) => { setDayText(event.target.value); setInvalid((l) => l.filter((f) => f !== "day")); }}
+                  style={invalid.includes("day") ? { borderColor: "var(--error)" } : undefined} />
+              </label>
+            </div>
+            {diff === null || word === null ? null : (
+              <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+                  <span style={{ fontSize: 48, lineHeight: 0.9, fontWeight: 500, letterSpacing: "-.04em" }}>{diff.changes.length}</span>
+                  <span style={{ fontSize: 15, fontWeight: 500 }}>{changeCountLine(diff.changes.length, word).slice(String(diff.changes.length).length + 1)}</span>
+                </div>
+                {diff.changes.length === 0 ? null : (
+                  <ul style={{ margin: 0, padding: 0, listStyle: "none", fontSize: 14, lineHeight: 1.5, display: "flex", flexDirection: "column", gap: 4 }}>
+                    {changeLines(diff.changes, columns, word).map((line, index) => (
+                      <li key={index} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span aria-hidden="true" className="chg" style={{ width: 9, height: 9, outline: "1px solid var(--ink)", flexShrink: 0 }} />
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <button type="button" className="btn2" style={{ alignSelf: "flex-start", height: 44 }} disabled={diff.changes.length === 0} onClick={() => setRows(start.rows)}>
+                  Reset changes
+                </button>
+              </div>
+            )}
+          </aside>
+        )}
+      </section>
+    </>
+  );
+}
+
+const sourceStyle = (on: boolean): CSSProperties => ({
+  minHeight: 52, padding: "8px 14px", border: 0, borderRadius: 3, textAlign: "left", fontSize: 15, cursor: "pointer",
+  display: "flex", flexDirection: "column", justifyContent: "center", gap: 2,
+  background: on ? "var(--ink-text)" : "var(--line-soft)", color: on ? "var(--paper)" : "var(--ink-text)",
+});

@@ -31,10 +31,10 @@ describe("the shared route transition", () => {
     expect(screen.queryByText("Loading")).not.toBeInTheDocument();
 
     await act(async () => {
-      await router.navigate({ to: "/green-lots" });
+      await router.navigate({ to: "/roasters" });
     });
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Green lots" }),
+      await screen.findByRole("heading", { level: 1, name: "Roasters" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Loading")).not.toBeInTheDocument();
   });

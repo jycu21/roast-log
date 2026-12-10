@@ -13,6 +13,16 @@ export interface RunSheetColumn extends RunSheetControl {
   unit: string;
 }
 
+export const columnsOf = (controls: readonly { id: string; name: string; unit: string }[]): RunSheetColumn[] =>
+  controls.map((c) => ({ id: c.id, label: c.name, unit: c.unit }));
+
+/** A column after the settings, such as the as-roasted sheet's Why. */
+export interface ExtraColumn<T> {
+  header: string;
+  width?: number;
+  cell: (row: T, index: number, update: (patch: Partial<T>) => void) => ReactNode;
+}
+
 export const columnHeader = (column: RunSheetColumn): string =>
   column.unit === "" || column.unit === "level" ? column.label : `${column.label} ${column.unit}`;
 
@@ -116,7 +126,7 @@ export const blankRow = (columns: readonly RunSheetColumn[], time: SheetTime): R
  * sheet it started from shows its old value struck through and the new one in
  * neon; that is the only use of neon.
  */
-export function RunSheetTable({
+export function RunSheetTable<T extends RunSheetRow>({
   columns,
   rows,
   onChange,
@@ -125,35 +135,50 @@ export function RunSheetTable({
   timeWidth = 150,
   stageWidth = 150,
   settingWidth = 96,
+  watchFor = true,
+  extra,
+  timeNote,
+  stageNote,
+  catalogue = false,
 }: {
   columns: readonly RunSheetColumn[];
-  rows: readonly RunSheetRow[];
-  onChange?: (rows: RunSheetRow[]) => void;
+  rows: readonly T[];
+  onChange?: (rows: T[]) => void;
   diffs?: readonly RowDiff[];
   variant?: "plain" | "edit";
   timeWidth?: number;
   stageWidth?: number;
   settingWidth?: number;
+  /** Show the Watch for column. */
+  watchFor?: boolean;
+  extra?: ExtraColumn<T>;
+  /** A label beside the time, such as "milestone". */
+  timeNote?: (row: T) => ReactNode;
+  /** A label under the stage, such as "Not in plan". */
+  stageNote?: (row: T) => ReactNode;
+  /** The plan and roast style: heavy rules and bold stage names. */
+  catalogue?: boolean;
 }) {
   const style = inputStyle(variant);
   const rowHeight = variant === "edit" ? 52 : 48;
   const diffOf = (rowId: string) => diffs?.find((d) => d.row.id === rowId);
-  const update = (index: number, patch: Partial<RunSheetRow>) =>
+  const update = (index: number, patch: Partial<T>) =>
     onChange?.(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
 
   return (
     <div style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", minWidth: 760, borderCollapse: "collapse" }}>
+      <table className={catalogue ? "cat" : undefined} style={{ width: "100%", minWidth: 760, borderCollapse: "collapse" }}>
         <thead>
           <tr>
             <th className="th" style={{ width: timeWidth }}>Time</th>
             <th className="th" style={{ width: stageWidth }}>Stage</th>
-            <th className="th">Watch for</th>
+            {watchFor ? <th className="th">Watch for</th> : null}
             {columns.map((column) => (
               <th key={column.id} className="th" style={{ width: settingWidth, textAlign: "center" }}>
                 {columnHeader(column)}
               </th>
             ))}
+            {extra ? <th className="th" style={extra.width === undefined ? undefined : { width: extra.width }}>{extra.header}</th> : null}
             {onChange ? <th className="th" style={{ width: 52 }}><span className="vh">Remove</span></th> : null}
           </tr>
         </thead>
@@ -172,7 +197,7 @@ export function RunSheetTable({
                         value={row.time}
                         format={formatSheetTime}
                         parse={parseTime}
-                        onCommit={(time) => update(index, { time })}
+                        onCommit={(time) => update(index, { time } as Partial<T>)}
                         style={timeWas === null ? { ...style, fontWeight: 600 } : { ...style, ...changedStyle, width: 78 }}
                         className={variant === "plain" ? "cell-in" : undefined}
                       />
@@ -180,19 +205,23 @@ export function RunSheetTable({
                   ) : (
                     <span style={{ fontWeight: 600 }}>{formatSheetTime(row.time)}</span>
                   )}
+                  {timeNote?.(row)}
                 </td>
                 <td className="td" style={{ height: rowHeight }}>
                   {onChange ? (
                     <input aria-label="Stage" className={variant === "plain" ? "cell-in" : undefined} value={row.stage} style={style}
-                      onChange={(event) => update(index, { stage: event.target.value })} />
+                      onChange={(event) => update(index, { stage: event.target.value } as Partial<T>)} />
                   ) : row.stage}
+                  {stageNote?.(row)}
                 </td>
-                <td className="td" style={{ height: rowHeight }}>
-                  {onChange ? (
-                    <input aria-label="Watch for" className={variant === "plain" ? "cell-in" : undefined} value={row.watchFor} style={style}
-                      onChange={(event) => update(index, { watchFor: event.target.value })} />
-                  ) : row.watchFor}
-                </td>
+                {watchFor ? (
+                  <td className="td" style={{ height: rowHeight }}>
+                    {onChange ? (
+                      <input aria-label="Watch for" className={variant === "plain" ? "cell-in" : undefined} value={row.watchFor} style={style}
+                        onChange={(event) => update(index, { watchFor: event.target.value } as Partial<T>)} />
+                    ) : row.watchFor}
+                  </td>
+                ) : null}
                 {columns.map((column) => {
                   const value = row.settings[column.id] ?? null;
                   const changed = diff !== undefined && column.id in diff.settingsWas;
@@ -206,7 +235,7 @@ export function RunSheetTable({
                             value={value}
                             format={formatSetting}
                             parse={parseSetting}
-                            onCommit={(next) => update(index, { settings: { ...row.settings, [column.id]: next } })}
+                            onCommit={(next) => update(index, { settings: { ...row.settings, [column.id]: next } } as Partial<T>)}
                             style={changed ? { ...style, ...changedStyle, width: 44 } : style}
                             className={variant === "plain" ? "cell-in" : undefined}
                           />
@@ -221,6 +250,7 @@ export function RunSheetTable({
                     </td>
                   );
                 })}
+                {extra ? <td className="td" style={{ height: rowHeight }}>{extra.cell(row, index, (patch) => update(index, patch))}</td> : null}
                 {onChange ? (
                   <td className="td" style={{ height: rowHeight }}>
                     <button

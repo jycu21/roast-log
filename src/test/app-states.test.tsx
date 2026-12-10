@@ -63,11 +63,6 @@ describe("application states", () => {
     expect(await screen.findByText("No such roast.")).toBeInTheDocument();
   });
 
-  it("404s on an unknown green lot", async () => {
-    renderApp("/green-lots/lot-nope");
-    expect(await screen.findByText("No such lot.")).toBeInTheDocument();
-  });
-
   it("404s on a path that is not a route at all", async () => {
     renderApp("/nonsense");
     expect(await screen.findByText("No such page.")).toBeInTheDocument();

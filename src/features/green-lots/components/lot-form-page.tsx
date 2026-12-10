@@ -3,7 +3,7 @@ import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { Lot } from "../../../shared/api/contracts";
 import { useResource } from "../../../shared/lib/use-resource";
-import { PageBand, errorStyle } from "../../../shared/ui/poster/page";
+import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import {
   canAddProcess,
   displayTitle,
@@ -20,6 +20,13 @@ const today = () => new Date().toISOString().slice(0, 10);
 const cardTitle: CSSProperties = { margin: 0, fontSize: 22, fontWeight: 500 };
 
 const invalidStyle: CSSProperties = { borderColor: "var(--error)" };
+
+export function EditLot({ lotId }: { lotId: string }) {
+  const { resource, reload } = useResource(() => api.greenLot(lotId), lotId);
+  if (resource.state === "loading") return null;
+  if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
+  return <LotFormPage lot={resource.data} />;
+}
 
 /** Add green lot, and Edit lot with the same form. */
 export function LotFormPage({ lot }: { lot: Lot | null }) {
@@ -73,6 +80,7 @@ export function LotFormPage({ lot }: { lot: Lot | null }) {
       <PageBand
         above={<Link to="/green-lots" className="lbl">Green lots /</Link>}
         title={lot === null ? "New lot" : displayTitle(lot)}
+        gap={10}
         actions={
           <>
             <button type="button" className="btn2" onClick={() => router.history.back()}>Cancel</button>

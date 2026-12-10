@@ -75,6 +75,19 @@ import {
   CreateRoasterRequestSchema,
   LotListSchema,
   LotSchema,
+  PlanListSchema,
+  PlanSchema,
+  PlanFieldsSchema,
+  type PlanFields,
+  RoastSummaryListSchema,
+  RoastRecordSchema,
+  CreateRoastRecordRequestSchema,
+  type CreateRoastRecordRequest,
+  RoastRecordFieldsSchema,
+  type RoastRecordFields,
+  SaveCuppingRequestSchema,
+  type SaveCuppingRequest,
+  LotProfileListSchema,
   SaveLotRequestSchema,
   type LotFields,
   RoasterSchema,
@@ -263,6 +276,63 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(parseOrThrow(SaveLotRequestSchema, body, "saveGreenLot body")),
     }),
+
+  /* -- Plans, recorded roasts, lot profiles ------------------------------- */
+
+  openPlans: async (lotId: string) =>
+    (await request(`/plans?lotId=${encodeURIComponent(lotId)}`, PlanListSchema)).plans,
+
+  plan: (planId: string) => request(`/plans/${encodeURIComponent(planId)}`, PlanSchema),
+
+  createPlan: (body: PlanFields) =>
+    request("/plans", PlanSchema, {
+      method: "POST",
+      body: JSON.stringify(parseOrThrow(PlanFieldsSchema, body, "createPlan body")),
+    }),
+
+  savePlan: (planId: string, body: PlanFields) =>
+    request(`/plans/${encodeURIComponent(planId)}`, PlanSchema, {
+      method: "PUT",
+      body: JSON.stringify(parseOrThrow(PlanFieldsSchema, body, "savePlan body")),
+    }),
+
+  roastRecords: async (filter: { lotId?: string } = {}) =>
+    (await request(
+      filter.lotId === undefined ? "/roast-records" : `/roast-records?lotId=${encodeURIComponent(filter.lotId)}`,
+      RoastSummaryListSchema,
+    )).roasts,
+
+  roastRecord: (roastId: string) => request(`/roast-records/${encodeURIComponent(roastId)}`, RoastRecordSchema),
+
+  createRoastRecord: (body: CreateRoastRecordRequest) =>
+    request("/roast-records", RoastRecordSchema, {
+      method: "POST",
+      body: JSON.stringify(parseOrThrow(CreateRoastRecordRequestSchema, body, "createRoastRecord body")),
+    }),
+
+  saveRoastRecord: (roastId: string, body: RoastRecordFields) =>
+    request(`/roast-records/${encodeURIComponent(roastId)}`, RoastRecordSchema, {
+      method: "PUT",
+      body: JSON.stringify(parseOrThrow(RoastRecordFieldsSchema, body, "saveRoastRecord body")),
+    }),
+
+  saveCupping: (roastId: string, body: SaveCuppingRequest) =>
+    request(`/roast-records/${encodeURIComponent(roastId)}/cupping`, RoastRecordSchema, {
+      method: "PUT",
+      body: JSON.stringify(parseOrThrow(SaveCuppingRequestSchema, body, "saveCupping body")),
+    }),
+
+  saveNextRoast: (roastId: string, nextRoast: string) =>
+    request(`/roast-records/${encodeURIComponent(roastId)}/next-roast`, RoastRecordSchema, {
+      method: "PUT",
+      body: JSON.stringify({ nextRoast }),
+    }),
+
+  saveAsProfile: (roastId: string) =>
+    request(`/roast-records/${encodeURIComponent(roastId)}/profile`, RoastRecordSchema, { method: "PUT" }),
+
+  lotProfiles: async (lotId: string) =>
+    (await request(`/lot-profiles?lotId=${encodeURIComponent(lotId)}`, LotProfileListSchema)).profiles,
 
   /* -- Roasters: controls, sizes, default run sheets ---------------------- */
 

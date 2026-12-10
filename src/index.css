@@ -546,6 +546,14 @@ body {
   .btn { background: var(--ink); color: var(--paper); }
   .btn2 { background: var(--line-soft); color: var(--ink-text); }
   .btn:disabled, .btn2:disabled { cursor: default; opacity: .5; }
+  .poster a.btn, .poster a.btn:hover { color: var(--paper); }
+  /* A plan's or a roast's run sheet: heavy rules top and bottom, stage names in bold. */
+  .cat { border-bottom: 2px solid var(--ink); }
+  .cat thead th { border-bottom: 2px solid var(--ink); padding-bottom: 8px; }
+  .cat td:nth-child(2), .cat td:nth-child(2) input { font-weight: 600; }
+  .cat td .lbl { display: block; font-size: 10px; font-weight: 400; margin-top: 2px; }
+  .cat td input.in { border: 0; border-bottom: 1px solid #c9c7be; border-radius: 0; background: transparent; padding: 0 2px; }
+  .poster a.btn2:hover { color: var(--ink-text); }
   .card { background: var(--card); border-radius: 0; padding: 24px; box-sizing: border-box; }
   .chg { background: var(--neon); }
   .chg-row { background: var(--neon-row); }
