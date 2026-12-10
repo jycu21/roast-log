@@ -73,6 +73,8 @@ function RoasterCard({ roaster, selected, onSelect }: { roaster: Roaster; select
         border: 0,
         borderRadius: 0,
         padding: "20px 22px",
+        // The design's card is a link, sized content-box: 280 plus its padding.
+        boxSizing: "content-box",
         minHeight: 280,
         display: "flex",
         flexDirection: "column",

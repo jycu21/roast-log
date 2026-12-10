@@ -512,6 +512,7 @@ html {
   --phase-development: #b08b5e;
 }
 
+html,
 body {
   margin: 0;
   background: var(--paper);
