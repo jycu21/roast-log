@@ -2001,6 +2001,8 @@ export const RunSheetRowSchema = z.object({
   settings: z.record(z.string(), z.number().nullable()),
 });
 
+export type RunSheetRow = z.infer<typeof RunSheetRowSchema>;
+
 export const RoasterControlSchema = z.object({
   id: z.string().min(1),
   name: z.string().trim().min(1),
@@ -2086,3 +2088,173 @@ export const LotListSchema = z.object({
   lots: z.array(LotSchema),
   processes: z.array(z.string()),
 });
+
+/* -- Plans, roast records, lot profiles and SCA-104 cupping ---------------- */
+
+export const AsRoastedRowSchema = RunSheetRowSchema.extend({ why: z.string() });
+export type AsRoastedRow = z.infer<typeof AsRoastedRowSchema>;
+
+export const SheetSourceKindSchema = z.enum(["PLAN", "PROFILE", "DEFAULT", "BLANK"]);
+export type SheetSourceKind = z.infer<typeof SheetSourceKindSchema>;
+
+export const PlanFieldsSchema = z.object({
+  lotId: z.string().min(1),
+  roasterId: z.string().min(1),
+  grams: z.number().int().positive(),
+  /** yyyy-mm-dd */
+  plannedFor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  sourceKind: SheetSourceKindSchema.exclude(["PLAN"]),
+  /** The roast a profile was saved from, when the plan starts from one. */
+  sourceRoastId: z.string().nullable(),
+  /** The sheet as it was when the plan started from it; changes are measured against it. */
+  sourceRows: z.array(RunSheetRowSchema),
+  chargeC: z.number().nullable(),
+  rows: z.array(RunSheetRowSchema),
+});
+export type PlanFields = z.infer<typeof PlanFieldsSchema>;
+
+export const PlanSchema = PlanFieldsSchema.extend({
+  id: z.string(),
+  /** Set once the roast is recorded; the plan is locked from then on. */
+  roastId: z.string().nullable(),
+  updatedAt: z.string(),
+});
+export type Plan = z.infer<typeof PlanSchema>;
+
+export const ColourSchema = z.object({ bean: z.number().nullable(), ground: z.number().nullable() });
+
+export const Sca104AttributesSchema = z.object({
+  fragrance: z.number().int().min(1).max(9),
+  aroma: z.number().int().min(1).max(9),
+  flavour: z.number().int().min(1).max(9),
+  aftertaste: z.number().int().min(1).max(9),
+  acidity: z.number().int().min(1).max(9),
+  sweetness: z.number().int().min(1).max(9),
+  mouthfeel: z.number().int().min(1).max(9),
+  overall: z.number().int().min(1).max(9),
+});
+
+export const RoastVerdictSchema = z.enum(["TOO_LIGHT", "SLIGHTLY_LIGHT", "RIGHT", "SLIGHTLY_DARK", "TOO_DARK"]);
+export type RoastVerdict = z.infer<typeof RoastVerdictSchema>;
+
+/** A word you tasted, and where it sits on the flavour wheel when it is on it. */
+export const TastingNoteSchema = z.object({
+  word: z.string().trim().min(1),
+  family: z.string().nullable(),
+  group: z.string().nullable(),
+});
+export type TastingNote = z.infer<typeof TastingNoteSchema>;
+
+const Intensity = z.number().int().min(0).max(15).nullable();
+
+export const CuppingFormSchema = z.object({
+  /** yyyy-mm-dd */
+  cuppedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  cups: z.union([z.literal(1), z.literal(5)]),
+  attributes: Sca104AttributesSchema,
+  nonUniform: z.number().int().min(0).max(5),
+  defective: z.number().int().min(0).max(5),
+  aroma: z.array(TastingNoteSchema).max(5),
+  flavour: z.array(TastingNoteSchema).max(5),
+  acidity: Intensity,
+  acidityWords: z.string(),
+  sweetness: Intensity,
+  sweetnessWords: z.string(),
+  mainTastes: z.array(z.enum(["SWEET", "SOUR", "SALTY", "BITTER", "UMAMI"])).max(2),
+  mouthfeel: z.array(z.enum(["ROUGH", "OILY", "SMOOTH", "MOUTH_DRYING", "METALLIC"])).max(2),
+  verdict: RoastVerdictSchema.nullable(),
+  overallImpression: z.string(),
+});
+export type CuppingForm = z.infer<typeof CuppingFormSchema>;
+
+export const SaveCuppingRequestSchema = CuppingFormSchema.extend({ nextRoast: z.string() });
+export type SaveCuppingRequest = z.infer<typeof SaveCuppingRequestSchema>;
+
+export const CuppingSchema = CuppingFormSchema.extend({
+  form: z.literal("SCA_104"),
+  score: z.number(),
+  raw: z.number(),
+  sum: z.number().int(),
+  restDays: z.number().int().nullable(),
+});
+export type Cupping = z.infer<typeof CuppingSchema>;
+
+export const RoastRecordFieldsSchema = z.object({
+  roastedGrams: z.number().int().positive().nullable(),
+  dropTempC: z.number().nullable(),
+  dryEndSeconds: z.number().int().nonnegative().nullable(),
+  firstCrackSeconds: z.number().int().nonnegative().nullable(),
+  dropSeconds: z.number().int().nonnegative().nullable(),
+  chargeGrams: z.number().int().positive().nullable(),
+  chargeC: z.number().nullable(),
+  colour: ColourSchema,
+  sourceKind: SheetSourceKindSchema,
+  sourceRows: z.array(RunSheetRowSchema),
+  rows: z.array(AsRoastedRowSchema),
+  notes: z.string(),
+});
+export type RoastRecordFields = z.infer<typeof RoastRecordFieldsSchema>;
+
+export const CreateRoastRecordRequestSchema = RoastRecordFieldsSchema.extend({
+  planId: z.string().nullable(),
+  lotId: z.string().min(1),
+  roasterId: z.string().min(1),
+  /** yyyy-mm-dd */
+  roastDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+export type CreateRoastRecordRequest = z.infer<typeof CreateRoastRecordRequestSchema>;
+
+export const RoastSummarySchema = z.object({
+  id: z.string(),
+  /** R-004 */
+  number: z.string(),
+  roastDate: z.string(),
+  lotId: z.string(),
+  lotTitle: z.string(),
+  roasterId: z.string().nullable(),
+  roasterName: z.string().nullable(),
+  chargeGrams: z.number().nullable(),
+  chargeC: z.number().nullable(),
+  roastedGrams: z.number().nullable(),
+  dropTempC: z.number().nullable(),
+  dryEndSeconds: z.number().nullable(),
+  firstCrackSeconds: z.number().nullable(),
+  dropSeconds: z.number().nullable(),
+  colour: ColourSchema,
+  /** SCA score, from either cupping form. */
+  score: z.number().nullable(),
+  cuppedOn: z.string().nullable(),
+  notes: z.string(),
+  nextRoast: z.string().nullable(),
+  photoId: z.string().nullable(),
+  savedAsProfile: z.boolean(),
+});
+export type RoastSummary = z.infer<typeof RoastSummarySchema>;
+
+export const RoastRecordSchema = RoastSummarySchema.extend({
+  planId: z.string().nullable(),
+  sourceKind: SheetSourceKindSchema.nullable(),
+  sourceRows: z.array(RunSheetRowSchema),
+  rows: z.array(AsRoastedRowSchema),
+  /** Null for roasts not cupped, or cupped on the old form. */
+  cupping: CuppingSchema.nullable(),
+});
+export type RoastRecord = z.infer<typeof RoastRecordSchema>;
+
+export const LotProfileSchema = z.object({
+  lotId: z.string(),
+  roasterId: z.string(),
+  grams: z.number().int(),
+  roastId: z.string(),
+  roastNumber: z.string(),
+  chargeC: z.number().nullable(),
+  rows: z.array(RunSheetRowSchema),
+  firstCrackSeconds: z.number().nullable(),
+  dropSeconds: z.number().nullable(),
+});
+export type LotProfile = z.infer<typeof LotProfileSchema>;
+
+export const PlanListSchema = z.object({ plans: z.array(PlanSchema) });
+export const RoastSummaryListSchema = z.object({ roasts: z.array(RoastSummarySchema) });
+export const LotProfileListSchema = z.object({ profiles: z.array(LotProfileSchema) });
+export const SaveNextRoastRequestSchema = z.object({ nextRoast: z.string() });

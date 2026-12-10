@@ -1,0 +1,80 @@
+import type { z } from "zod";
+import {
+  ApiErrorSchema,
+  CreateRoastRecordRequestSchema,
+  LotProfileListSchema,
+  PlanFieldsSchema,
+  PlanListSchema,
+  PlanSchema,
+  RoastRecordFieldsSchema,
+  RoastRecordSchema,
+  RoastSummaryListSchema,
+  SaveCuppingRequestSchema,
+  SaveNextRoastRequestSchema,
+} from "../../src/shared/api/contracts";
+import { RoastBookError, type RoastBookRepository } from "./repository";
+
+const json = (body: unknown, status = 200): Response => Response.json(body, { status });
+
+const refuse = (status: number, code: "NOT_FOUND" | "INVALID_REQUEST" | "INVALID_ACTION", message: string) =>
+  json(ApiErrorSchema.parse({ error: { code, message } }), status);
+
+class BadRequest extends Error {}
+
+const PLANS = /^\/api\/plans(?:\/([^/]+))?$/;
+const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|next-roast|profile))?)?$/;
+
+export const createRoastBookRestHandler = (book: RoastBookRepository) =>
+  async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const { method } = request;
+    const body = async <T extends z.ZodType>(schema: T): Promise<z.infer<T>> => {
+      const parsed = schema.safeParse(await request.json().catch(() => undefined));
+      if (!parsed.success) throw new BadRequest(parsed.error.issues[0]?.message ?? "Malformed request.");
+      return parsed.data;
+    };
+    const lotId = () => {
+      const value = url.searchParams.get("lotId");
+      if (!value) throw new BadRequest("Name the lot with ?lotId=.");
+      return value;
+    };
+
+    try {
+      if (url.pathname === "/api/lot-profiles" && method === "GET")
+        return json(LotProfileListSchema.parse({ profiles: await book.profiles(lotId()) }));
+
+      const plan = PLANS.exec(url.pathname);
+      if (plan) {
+        const id = plan[1] === undefined ? undefined : decodeURIComponent(plan[1]);
+        if (id === undefined && method === "GET") return json(PlanListSchema.parse({ plans: await book.openPlans(lotId()) }));
+        if (id === undefined && method === "POST") return json(PlanSchema.parse(await book.createPlan(await body(PlanFieldsSchema))), 201);
+        if (id !== undefined && method === "GET") return json(PlanSchema.parse(await book.plan(id)));
+        if (id !== undefined && method === "PUT") return json(PlanSchema.parse(await book.savePlan(id, await body(PlanFieldsSchema))));
+      }
+
+      const roast = ROASTS.exec(url.pathname);
+      if (roast) {
+        const id = roast[1] === undefined ? undefined : decodeURIComponent(roast[1]);
+        const part = roast[2];
+        if (id === undefined && method === "GET") {
+          const lot = url.searchParams.get("lotId");
+          return json(RoastSummaryListSchema.parse({ roasts: await book.roasts(lot ? { lotId: lot } : {}) }));
+        }
+        if (id === undefined && method === "POST")
+          return json(RoastRecordSchema.parse(await book.createRoast(await body(CreateRoastRecordRequestSchema))), 201);
+        if (id !== undefined && part === undefined && method === "GET") return json(RoastRecordSchema.parse(await book.roast(id)));
+        if (id !== undefined && part === undefined && method === "PUT")
+          return json(RoastRecordSchema.parse(await book.saveRoast(id, await body(RoastRecordFieldsSchema))));
+        if (id !== undefined && part === "cupping" && method === "PUT")
+          return json(RoastRecordSchema.parse(await book.saveCupping(id, await body(SaveCuppingRequestSchema))));
+        if (id !== undefined && part === "next-roast" && method === "PUT")
+          return json(RoastRecordSchema.parse(await book.saveNextRoast(id, (await body(SaveNextRoastRequestSchema)).nextRoast)));
+        if (id !== undefined && part === "profile" && method === "PUT") return json(RoastRecordSchema.parse(await book.saveProfile(id)));
+      }
+      return refuse(405, "INVALID_REQUEST", `${method} is not allowed here.`);
+    } catch (error) {
+      if (error instanceof BadRequest) return refuse(400, "INVALID_REQUEST", error.message);
+      if (error instanceof RoastBookError) return refuse(error.code === "NOT_FOUND" ? 404 : 409, error.code, error.message);
+      throw error;
+    }
+  };

@@ -29,6 +29,8 @@ import { createRoasterRestHandler } from "./roasters/rest";
 import { BACKFILL_RECEIVED, LOT_COLUMNS, createLotRepository } from "./green-lots/repository";
 import { createLotRestHandler } from "./green-lots/rest";
 import { addColumnIfMissing, createSqliteStore } from "./sqlite-store";
+import { ROAST_BOOK_SCHEMA, ROAST_CORE_COLUMNS, createRoastBookRepository } from "./roast-book/repository";
+import { createRoastBookRestHandler } from "./roast-book/rest";
 
 /**
  * THE COMPOSITION ROOT. One database file, one artifact directory, one graph.
@@ -104,6 +106,9 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
   // Repositories written against the shared store share this one connection.
   const database = new DatabaseSync(paths.databasePath);
   database.exec(ROASTER_SCHEMA);
+  database.exec(ROAST_BOOK_SCHEMA);
+  for (const [column, type] of ROAST_CORE_COLUMNS)
+    addColumnIfMissing(database, "roast_core", column, `ALTER TABLE roast_core ADD COLUMN ${column} ${type}`);
   addColumnIfMissing(database, "machines", "roaster_seeded", ROASTER_SEEDED_COLUMN);
   for (const [column, type] of LOT_COLUMNS) {
     const added = addColumnIfMissing(database, "green_lots", column, `ALTER TABLE green_lots ADD COLUMN ${column} ${type}`);
@@ -139,6 +144,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     roasts,
     roasters: createRoasterRestHandler(createRoasterRepository(store)),
     greenLots: createLotRestHandler(createLotRepository(store)),
+    roastBook: createRoastBookRestHandler(createRoastBookRepository(store)),
   };
 
   const handle = async (request: Request): Promise<Response> => {
