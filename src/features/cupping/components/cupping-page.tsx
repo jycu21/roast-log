@@ -255,7 +255,7 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
         <div style={{ display: "flex", flexWrap: "wrap", gap: 28, alignItems: "flex-start" }}>
           <div style={{ flex: "1 1 440px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
             <span style={{ fontSize: 16, fontWeight: 500 }}>Your notes</span>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 16 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16 }}>
               {noteBox("aroma", "by smell")}
               {noteBox("flavour", "in the mouth")}
             </div>
@@ -327,7 +327,7 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
           <Intensity name="Sweetness" hint="Sweet taste and aroma" value={sweetness} onPick={setSweetness} words={sweetnessWords} onWords={setSweetnessWords} />
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 20 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 20 }}>
           <Picks legend="Main tastes" options={TASTES} picked={mainTastes} onToggle={(v) => setMainTastes((l) => toggleUpToTwo(l, v))} />
           <Picks legend="Mouthfeel" options={FEELS} picked={mouthfeel} onToggle={(v) => setMouthfeel((l) => toggleUpToTwo(l, v))} />
         </div>
@@ -337,7 +337,7 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
             <span style={{ fontSize: 16, fontWeight: 500, color: "var(--ink-text)" }}>Roast verdict</span>
             <span style={{ fontSize: 13, color: "var(--ink)" }}>Personal reference · not part of SCA scoring</span>
           </div>
-          <div role="radiogroup" aria-label="Roast verdict" style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 6 }}>
+          <div role="radiogroup" aria-label="Roast verdict" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))", gap: 6 }}>
             {VERDICTS.map(([value, label]) => (
               <button key={value} type="button" role="radio" aria-checked={verdict === value} onClick={() => setVerdict(verdict === value ? null : value)}
                 style={{ height: 48, border: 0, borderRadius: 3, fontSize: 14, cursor: "pointer", ...(verdict === value ? pickedChip : { background: "var(--lime-soft)", color: "var(--ink-text)" }) }}>
@@ -347,7 +347,7 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
           </div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <span style={{ fontSize: 16, fontWeight: 500 }}>Overall impression</span>
             <textarea className="in" value={overall} onChange={(event) => setOverall(event.target.value)} style={{ height: 110, padding: 12, resize: "vertical", lineHeight: 1.5 }} />
@@ -386,12 +386,12 @@ function Intensity({ name, hint, value, onPick, words, onWords }: {
   name: string; hint: string; value: number | null; onPick: (n: number) => void; words: string; onWords: (text: string) => void;
 }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "140px minmax(0,1fr) 56px minmax(160px,220px)", gap: "12px 20px", alignItems: "end" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 2, paddingBottom: 20 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "12px 20px", alignItems: "flex-end" }}>
+      <div style={{ flex: "0 0 140px", display: "flex", flexDirection: "column", gap: 2, paddingBottom: 20 }}>
         <span style={{ fontSize: 16, fontWeight: 500 }}>{name}</span>
         <span className="lbl">{hint}</span>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
         <div role="radiogroup" aria-label={`${name} intensity`} style={{ display: "grid", gridTemplateColumns: "repeat(16,minmax(0,1fr))", height: 40, borderLeft: "1.5px solid var(--ink)", borderBottom: "1.5px solid var(--ink)" }}>
           {Array.from({ length: 16 }, (_, n) => (
             <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${name} ${n}`} onClick={() => onPick(n)}
@@ -403,8 +403,8 @@ function Intensity({ name, hint, value, onPick, words, onWords }: {
           {Array.from({ length: 16 }, (_, n) => <span key={n}>{n % 5 === 0 ? n : ""}</span>)}
         </div>
       </div>
-      <span style={{ fontSize: 32, lineHeight: 1, fontWeight: 500, letterSpacing: "-.02em", paddingBottom: 18 }}>{value ?? BLANK}</span>
-      <label style={{ display: "block", paddingBottom: 18 }}>
+      <span style={{ flex: "0 0 56px", fontSize: 32, lineHeight: 1, fontWeight: 500, letterSpacing: "-.02em", paddingBottom: 18 }}>{value ?? BLANK}</span>
+      <label style={{ flex: "1 0 160px", maxWidth: 220, display: "block", paddingBottom: 18 }}>
         <span className="vh">{name} words</span>
         <input placeholder="Your words" value={words} onChange={(event) => onWords(event.target.value)} style={{ ...underlineInput, height: 32 }} />
       </label>

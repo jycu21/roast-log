@@ -4,6 +4,7 @@ import { api } from "../../../shared/api/client";
 import type { Lot } from "../../../shared/api/contracts";
 import { useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
+import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { LoadFailed, PageBand, h2Style } from "../../../shared/ui/poster/page";
 import { dtr, restDays } from "../../../entities/roast-log/maths";
 import {
@@ -73,7 +74,7 @@ export function LotPage({ lotId }: { lotId: string }) {
         }
       />
 
-      <section style={{ background: "var(--lime-soft)", padding: "20px 24px 24px", display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 24 }}>
+      <section style={{ background: "var(--lime-soft)", padding: "20px 24px 24px", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 24 }}>
         <Stat label="Density">
           {lot.densityGramsPerLitre === null ? <NotRecorded /> : <span style={statValue}>{lot.densityGramsPerLitre} <span style={statUnit}>g/L</span></span>}
         </Stat>
@@ -83,7 +84,7 @@ export function LotPage({ lotId }: { lotId: string }) {
         <StockStat lot={lot} />
       </section>
 
-      <section className="card" style={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: "18px 24px" }}>
+      <section className="card" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(max(120px,22%),1fr))", gap: "18px 24px" }}>
         <Fact label="Origin" value={lot.origin} />
         <Fact label="Region" value={lot.region} />
         <Fact label="Variety" value={lot.variety} />
@@ -96,9 +97,12 @@ export function LotPage({ lotId }: { lotId: string }) {
 
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "stretch" }}>
         <div className="card" style={{ flex: "3 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
-          <h2 style={h2Style}>Saved profiles</h2>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+            <h2 style={h2Style}>Saved profiles</h2>
+            <RoasterChip />
+          </div>
           <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>One per batch size. Save a roast you want to repeat.</p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
             {tiles.map(({ grams, profile }) =>
               profile === null ? (
                 <div key={grams} style={{ border: "1.5px dashed #9A978D", padding: 18, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14, color: "var(--muted)" }}>

@@ -26,14 +26,14 @@ describe("the shell", () => {
     expect(nav.getByRole("link", { name: "Roast log" })).not.toHaveAttribute("aria-current");
   });
 
-  it("switches roaster from the header and remembers the choice", async () => {
+  it("picks the roaster on the screen it changes, not in the header", async () => {
     const user = userEvent.setup();
-    renderApp("/roasters");
-    const m10 = await screen.findByRole("button", { name: "KALEIDO M10" });
-    const m2 = screen.getByRole("button", { name: "KALEIDO M2" });
-    expect(m10).toHaveAttribute("aria-pressed", "true");
-    await user.click(m2);
-    expect(m2).toHaveAttribute("aria-pressed", "true");
+    renderApp("/");
+    const chip = await screen.findByRole("combobox", { name: "Roaster" });
+    expect(screen.queryByRole("button", { name: "KALEIDO M10" })).not.toBeInTheDocument();
+    expect(chip).toHaveValue("machine-kaleido-m10");
+    await user.selectOptions(chip, "machine-kaleido-m2");
+    expect(chip).toHaveValue("machine-kaleido-m2");
     expect(localStorage.getItem("roast-log.roaster")).toBe("machine-kaleido-m2");
   });
 

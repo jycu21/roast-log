@@ -531,12 +531,22 @@ body {
   .nav { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 14px; border-radius: 3px; font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
   .poster .nav:hover { background: var(--line-soft); color: var(--ink-text); }
   .lbl { font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; font-weight: 500; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+  /* The log's list and photo panel sit side by side; on a narrow screen they stack and the resize handle goes. */
+  .log-panes { display: flex; align-items: flex-start; gap: 4px; }
+  @media (max-width: 960px) {
+    .log-panes { flex-direction: column; align-items: stretch; gap: 16px; }
+    .log-panes > div { min-width: 0 !important; }
+    .log-panes > .pane-handle { display: none !important; }
+    .log-panes > aside { flex: none !important; position: static !important; }
+  }
   /* Only the log's design keeps labels on one line. */
   .log .lbl { white-space: nowrap; }
   .th { font-family: "Geist Mono", ui-monospace, monospace; padding: 10px 7px; text-align: left; font-size: 11px; font-weight: 500; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--ink-text); white-space: nowrap; }
   .td { padding: 0 7px; height: 48px; font-size: 14px; white-space: nowrap; }
   .chip { height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--ink-text); background: transparent; font-size: 13px; color: var(--ink-text); cursor: pointer; }
   .hatch { background: repeating-linear-gradient(-45deg, rgba(23, 22, 15, .3) 0 1px, transparent 1px 7px); }
+  /* Keeps a hidden header label inside its table's scroll box, so it cannot widen the page. */
+  .poster th { position: relative; }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .grain { position: relative; isolation: isolate; }
   .grain::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: url(/grain.png); mix-blend-mode: multiply; }

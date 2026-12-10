@@ -1,9 +1,10 @@
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { Lot, LotProfile, Plan, PlanFields, Roaster, RunSheetRow } from "../../../shared/api/contracts";
 import { useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
+import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { changeCountLine, changeLines, diffRunSheet } from "../../../entities/run-sheet/run-sheet";
@@ -28,16 +29,21 @@ export function PlanPage({ target }: { target: PlanTarget }) {
   const key = target.kind === "edit" ? target.planId : `${target.lotId}:${target.grams ?? ""}:${target.roasterId ?? ""}`;
   const { resource, reload } = useResource(loadPlan(target), key);
   const { roasters, current } = useCurrentRoaster();
+  const [picked, setPicked] = useState<string | null>(null);
 
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   if (roasters.state === "failed") return null;
   const { plan, lot, profiles } = resource.data;
-  const roasterId = plan?.roasterId ?? (target.kind === "new" ? target.roasterId : undefined) ?? current?.id;
+  const roasterId = plan?.roasterId ?? picked ?? (target.kind === "new" ? target.roasterId : undefined) ?? current?.id;
   const roaster = roasters.data.find((r) => r.id === roasterId);
   if (roaster === undefined) return null;
-  const grams = plan?.grams ?? (target.kind === "new" ? target.grams : undefined) ?? startingGrams(roaster, profiles);
-  return <PlanEditor key={`${key}:${roaster.id}`} lot={lot} profiles={profiles} roaster={roaster} plan={plan} grams={grams} />;
+  const asked = target.kind === "new" && picked === null ? target.grams : undefined;
+  const grams = plan?.grams ?? asked ?? startingGrams(roaster, profiles);
+  return (
+    <PlanEditor key={`${key}:${roaster.id}`} lot={lot} profiles={profiles} roaster={roaster} plan={plan} grams={grams}
+      roasterPicker={plan === null ? <RoasterChip value={roaster.id} onPick={setPicked} /> : null} />
+  );
 }
 
 interface SheetStart {
@@ -54,12 +60,15 @@ function PlanEditor({
   roaster,
   plan,
   grams: initialGrams,
+  roasterPicker,
 }: {
   lot: Lot;
   profiles: readonly LotProfile[];
   roaster: Roaster;
   plan: Plan | null;
   grams: number | null;
+  /** Shown above the batch sizes while the plan is new. */
+  roasterPicker: ReactNode;
 }) {
   const navigate = useNavigate();
   const firstSource = (grams: number | null) => (grams === null ? null : planSources(roaster, grams, profiles)[0]!);
@@ -155,6 +164,7 @@ function PlanEditor({
         {locked ? null : (
           <aside style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, position: "sticky", top: 24 }}>
             <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {roasterPicker}
               {roaster.sizes.length > 1 ? (
                 <>
                   <span className="lbl">Batch</span>

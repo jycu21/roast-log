@@ -39,7 +39,7 @@ export function RoastersPage() {
         note={`${roasters.data.length} machines`}
         actions={<button type="button" className="btn2" onClick={() => setAdding(true)}>Add roaster</button>}
       />
-      <section style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 16 }}>
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(280px,1fr))", gap: 16 }}>
         {roasters.data.map((roaster) => (
           <RoasterCard key={roaster.id} roaster={roaster} selected={roaster.id === current?.id} onSelect={() => select(roaster.id)} />
         ))}
@@ -98,9 +98,9 @@ function RoasterCard({ roaster, selected, onSelect }: { roaster: Roaster; select
           {cardInitial(roaster.name)}
         </span>
       </div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", width: "100%" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", rowGap: 8, width: "100%" }}>
         <span style={{ fontSize: 112, lineHeight: 0.8, fontWeight: 500, letterSpacing: "-.05em" }}>{cardMark(roaster.name)}</span>
-        <span style={{ fontSize: 13, fontWeight: 500, textAlign: "right" }}>
+        <span style={{ fontSize: 13, fontWeight: 500, textAlign: "right", whiteSpace: "nowrap", marginLeft: "auto" }}>
           {sheets === 0 ? "No default sheets" : (
             <>{sheets} of {roaster.sizes.length} sizes<br />have a run sheet</>
           )}

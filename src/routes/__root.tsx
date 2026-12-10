@@ -4,7 +4,7 @@ import {
   createRootRoute,
   useRouterState,
 } from "@tanstack/react-router";
-import { CurrentRoasterProvider, useCurrentRoaster } from "../shared/roaster/current-roaster";
+import { CurrentRoasterProvider } from "../shared/roaster/current-roaster";
 import { AccountIcon, BeanIcon, CupIcon, LogIcon, RoasterIcon, SearchIcon } from "../shared/ui/poster/icons";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
 import { RouteNotFound } from "../shared/ui/route-states";
@@ -54,7 +54,6 @@ function ApplicationShell() {
         <Link to="/" style={{ fontSize: 26, fontWeight: 700, letterSpacing: "-.03em" }}>
           ROAST LOG
         </Link>
-        <RoasterSwitcher />
         <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
           <Link to="/" hash="search" aria-label="Search" style={iconButton}>
             <SearchIcon />
@@ -110,35 +109,3 @@ const iconButton = {
   cursor: "pointer",
 } as const;
 
-/** One link per roaster; the selected one is underlined. */
-function RoasterSwitcher() {
-  const { roasters, current, select } = useCurrentRoaster();
-  if (roasters.state !== "ready") return null;
-  return (
-    <div style={{ display: "flex", gap: 20, fontSize: 12, fontWeight: 500, letterSpacing: ".04em" }}>
-      {roasters.data.map((roaster) => {
-        const on = roaster.id === current?.id;
-        return (
-          <button
-            key={roaster.id}
-            type="button"
-            onClick={() => select(roaster.id)}
-            aria-pressed={on}
-            style={{
-              border: 0,
-              background: "transparent",
-              padding: "0 0 2px",
-              cursor: "pointer",
-              font: "inherit",
-              letterSpacing: "inherit",
-              color: on ? "var(--ink-text)" : "var(--muted)",
-              borderBottom: on ? "1.5px solid var(--ink-text)" : "1.5px solid transparent",
-            }}
-          >
-            {roaster.name.toUpperCase()}
-          </button>
-        );
-      })}
-    </div>
-  );
-}

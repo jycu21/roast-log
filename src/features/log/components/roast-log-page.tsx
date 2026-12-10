@@ -4,6 +4,8 @@ import { api } from "../../../shared/api/client";
 import type { Lot, RoastSummary } from "../../../shared/api/contracts";
 import { useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
+import { RoasterChip } from "../../../shared/roaster/roaster-chip";
+import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
 import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtr, restDays, weightLoss } from "../../../entities/roast-log/maths";
@@ -94,7 +96,7 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
         }
       />
 
-      <section aria-label="Totals" style={{ borderTop: "1.5px solid var(--ink)", padding: "14px 0 4px", display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: 28 }}>
+      <section aria-label="Totals" style={{ borderTop: "1.5px solid var(--ink)", padding: "14px 0 4px", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 28 }}>
         {totals(mine).map((total) => (
           <div key={total.label} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
@@ -116,7 +118,7 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
           All roasts <sup style={{ fontSize: 13, fontWeight: 500 }}>{mine.length}</sup>
         </h2>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-          {current === null ? null : <span className="chip" style={{ ...chipBox, ...pickedChip }}>Roaster · {current.name}</span>}
+          <RoasterChip />
           <ChipSelect label="Lot" value={filters.lotId ?? ""} onChange={(v) => filter({ lotId: v === "" ? null : v })}
             options={[["", "Any"], ...lotsUsed.map((lot): [string, string] => [lot.id, lotTitle(lot)])]} />
           <ChipSelect label="Batch" value={filters.grams === null ? "" : String(filters.grams)} onChange={(v) => filter({ grams: v === "" ? null : Number(v) })}
@@ -131,8 +133,8 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
           </label>
         </div>
 
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 4 }}>
-          <div style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+        <div className="log-panes">
+          <div style={{ flex: "1 1 0", minWidth: 360, display: "flex", flexDirection: "column", gap: 16 }}>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", minWidth: 580, borderCollapse: "collapse" }}>
                 <thead>
@@ -182,6 +184,7 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
             <>
               <button
                 type="button"
+                className="pane-handle"
                 role="separator"
                 aria-orientation="vertical"
                 aria-label="Drag to resize the photo panel. Arrow keys work too."
@@ -292,22 +295,6 @@ function SortHeader({ column, sort, onSort }: { column: Column; sort: Sort; onSo
   );
 }
 
-function ChipSelect({ label, value, options, onChange }: { label: string; value: string; options: readonly [string, string][]; onChange: (value: string) => void }) {
-  const text = options.find(([v]) => v === value)?.[1] ?? "Any";
-  return (
-    <span className="chip" style={{ ...chipBox, position: "relative", ...(value === "" ? {} : pickedChip) }}>
-      {label} · {text}
-      <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}
-        style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%" }}>
-        {options.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
-      </select>
-    </span>
-  );
-}
-
-const pickedChip: CSSProperties = { background: "var(--ink-text)", color: "var(--paper)" };
-/** A chip that is not a button needs the button's centring. */
-const chipBox: CSSProperties = { display: "inline-flex", alignItems: "center", boxSizing: "border-box" };
 const smallMuted: CSSProperties = { fontSize: 12, fontWeight: 400, color: "var(--muted)" };
 const planButton: CSSProperties = { height: 48, padding: "0 22px", display: "flex", alignItems: "center", borderRadius: 3, background: "var(--ink)", color: "var(--paper)", fontSize: 15, fontWeight: 500 };
 const panelButton: CSSProperties = { flex: 1, height: 48, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 3, fontSize: 15, fontWeight: 500 };

@@ -192,6 +192,9 @@ function RoastView({
               )}
             </div>
           </div>
+          {/* Below 640 px the chart's labels get too small to read, so it scrolls sideways instead, like the tables. */}
+          <div style={{ overflowX: "auto" }}>
+          <div style={{ minWidth: 640, display: "flex", flexDirection: "column", gap: 16 }}>
           {parts.length === 0 ? null : (
             <div style={{ display: "flex", height: 30, borderRadius: 2, overflow: "hidden", fontSize: 12, fontWeight: 500 }}>
               {parts.map((phase) => (
@@ -212,6 +215,8 @@ function RoastView({
             picked={picked}
             onPick={pick}
           />
+          </div>
+          </div>
           <div style={{ background: "#F1F0EA", padding: "14px 16px", display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12 }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 4, marginRight: 8 }}>
               <span className="lbl">Next time at</span>
