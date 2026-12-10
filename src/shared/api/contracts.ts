@@ -2024,6 +2024,8 @@ export type RoasterSize = z.infer<typeof RoasterSizeSchema>;
 export const RoasterSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** When a roast was last recorded on it; picks the roaster to open on. */
+  lastUsedAt: z.string().nullable(),
   controls: z.array(RoasterControlSchema),
   /** Largest first. */
   sizes: z.array(RoasterSizeSchema),

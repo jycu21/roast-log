@@ -61,7 +61,7 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
   }, [width]);
 
   const roasterId = current?.id ?? null;
-  const mine = roasts.filter((r) => roasterId === null || r.roasterId === roasterId);
+  const mine = filterRoasts(roasts, { roasterId, lotId: null, grams: null, score: "Any", search: "" });
   const shown = sortRoasts(filterRoasts(mine, { ...filters, roasterId }, lots), sort);
   const onPage = pageOf(shown, Math.min(page, lastPage(shown.length)));
   const selected = onPage.find((r) => r.id === picked) ?? onPage[0] ?? null;

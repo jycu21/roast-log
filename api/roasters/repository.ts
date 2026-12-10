@@ -52,7 +52,7 @@ export class RoasterError extends Error {
   }
 }
 
-interface MachineRow { id: string; name: string; config_key: string | null }
+interface MachineRow { id: string; name: string; config_key: string | null; last_used_at: string | null }
 interface ControlRow {
   id: string; machine_id: string; name: string; unit: string;
   min_value: number | null; max_value: number | null; step: number;
@@ -107,13 +107,14 @@ export const createRoasterRepository = (store: Store) => {
   const list = async (): Promise<Roaster[]> => {
     await seed();
     const [machines, controls, sizes] = await Promise.all([
-      store.all<MachineRow>(sql("SELECT id, name, config_key FROM machines WHERE active = 1 ORDER BY rowid")),
+      store.all<MachineRow>(sql("SELECT id, name, config_key, last_used_at FROM machines WHERE active = 1 ORDER BY rowid")),
       store.all<ControlRow>(sql("SELECT * FROM machine_controls ORDER BY machine_id, position")),
       store.all<SizeRow>(sql("SELECT * FROM machine_batch_sizes ORDER BY machine_id, grams DESC")),
     ]);
     return machines.map((machine) => ({
       id: machine.id,
       name: machine.name,
+      lastUsedAt: machine.last_used_at,
       controls: controls.filter((c) => c.machine_id === machine.id).map(toControl),
       sizes: sizes.filter((s) => s.machine_id === machine.id).map(toSize),
     }));

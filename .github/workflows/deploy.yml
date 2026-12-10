@@ -28,7 +28,7 @@ jobs:
 
       - name: Apply production D1 migrations
         run: >-
-          pnpm exec wrangler d1 migrations apply roast-log-production --remote
+          pnpm exec wrangler d1 migrations apply roast-log --remote
           --x-provision=false --x-auto-create=false
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

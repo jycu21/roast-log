@@ -4,7 +4,7 @@ import { parseCharge, planSources, sourceWord, startingGrams } from "./plan";
 
 const sheet = [{ id: "a", time: { kind: "CLOCK" as const, seconds: 0 }, stage: "Charge", watchFor: "", settings: {} }];
 const roaster: Roaster = {
-  id: "m10", name: "Kaleido M10", controls: [],
+  id: "m10", name: "Kaleido M10", lastUsedAt: null, controls: [],
   sizes: [{ grams: 1000, chargeC: 210, rows: sheet }, { grams: 800, chargeC: null, rows: null }],
 };
 const profile = { lotId: "l", roasterId: "m10", grams: 1000, roastId: "r", roastNumber: "R-039", chargeC: 214, rows: sheet, firstCrackSeconds: null, dropSeconds: null } satisfies LotProfile;

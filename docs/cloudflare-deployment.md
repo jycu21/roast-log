@@ -40,7 +40,7 @@ database or bucket.
 2. Create the production D1 database and private R2 bucket explicitly:
 
    ```sh
-   pnpm exec wrangler d1 create roast-log-production
+   pnpm exec wrangler d1 create roast-log
    pnpm exec wrangler r2 bucket create roast-log-artifacts
    ```
 
@@ -55,7 +55,7 @@ database or bucket.
 5. Apply the initial migration deliberately:
 
    ```sh
-   pnpm exec wrangler d1 migrations apply roast-log-production --remote \
+   pnpm exec wrangler d1 migrations apply roast-log --remote \
      --x-provision=false --x-auto-create=false
    ```
 
@@ -146,14 +146,14 @@ resources.
 Export D1 schema and data to a protected local file:
 
 ```sh
-pnpm exec wrangler d1 export roast-log-production --remote \
-  --output=./roast-log-production.sql
+pnpm exec wrangler d1 export roast-log --remote \
+  --output=./roast-log.sql
 ```
 
 Export only schema for review:
 
 ```sh
-pnpm exec wrangler d1 export roast-log-production --remote \
+pnpm exec wrangler d1 export roast-log --remote \
   --output=./roast-log-schema.sql --no-data
 ```
 

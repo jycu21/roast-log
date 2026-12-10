@@ -25,6 +25,13 @@ const stored = (): string | null => {
   }
 };
 
+/** With nothing chosen yet, open on the roaster used last, else the first. */
+export const mostRecentlyUsed = (list: readonly Roaster[]): Roaster | null =>
+  list.reduce<Roaster | null>(
+    (best, r) => (best === null || (r.lastUsedAt ?? "") > (best.lastUsedAt ?? "") ? r : best),
+    null,
+  );
+
 export function CurrentRoasterProvider({ children }: { children: ReactNode }) {
   const { resource, reload, replace } = useResource(api.roasters, "roasters");
   const [selectedId, setSelectedId] = useState<string | null>(stored);
@@ -49,7 +56,7 @@ export function CurrentRoasterProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<CurrentRoaster>(() => {
     const list = resource.state === "ready" ? resource.data : [];
-    const current = list.find((r) => r.id === selectedId) ?? list[0] ?? null;
+    const current = list.find((r) => r.id === selectedId) ?? mostRecentlyUsed(list);
     return { roasters: resource, current, select, put, reload };
   }, [resource, selectedId, select, put, reload]);
 

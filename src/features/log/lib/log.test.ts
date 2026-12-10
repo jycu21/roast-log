@@ -39,6 +39,8 @@ describe("roast log", () => {
       roast({ id: "b", number: "R-045", lotId: "lot-2", lotTitle: "Sumatra WH", chargeGrams: 800 }),
       roast({ id: "c", number: "R-046", roasterId: "s7x" }),
     ];
+    const loose = roast({ id: "d", number: "R-047", roasterId: null });
+    expect(filterRoasts([...rows, loose], { ...any, roasterId: "m10" }).map((r) => r.id)).toEqual(["a", "b", "d"]);
     const ids = (f: Partial<Filters>) => filterRoasts(rows, { ...any, ...f }).map((r) => r.id);
     expect(ids({ roasterId: "m10" })).toEqual(["a", "b"]);
     expect(ids({ lotId: "lot-2" })).toEqual(["b"]);

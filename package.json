@@ -17,7 +17,7 @@
     "build:api": "vite build --config vite.config.api.ts",
     "dev:client": "vite",
     "dev:worker": "WRANGLER_LOG_PATH=.wrangler/logs WRANGLER_SEND_METRICS=false wrangler dev --local --x-provision=false --x-auto-create=false",
-    "d1:migrate:local": "WRANGLER_LOG_PATH=.wrangler/logs WRANGLER_SEND_METRICS=false wrangler d1 migrations apply roast-log-production --local --x-provision=false --x-auto-create=false",
+    "d1:migrate:local": "WRANGLER_LOG_PATH=.wrangler/logs WRANGLER_SEND_METRICS=false wrangler d1 migrations apply roast-log --local --x-provision=false --x-auto-create=false",
     "test:worker": "vitest run --config vitest.worker.config.ts",
     "build:worker": "WRANGLER_LOG_PATH=.wrangler/logs WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir dist/worker --x-provision=false --x-auto-create=false",
     "verify:cloudflare": "pnpm test:worker && pnpm build:worker"
