@@ -393,6 +393,7 @@ function SizesCard({
           <input
             className="in"
             type="number"
+            inputMode="decimal"
             min={100}
             step="any"
             placeholder="e.g. 750"
@@ -468,7 +469,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
           <button type="button" className="btn" disabled={saving} onClick={() => void save()}>Save sheet</button>
         </div>
       </div>
-      <RunSheetTable columns={columns} rows={rows} onChange={setRows} variant="plain" timeWidth={90} stageWidth="auto" settingWidth={90} />
+      <RunSheetTable columns={columns} rows={rows} onChange={setRows} variant="plain" timeWidth={114} stageWidth="auto" settingWidth={90} />
       {error ? <p style={errorStyle}>{error}</p> : null}
       <MilestoneSteps rows={rows} onChange={setRows} />
     </section>

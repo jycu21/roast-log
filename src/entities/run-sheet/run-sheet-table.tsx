@@ -1,9 +1,12 @@
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { PHONE, useMediaQuery } from "../../shared/ui/use-media-query";
 import { DragStep, useStepDrops } from "./step-drag";
+import { typedTime } from "./typed-time";
 import {
+  formatClock,
   formatSheetTime,
   dropRow,
+  heldSettings,
   insertIndex,
   milestoneTag,
   moveRow,
@@ -44,6 +47,9 @@ const inputStyle = (variant: "plain" | "edit"): CSSProperties => ({
 
 const changedStyle: CSSProperties = { background: "var(--neon)", borderBottomColor: "var(--ink)", fontWeight: 600 };
 
+/** A blank setting holds the one above it: shown in grey, as a placeholder while editing. */
+const heldStyle: CSSProperties = { color: "#A3A097" };
+
 const wasStyle: CSSProperties = { color: "#8A877E", textDecoration: "line-through", fontSize: 13 };
 
 /** Text the person typed, kept until it parses; the row only ever holds parsed values. */
@@ -55,6 +61,8 @@ function DraftInput<T>({
   label,
   style,
   className,
+  placeholder,
+  inputMode,
 }: {
   value: T;
   format: (value: T) => string;
@@ -63,6 +71,8 @@ function DraftInput<T>({
   label: string;
   style: CSSProperties;
   className?: string;
+  placeholder?: string;
+  inputMode?: "decimal";
 }) {
   const [text, setText] = useState(format(value));
   const [invalid, setInvalid] = useState(false);
@@ -84,6 +94,9 @@ function DraftInput<T>({
       aria-label={label}
       aria-invalid={invalid || undefined}
       className={className}
+      placeholder={placeholder}
+      inputMode={inputMode}
+      autoComplete="off"
       value={text}
       onChange={(event) => setText(event.target.value)}
       onBlur={commit}
@@ -94,11 +107,6 @@ function DraftInput<T>({
     />
   );
 }
-
-const parseTime = (text: string) => {
-  const time = parseSheetTime(text);
-  return time ? { ok: true as const, value: time } : { ok: false as const };
-};
 
 const formatSetting = (value: number | null) => (value === null ? "" : String(value));
 
@@ -132,7 +140,7 @@ export function RunSheetTable<T extends RunSheetRow>({
   onChange,
   diffs,
   variant = "edit",
-  timeWidth = 88,
+  timeWidth = 112,
   stageWidth = 120,
   settingWidth = 80,
   watchFor = true,
@@ -181,6 +189,12 @@ export function RunSheetTable<T extends RunSheetRow>({
     const start: SheetTime = { kind: "CLOCK", seconds: 0 };
     setDraft(newRow ? newRow(start) : (blankRow(columns, start) as T));
   };
+  /** A step whose time changes moves to where its new time puts it. */
+  const retime = (index: number, time: SheetTime) => {
+    const rest = rows.filter((_, at) => at !== index);
+    const at = insertIndex(rest, time);
+    onChange?.([...rest.slice(0, at), { ...rows[index]!, time }, ...rest.slice(at)]);
+  };
   const place = (time: SheetTime) => {
     if (draft === null || !onChange) return;
     const at = insertIndex(rows, time);
@@ -194,16 +208,14 @@ export function RunSheetTable<T extends RunSheetRow>({
   };
 
   const time = (row: T, index: number) => {
-    if (index === NEW) return <NewTime onCommit={place} style={{ ...inputStyle("edit"), fontWeight: 600 }} />;
+    if (index === NEW) return <TimeInput value={null} label="Time" onCommit={place} style={{ ...inputStyle("edit"), fontWeight: 600 }} autoFocus />;
     const timeWas = diffOf(row.id)?.timeWas ?? null;
     return onChange ? (
       <Changed was={timeWas === null ? null : formatSheetTime(timeWas)} align="flex-start" stack={phone}>
-        <DraftInput
+        <TimeInput
           label={timeWas === null ? "Time" : `Time, changed from ${formatSheetTime(timeWas)}`}
           value={row.time}
-          format={formatSheetTime}
-          parse={parseTime}
-          onCommit={(next) => update(index, { time: next } as Partial<T>)}
+          onCommit={(next) => retime(index, next)}
           style={timeWas === null ? { ...style, fontWeight: 600 } : { ...style, ...changedStyle, width: phone ? "100%" : 78, ...(phone ? { height: 26 } : {}) }}
           className={inputClass}
         />
@@ -233,6 +245,7 @@ export function RunSheetTable<T extends RunSheetRow>({
     const value = row.settings[column.id] ?? null;
     const changed = diff !== undefined && column.id in diff.settingsWas;
     const was = changed ? (diff.settingsWas[column.id] ?? null) : null;
+    const held = index === NEW ? null : (heldSettings(rows, index)[column.id] ?? null);
     if (onChange)
       return (
         <Changed was={changed ? (was === null ? "—" : String(was)) : null} align="center" stack={phone}>
@@ -241,6 +254,8 @@ export function RunSheetTable<T extends RunSheetRow>({
             value={value}
             format={formatSetting}
             parse={parseSetting}
+            placeholder={held === null ? undefined : String(held)}
+            inputMode="decimal"
             onCommit={(next) => update(index, { settings: { ...row.settings, [column.id]: next } } as Partial<T>)}
             style={changed ? { ...style, ...changedStyle, width: phone ? "100%" : 44, ...(phone ? { height: 26 } : {}) } : style}
             className={inputClass}
@@ -251,6 +266,8 @@ export function RunSheetTable<T extends RunSheetRow>({
       <Changed was={was === null ? "—" : String(was)} align="center" stack={phone}>
         <span className="chg" style={{ padding: "0 4px", fontWeight: 600 }}>{formatSetting(value)}</span>
       </Changed>
+    ) : value === null && held !== null ? (
+      <span style={heldStyle} title={`${column.label} held at ${held}`}>{held}</span>
     ) : (
       formatSetting(value)
     );
@@ -292,7 +309,7 @@ export function RunSheetTable<T extends RunSheetRow>({
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <button type="button" className="btn2" style={{ height: 44 }} disabled={draft !== null} onClick={addStep}>Add step</button>
       <span style={{ fontSize: 13, color: draft === null ? "var(--muted)" : "var(--ink)" }}>
-        {draft === null ? "Leave blank to hold the previous setting." : "Type the new step's time to put it on the sheet."}
+        {draft === null ? "Leave a setting blank to hold the one above it, shown in grey." : "Type the new step's time to put it on the sheet."}
       </span>
     </div>
   ) : null;
@@ -305,26 +322,23 @@ export function RunSheetTable<T extends RunSheetRow>({
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div>
-        <div aria-hidden="true" style={{ display: "flex", gap: 8, paddingLeft: indent, paddingBottom: 6 }}>
-          {columns.map((column) => (
-            <span key={column.id} className="lbl" style={{ ...cell, fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{columnHeader(column)}</span>
-          ))}
-          {watchFor ? <span className="lbl" style={{ fontSize: 10, paddingLeft: 2 }}>Watch for</span> : null}
-        </div>
         <ol aria-label="Run sheet" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: rule, borderBottom: listed.length > 0 ? rule : undefined }}>
           {listed.map(([row, index], at) =>
             step("li", row, index, { padding: "2px 0 8px", borderTop: at === 0 ? undefined : "1px solid var(--line)" }, (grip) => (<>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 {grip}
-                <div style={{ flex: "0 0 64px", minWidth: 0 }}>{time(row, index)}{tag(row)}</div>
+                <div style={{ flex: onChange ? "0 0 96px" : "0 0 64px", minWidth: 0 }}>{time(row, index)}{tag(row)}</div>
                 <div style={{ flex: "1 1 auto", minWidth: 0 }}>{stage(row, index)}{stageNote?.(row)}</div>
                 {actions(row, index, 34, false)}
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px", paddingLeft: indent }}>
                 {columns.map((column) => (
-                  <div key={column.id} style={{ ...cell, fontSize: 15 }}>{setting(row, index, column)}</div>
+                  <div key={column.id} style={{ ...cell, fontSize: 15 }}>
+                    <span className="lbl" aria-hidden="true" style={{ display: "block", fontSize: 9, lineHeight: "11px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "var(--muted)" }}>{columnHeader(column)}</span>
+                    {setting(row, index, column)}
+                  </div>
                 ))}
-                {watchFor ? <div style={{ flex: "1 1 96px", minWidth: 0, fontSize: 14 }}>{watch(row, index)}</div> : null}
+                {watchFor ? <div style={{ flex: "1 1 96px", minWidth: 0, fontSize: 14, alignSelf: "flex-end" }}>{watch(row, index)}</div> : null}
               </div>
             </>)),
           )}
@@ -374,21 +388,62 @@ export function RunSheetTable<T extends RunSheetRow>({
   );
 }
 
-/** The time of a step not yet on the sheet: blank until typed, and placed once it reads as a time. */
-function NewTime({ onCommit, style }: { onCommit: (time: SheetTime) => void; style: CSSProperties }) {
-  const [text, setText] = useState("");
+/**
+ * A step's time: digits only, on the number pad, with the colon put in as they
+ * are typed, and an FC+ toggle for a time counted from first crack. Blank
+ * until typed when `value` is null (a new step), and committed once it reads
+ * as a time. Typing "f" or "+" on a keyboard turns FC+ on too.
+ */
+function TimeInput({ value, label, onCommit, style, className, autoFocus = false }: {
+  value: SheetTime | null;
+  label: string;
+  onCommit: (time: SheetTime) => void;
+  style: CSSProperties;
+  className?: string;
+  autoFocus?: boolean;
+}) {
+  const [text, setText] = useState(value === null ? "" : formatClock(value.seconds));
+  const [fc, setFc] = useState(value?.kind === "FC");
   const [invalid, setInvalid] = useState(false);
-  const commit = () => {
-    if (text.trim() === "") return;
-    const time = parseSheetTime(text);
-    if (time === null) return setInvalid(true);
-    onCommit(time);
+  useEffect(() => {
+    setText(value === null ? "" : formatClock(value.seconds));
+    setFc(value?.kind === "FC");
+    setInvalid(false);
+  }, [value]);
+
+  const commit = (asFc: boolean, typed = text) => {
+    if (typed.trim() === "" && value === null) return;
+    const clock = parseSheetTime(typed);
+    if (clock === null || clock.kind !== "CLOCK") return setInvalid(true);
+    setInvalid(false);
+    const time: SheetTime = { kind: asFc ? "FC" : "CLOCK", seconds: clock.seconds };
+    if (value === null || formatSheetTime(time) !== formatSheetTime(value)) onCommit(time);
+    else setText(formatClock(value.seconds));
   };
+  const toggle = () => {
+    setFc(!fc);
+    if (parseSheetTime(text) !== null) commit(!fc);
+  };
+
   return (
-    <input aria-label="Time" placeholder="Time" autoFocus value={text} aria-invalid={invalid || undefined}
-      onChange={(event) => { setText(event.target.value); setInvalid(false); }}
-      onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") commit(); }}
-      style={invalid ? { ...style, borderBottomColor: "var(--error)" } : style} />
+    <span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+      <button type="button" aria-label={`${label}: from first crack`} aria-pressed={fc} title="Count this time from first crack"
+        onMouseDown={(event) => event.preventDefault()} onClick={toggle}
+        style={{ flex: "0 0 auto", height: 22, padding: "0 4px", borderRadius: 3, cursor: "pointer",
+          border: `1px solid ${fc ? "var(--ink)" : "var(--line)"}`, background: fc ? "var(--ink)" : "transparent", color: fc ? "var(--card)" : "var(--muted)",
+          fontFamily: '"Geist Mono", ui-monospace, monospace', fontSize: 10, fontWeight: 600, letterSpacing: ".02em" }}>
+        FC+
+      </button>
+      <input aria-label={label} placeholder={value === null ? "m:ss" : undefined} autoFocus={autoFocus} className={className}
+        inputMode="numeric" autoComplete="off" value={text} aria-invalid={invalid || undefined}
+        onChange={(event) => {
+          if (/[f+]/i.test(event.target.value)) setFc(true);
+          setText(typedTime(event));
+          setInvalid(false);
+        }}
+        onBlur={() => commit(fc)} onKeyDown={(event) => { if (event.key === "Enter") commit(fc); }}
+        style={{ ...style, flex: "1 1 auto", minWidth: 0, ...(invalid ? { borderBottomColor: "var(--error)" } : {}) }} />
+    </span>
   );
 }
 

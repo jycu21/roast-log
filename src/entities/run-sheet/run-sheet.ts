@@ -26,6 +26,21 @@ export const parseSheetTime = (text: string): SheetTime | null => {
   return { kind: isFc ? "FC" : "CLOCK", seconds };
 };
 
+/**
+ * A clock time as it is typed: digits only, with the colon put in before the
+ * last two ("520" reads "5:20"). `caret` is where the cursor was; the result
+ * says where it goes, after the same digits.
+ */
+export const typeTime = (text: string, caret: number): { text: string; caret: number } => {
+  const digits = text.replace(/\D/g, "").slice(0, 4);
+  const out = digits.length <= 2 ? digits : `${digits.slice(0, -2)}:${digits.slice(-2)}`;
+  if (caret >= text.length) return { text: out, caret: out.length };
+  const before = Math.min(text.slice(0, caret).replace(/\D/g, "").length, digits.length);
+  let at = 0;
+  for (let seen = 0; seen < before; at += 1) if (/\d/.test(out[at]!)) seen += 1;
+  return { text: out, caret: at };
+};
+
 export const formatClock = (seconds: number): string => {
   const whole = Math.round(seconds);
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
@@ -139,6 +154,14 @@ export const insertIndex = (rows: readonly RunSheetRow[], time: SheetTime): numb
   const order = (t: SheetTime) => (t.kind === "CLOCK" ? t.seconds : (crack ?? Number.MAX_SAFE_INTEGER / 2) + t.seconds);
   const after = rows.findIndex((row) => order(row.time) > order(time));
   return after === -1 ? rows.length : after;
+};
+
+/** What each control is set to coming into step `index`: the last value set above it, or null if none is. */
+export const heldSettings = (rows: readonly RunSheetRow[], index: number): Record<string, number | null> => {
+  const held: Record<string, number | null> = {};
+  for (const row of rows.slice(0, index))
+    for (const [id, value] of Object.entries(row.settings)) if (value !== null && value !== undefined) held[id] = value;
+  return held;
 };
 
 export const sameSheetTime = (a: SheetTime, b: SheetTime): boolean =>

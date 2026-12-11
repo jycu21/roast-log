@@ -116,6 +116,7 @@ function RoastView({
         below={[roast.lotTitle, roast.roasterName, roast.chargeGrams === null ? null : `${roast.chargeGrams} g`, formatDay(roast.roastDate)].filter(Boolean).join(" · ")}
         actions={
           <>
+            <Link to="/roasts/$roastId/record" params={{ roastId: roast.id }} className="btn2">Edit roast</Link>
             {profileButton(false)}
             <Link to="/plans/new" search={planSearch} className="btn">Plan next roast</Link>
           </>

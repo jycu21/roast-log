@@ -7,12 +7,14 @@ import {
   formatSheetTime,
   milestoneOffsetLine,
   dropRow,
+  heldSettings,
   insertIndex,
   markMilestone,
   milestoneOf,
   milestoneTag,
   moveRow,
   parseSheetTime,
+  typeTime,
   resolveSheetTime,
   whyLine,
   type RunSheetRow,
@@ -313,5 +315,39 @@ describe("insertIndex", () => {
     const unmarked = sheet.map((row) => ({ ...row, milestone: null }));
     expect(insertIndex(unmarked, { kind: "FC", seconds: 30 })).toBe(3);
     expect(insertIndex(unmarked, { kind: "CLOCK", seconds: 9999 })).toBe(3);
+  });
+});
+
+describe("heldSettings", () => {
+  const at = (id: string, settings: Record<string, number | null>): RunSheetRow =>
+    ({ id, time: { kind: "CLOCK", seconds: 0 }, stage: id, watchFor: "", settings });
+  const sheet = [at("a", { c1: 80, c2: 30 }), at("b", { c1: 70, c2: null }), at("c", { c1: null, c2: null, c3: 65 })];
+
+  it("carries each control's last value down the sheet", () => {
+    expect(heldSettings(sheet, 0)).toEqual({});
+    expect(heldSettings(sheet, 2)).toEqual({ c1: 70, c2: 30 });
+    expect(heldSettings(sheet, 3)).toEqual({ c1: 70, c2: 30, c3: 65 });
+  });
+});
+
+describe("typeTime", () => {
+  const typed = (text: string) => typeTime(text, text.length).text;
+
+  it("keeps digits only and puts the colon in before the last two", () => {
+    expect(["5", "52", "520", "1230", "12305"].map(typed)).toEqual(["5", "52", "5:20", "12:30", "12:30"]);
+    expect(typed("5:2")).toBe("52");
+    expect(typed("5:200")).toBe("52:00");
+    expect(typed("8.20")).toBe("8:20");
+    expect(typed("fc+040")).toBe("0:40");
+  });
+
+  it("keeps the cursor after the same digits", () => {
+    expect(typeTime("21:45", 2)).toEqual({ text: "21:45", caret: 2 });
+    expect(typeTime("520", 1)).toEqual({ text: "5:20", caret: 1 });
+    expect(typeTime("1:30", 0)).toEqual({ text: "1:30", caret: 0 });
+  });
+
+  it("only ever produces text the time parser reads, once it is a whole time", () => {
+    for (const text of ["520", "1230", "040", "0000"]) expect(parseSheetTime(typed(text))).not.toBeNull();
   });
 });

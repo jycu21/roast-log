@@ -21,6 +21,7 @@ import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
+import { typedTime } from "../../../entities/run-sheet/typed-time";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { MilestoneSteps } from "../../../entities/run-sheet/milestone-steps";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
@@ -223,8 +224,8 @@ function RecordEditor({
   const milestone = (name: Field, label: string, note: string | null) => (
     <label style={{ borderTop: "1px solid var(--ink-text)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
       <span style={{ fontSize: 14, fontWeight: 500 }}>{label}</span>
-      <input className="in" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
-        onChange={(event) => set(name, event.target.value)}
+      <input className="in" inputMode="numeric" autoComplete="off" placeholder="m:ss" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
+        onChange={(event) => set(name, typedTime(event))}
         style={{ ...milestoneInput, ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
       <span style={{ fontSize: 13, color: "#2E3430", minHeight: 18 }}>{note}</span>
     </label>
@@ -326,7 +327,7 @@ function RecordEditor({
             variant="plain"
             catalogue
             watchFor={false}
-            timeWidth={92}
+            timeWidth={116}
             stageWidth={130}
             settingWidth={104}
             stageNote={(row) =>

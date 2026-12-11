@@ -219,11 +219,11 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12, borderTop: "1px solid var(--line-soft)", paddingTop: 14 }}>
               <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span className="lbl">Non-uniform cups · −2 each</span>
-                <input className="in" type="number" min={0} max={5} value={nonUniform} onChange={(event) => setNonUniform(Math.min(5, Math.max(0, Number(event.target.value) || 0)))} />
+                <input className="in" type="number" inputMode="numeric" min={0} max={5} value={nonUniform} onChange={(event) => setNonUniform(Math.min(5, Math.max(0, Number(event.target.value) || 0)))} />
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span className="lbl">Defective cups · −4 each</span>
-                <input className="in" type="number" min={0} max={5} value={defective} onChange={(event) => setDefective(Math.min(5, Math.max(0, Number(event.target.value) || 0)))} />
+                <input className="in" type="number" inputMode="numeric" min={0} max={5} value={defective} onChange={(event) => setDefective(Math.min(5, Math.max(0, Number(event.target.value) || 0)))} />
               </label>
             </div>
           ) : null}

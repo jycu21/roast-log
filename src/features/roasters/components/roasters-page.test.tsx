@@ -59,6 +59,8 @@ describe("Roasters", () => {
     await user.type(stages[1]!, "Development");
     const heat = screen.getAllByRole("textbox", { name: "Heat" });
     await user.type(heat[0]!, "70{Enter}");
+    expect(screen.getAllByRole("textbox", { name: "Heat" })[1]).toHaveAttribute("placeholder", "70");
+    expect(screen.getAllByRole("textbox", { name: "Heat" })[1]).toHaveAttribute("inputmode", "decimal");
     await user.click(screen.getByRole("button", { name: "Save sheet" }));
 
     await waitFor(async () => {
@@ -73,15 +75,56 @@ describe("Roasters", () => {
     expect(await screen.findByRole("button", { name: "1000 g, Charge 212 °C · 2 steps" })).toBeInTheDocument();
   });
 
-  it("refuses a time it cannot read and keeps the last good one", async () => {
+  it("types the colon in for you, and refuses a time it cannot read", async () => {
     const user = userEvent.setup();
     renderApp("/roasters");
     await screen.findByRole("heading", { level: 2, name: "1000 g" });
     await user.click(screen.getByRole("button", { name: "Add step" }));
     const time = screen.getByRole("textbox", { name: "Time" });
-    await user.clear(time);
-    await user.type(time, "soon{Enter}");
+    await user.type(time, "soon");
+    expect(time).toHaveValue("");
+    await user.type(time, "860{Enter}");
+    expect(time).toHaveValue("8:60");
     expect(time).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("takes times on the number pad, and counts one from first crack with the FC+ toggle", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasters");
+    await screen.findByRole("heading", { level: 2, name: "1000 g" });
+    await user.click(screen.getByRole("button", { name: "Add step" }));
+    const time = screen.getByRole("textbox", { name: "Time" });
+    expect(time).toHaveAttribute("inputmode", "numeric");
+    const toggle = screen.getByRole("button", { name: "Time: from first crack" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await user.click(toggle);
+    await user.type(time, "130{Enter}");
+    expect(screen.getByRole("textbox", { name: "Time" })).toHaveValue("1:30");
+    expect(screen.getByRole("button", { name: "Time: from first crack" })).toHaveAttribute("aria-pressed", "true");
+
+    // Turning it off makes the same time a clock time.
+    await user.click(screen.getByRole("button", { name: "Time: from first crack" }));
+    await user.click(screen.getByRole("button", { name: "Save sheet" }));
+    await waitFor(async () => {
+      const size = (await roasters()).find((r) => r.name === "Kaleido M10")!.sizes.find((s) => s.grams === 1000)!;
+      expect(size.rows?.map((row) => row.time)).toEqual([{ kind: "CLOCK", seconds: 90 }]);
+    });
+  });
+
+  it("moves a step whose time changes to where the new time puts it", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasters");
+    await screen.findByRole("heading", { level: 2, name: "1000 g" });
+    for (const time of ["100", "200", "300"]) {
+      await user.click(screen.getByRole("button", { name: "Add step" }));
+      await user.type(screen.getByPlaceholderText("m:ss"), `${time}{Enter}`);
+    }
+    const times = () => screen.getAllByRole("textbox", { name: "Time" }).map((input) => (input as HTMLInputElement).value);
+    expect(times()).toEqual(["1:00", "2:00", "3:00"]);
+    const first = screen.getAllByRole("textbox", { name: "Time" })[0]!;
+    await user.clear(first);
+    await user.type(first, "250{Enter}");
+    expect(times()).toEqual(["2:00", "2:50", "3:00"]);
   });
 
   it("saves an edited control when the field is left", async () => {
