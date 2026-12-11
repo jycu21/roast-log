@@ -400,13 +400,21 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
     /**
      * Deletes a roast and everything recorded about it. Its charge goes back
      * into the lot's stock and its plan opens again. Marking it ABORTED first
-     * is what lets its photos go (see migrations/0008_quick_record.sql).
+     * is what lets its photos go (see migrations/0008_quick_record.sql). Old
+     * comparisons and experiments that name it go too.
      */
     deleteRoast: async (id: string): Promise<void> => {
       await roast(id);
       await store.batch([
         sql("UPDATE roasts SET status = 'ABORTED' WHERE id = ? AND status != 'DRAFT'", id),
         sql("UPDATE roast_plans SET roast_id = NULL, updated_at = ? WHERE roast_id = ?", now(), id),
+        sql("DELETE FROM roast_comparisons WHERE roast_a_id = ? OR roast_b_id = ?", id, id),
+        sql(
+          "DELETE FROM deferred_work_items WHERE roast_id = ? OR experiment_id IN (SELECT id FROM experiments WHERE baseline_roast_id = ?)",
+          id, id,
+        ),
+        sql("DELETE FROM experiments WHERE baseline_roast_id = ?", id),
+        sql("UPDATE experiments SET roast_id = NULL WHERE roast_id = ?", id),
         sql("DELETE FROM lot_profiles WHERE roast_id = ?", id),
         sql("DELETE FROM roast_attachments WHERE roast_id = ?", id),
         sql("DELETE FROM roast_events WHERE roast_id = ?", id),

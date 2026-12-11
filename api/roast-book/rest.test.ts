@@ -242,6 +242,46 @@ describe("quick record", () => {
     expect((await call<Plan>("GET", `/api/plans/${plan.id}`)).body.roastId).toBeNull();
   });
 
+  it("deletes a finished roast with its photo, cupping and profile, and opens its plan again", async () => {
+    const { lot, roaster } = await setUp();
+    const plan = (await call<Plan>("POST", "/api/plans", planOf(lot, roaster))).body;
+    const roast = await record(lot, roaster, plan);
+    const upload = await app.handle(new Request(`http://local/api/roasts/${roast.id}/attachments?kind=CURVE_SCREENSHOT`, {
+      method: "POST", body: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), headers: { "content-type": "image/jpeg", "x-artifact-filename": "screen.jpg" },
+    }));
+    expect(upload.status).toBe(200);
+    expect((await call("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf())).status).toBe(200);
+    expect((await call("PUT", `/api/roast-records/${roast.id}/profile`)).status).toBe(200);
+
+    const gone = await app.handle(new Request(`http://local/api/roast-records/${roast.id}`, { method: "DELETE" }));
+    expect(gone.status).toBe(204);
+    expect((await call("GET", `/api/roast-records/${roast.id}`)).status).toBe(404);
+    expect((await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records")).body.roasts).toEqual([]);
+    expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).body.stockGrams).toBe(10000);
+    expect((await call<Plan>("GET", `/api/plans/${plan.id}`)).body.roastId).toBeNull();
+  });
+
+  it("deletes a roast that an old comparison or experiment points at", async () => {
+    const { lot, roaster } = await setUp();
+    const first = await record(lot, roaster, null);
+    const second = await record(lot, roaster, null);
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(app.paths.databasePath);
+    db.prepare(`INSERT INTO roast_comparisons (id, roast_a_id, roast_b_id, evaluation_method, blind_vs_known, evaluated_at, result, note, created_at)
+      VALUES ('cmp', ?, ?, 'CUPPING', 'BLIND', '2026-12-13', 'PREFERRED_A', NULL, '2026-12-13')`).run(first.id, second.id);
+    db.prepare(`INSERT INTO experiments (id, hypothesis, baseline_roast_id, intended_change, roast_id, status, created_at, source_classification)
+      VALUES ('exp', 'Longer drying', ?, 'Heat 65', ?, 'PENDING_CONCLUSION', '2026-12-13', 'REAL_ARTIFACT')`).run(first.id, second.id);
+    db.prepare(`INSERT INTO deferred_work_items (id, kind, status, created_at, roast_id, experiment_id)
+      VALUES ('work', 'CONCLUDE_EXPERIMENT', 'PENDING', '2026-12-13', ?, 'exp')`).run(second.id);
+    db.close();
+
+    const gone = await app.handle(new Request(`http://local/api/roast-records/${first.id}`, { method: "DELETE" }));
+    expect(gone.status).toBe(204);
+    expect((await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records")).body.roasts.map((r) => r.id)).toEqual([second.id]);
+    const again = await app.handle(new Request(`http://local/api/roast-records/${second.id}`, { method: "DELETE" }));
+    expect(again.status).toBe(204);
+  });
+
   it("lists every lot's open plans when no lot is named", async () => {
     const { lot, roaster } = await setUp();
     const plan = (await call<Plan>("POST", "/api/plans", planOf(lot, roaster))).body;
