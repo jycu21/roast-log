@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { renderApp } from "./render";
 import { withRealApi } from "./real-api";
 import type { Lot, RoastRecord, Roaster, RunSheetRow } from "../shared/api/contracts";
@@ -85,6 +85,10 @@ describe("the roast page", () => {
 
 describe("cupping", () => {
   it("scores SCA-104, adds wheel notes and shows the result on the roast", async () => {
+    // The form dates the cupping today; pin today so the rest days below hold.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+    onTestFinished(() => void vi.useRealTimers());
     const user = userEvent.setup();
     const { first } = await setUp();
     const { router } = renderApp(`/roasts/${first.id}/cupping`);

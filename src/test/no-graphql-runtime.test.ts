@@ -7,6 +7,8 @@ const sourceFiles = (root: string, includeTestRuntime = false) =>
     .filter(
       (file) =>
         /\.tsx?$/.test(file) &&
+        // boundaries.test.ts writes and deletes __probe__ files while tests run.
+        !file.includes("__probe__") &&
         existsSync(file) &&
         !/\.test\.tsx?$/.test(file) &&
         (includeTestRuntime || !file.startsWith("src/test/")),
