@@ -73,7 +73,8 @@ export function LotPage({ lotId }: { lotId: string }) {
         actions={
           <>
             <Link to="/green-lots/$lotId/edit" params={{ lotId }} className="btn2">Edit lot</Link>
-            <Link to="/plans/new" search={{ lotId }} className="btn">Plan a roast</Link>
+            <Link to="/plans/new" search={{ lotId }} className="btn2">Plan a roast</Link>
+            <Link to="/record" search={{ lotId }} className="btn">Record roast</Link>
           </>
         }
       />
@@ -149,7 +150,7 @@ export function LotPage({ lotId }: { lotId: string }) {
               <span className="lbl">{plannedLine(plan)}</span>
               <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
                 <Link to="/plans/$planId" params={{ planId: plan.id }} className="btn2" style={{ flex: 1, height: 44 }}>Edit plan</Link>
-                <Link to="/plans/$planId/record" params={{ planId: plan.id }} className="btn" style={{ flex: 1, height: 44 }}>Record roast</Link>
+                <Link to="/record" search={{ lotId }} className="btn" style={{ flex: 1, height: 44 }}>Record roast</Link>
               </div>
             </div>
           </div>

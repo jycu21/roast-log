@@ -55,14 +55,22 @@ describe("the shell", () => {
     renderApp("/cupping");
     expect(await screen.findByText("Nothing to cup")).toBeInTheDocument();
     expect(screen.getAllByText("No cuppings yet")).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "Record a roast" })).toHaveAttribute("href", "/plans/new");
+    expect(screen.getByRole("link", { name: "Record a roast" })).toHaveAttribute("href", "/record");
   });
 
   it("labels the icon buttons", async () => {
     renderApp("/roasters");
     expect(await screen.findByRole("link", { name: "Search" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Account" })).toBeInTheDocument();
-    const header = within(screen.getByRole("banner"));
-    expect(header.getByRole("link", { name: "Plan a roast" })).toHaveAttribute("href", "/plans/new");
+  });
+
+  it("puts Record roast in the middle of the phone tab bar", async () => {
+    renderApp("/roasters");
+    const tabs = within(await screen.findByRole("navigation", { name: "Sections" }));
+    expect(tabs.getAllByRole("link").map((link) => link.getAttribute("aria-label") ?? link.textContent)).toEqual([
+      "Log", "Lots", "Record roast", "Cupping", "Roasters",
+    ]);
+    expect(tabs.getByRole("link", { name: "Record roast" })).toHaveAttribute("href", "/record");
+    expect(tabs.getByRole("link", { name: "Roasters" })).toHaveAttribute("aria-current", "page");
   });
 });

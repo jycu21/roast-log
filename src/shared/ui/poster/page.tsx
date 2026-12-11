@@ -40,7 +40,7 @@ export function PageBand({
         {below === undefined ? null : <span className="lbl">{below}</span>}
       </div>
       {actions === undefined ? null : (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>{actions}</div>
+        <div className="band-actions" style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>{actions}</div>
       )}
     </section>
   );

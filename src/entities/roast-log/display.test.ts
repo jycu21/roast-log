@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { celsiusText, clockText, dayDotMonth, formatDay, gramsText, kgText, percentText, scoreText, shortDay } from "./display";
+import {
+  celsiusText, clockText, dayDotMonth, formatDay, gramsText, kgText, lossText, lossWorking, percentText, scoreText, shortDay, stockAfterText,
+} from "./display";
 
 describe("roast log display", () => {
   it("writes days as the design does", () => {
@@ -21,5 +23,20 @@ describe("roast log display", () => {
 
   it("shows a dash for anything not recorded", () => {
     expect([percentText(null), scoreText(null), clockText(null), gramsText(null), celsiusText(null)]).toEqual(["—", "—", "—", "—", "—"]);
+  });
+
+  it("shows weight loss to 2 decimals with its sum", () => {
+    expect(lossText(0.1236)).toBe("12.36%");
+    expect(lossText(0.138)).toBe("13.80%");
+    expect(lossText(null)).toBe("—");
+    expect(lossWorking(1000, 876.4)).toBe("(1000 − 876.4) ÷ 1000 = 12.36%");
+  });
+
+  it("says what stock is left after a roast, and when there is not enough", () => {
+    expect(stockAfterText(5000, 1000)).toBe("4.00 kg");
+    expect(stockAfterText(1400, 833.33)).toBe("0.57 kg");
+    expect(stockAfterText(1400, 2000)).toBe("not enough stock (1.4 kg left)");
+    expect(stockAfterText(-200, 500)).toBe("not enough stock (0.0 kg left)");
+    expect(stockAfterText(null, 1000)).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import {
   type RoastRecord,
   type RoastRecordFields,
   type RoastSummary,
+  type SaveRoastRecordRequest,
   type TastingNote,
   type SaveCuppingRequest,
   type SheetSourceKind,
@@ -53,6 +54,7 @@ export const ROAST_CORE_COLUMNS: readonly [string, string][] = [
   ["sheet_source_rows_json", "TEXT"],
   ["as_roasted_rows_json", "TEXT"],
   ["next_roast", "TEXT"],
+  ["roasted_at", "TEXT"],
 ];
 
 export class RoastBookError extends Error {
@@ -105,6 +107,8 @@ interface RoastRow {
   roast_id: string;
   batch: string;
   roast_date: string;
+  roasted_at: string;
+  status: string;
   green_lot_id: string;
   lot_name: string;
   lot_short_name: string | null;
@@ -140,7 +144,7 @@ const colour = (form: string) => `(SELECT value FROM roast_colour_measurements c
   ORDER BY c.measured_at DESC, c.id DESC LIMIT 1)`;
 
 const SELECT_ROAST = `
-  SELECT rc.roast_id, rc.batch, rc.roast_date, rc.green_lot_id, gl.name AS lot_name, gl.short_name AS lot_short_name,
+  SELECT rc.roast_id, rc.batch, rc.roast_date, COALESCE(rc.roasted_at, rc.created_at) AS roasted_at, r.status, rc.green_lot_id, gl.name AS lot_name, gl.short_name AS lot_short_name,
     rc.roaster_id, m.name AS roaster_name, rc.green_in_grams, rc.roasted_out_grams, rc.charge_temp_c, rc.drop_temp_c,
     COALESCE(rc.dry_end_seconds, ${milestone("DRY_END")}) AS dry_end_seconds,
     ${milestone("FIRST_CRACK_START")} AS first_crack_seconds,
@@ -153,6 +157,7 @@ const SELECT_ROAST = `
     EXISTS (SELECT 1 FROM lot_profiles p WHERE p.roast_id = rc.roast_id) AS saved,
     rc.plan_id, rc.sheet_source_kind, rc.sheet_source_rows_json, rc.as_roasted_rows_json
   FROM roast_core rc
+  JOIN roasts r ON r.id = rc.roast_id
   JOIN green_lots gl ON gl.id = rc.green_lot_id
   LEFT JOIN machines m ON m.id = rc.roaster_id`;
 
@@ -181,6 +186,8 @@ const toSummary = (row: RoastRow): RoastSummary => {
     id: row.roast_id,
     number: roastNumber(row.batch),
     roastDate: row.roast_date,
+    roastedAt: row.roasted_at,
+    draft: row.status === "DRAFT",
     lotId: row.green_lot_id,
     lotTitle: row.lot_short_name ?? row.lot_name,
     roasterId: row.roaster_id,
@@ -287,10 +294,12 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
   return {
     plan,
 
-    openPlans: async (lotId: string): Promise<Plan[]> =>
-      (await store.all<PlanRow>(sql(
-        "SELECT * FROM roast_plans WHERE lot_id = ? AND roast_id IS NULL ORDER BY updated_at DESC, id DESC", lotId,
-      ))).map(toPlan),
+    /** Plans not yet recorded, newest first: one lot's, or every lot's. */
+    openPlans: async (lotId?: string): Promise<Plan[]> =>
+      (await store.all<PlanRow>(lotId === undefined
+        ? sql("SELECT * FROM roast_plans WHERE roast_id IS NULL ORDER BY updated_at DESC, id DESC")
+        : sql("SELECT * FROM roast_plans WHERE lot_id = ? AND roast_id IS NULL ORDER BY updated_at DESC, id DESC", lotId),
+      )).map(toPlan),
 
     createPlan: async (fields: PlanFields): Promise<Plan> => {
       await requireLotAndRoaster(fields.lotId, fields.roasterId);
@@ -320,44 +329,49 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
 
     roast,
 
-    roasts: async (filter: { lotId?: string } = {}): Promise<RoastSummary[]> =>
-      (filter.lotId === undefined
-        ? await store.all<RoastRow>(sql(`${SELECT_ROAST} ${ORDER}`))
-        : await store.all<RoastRow>(sql(`${SELECT_ROAST} WHERE rc.green_lot_id = ? ${ORDER}`, filter.lotId))
-      ).map(toSummary),
+    /** Recorded roasts, or with `drafts` the quick-recorded ones still pending. */
+    roasts: async (filter: { lotId?: string; drafts?: boolean } = {}): Promise<RoastSummary[]> => {
+      const status = filter.drafts === true ? "r.status = 'DRAFT'" : "r.status != 'DRAFT'";
+      return (filter.lotId === undefined
+        ? await store.all<RoastRow>(sql(`${SELECT_ROAST} WHERE ${status} ${ORDER}`))
+        : await store.all<RoastRow>(sql(`${SELECT_ROAST} WHERE ${status} AND rc.green_lot_id = ? ${ORDER}`, filter.lotId))
+      ).map(toSummary);
+    },
 
-    /** Records a roast. Its plan, if it has one, is locked in the same write. */
+    /**
+     * Quick record: a draft with its lot, green weight and time. The charge comes
+     * off the lot's stock, and the plan, if there is one, is locked in the same
+     * write. The as-roasted sheet starts from the plan.
+     */
     createRoast: async (request: CreateRoastRecordRequest): Promise<RoastRecord> => {
       await requireLotAndRoaster(request.lotId, request.roasterId);
-      if (request.planId !== null) {
-        const from = await plan(request.planId);
-        if (from.roastId !== null) throw new RoastBookError("INVALID_ACTION", "This plan is locked. Its roast is recorded.");
-      }
+      const from = request.planId === null ? null : await plan(request.planId);
+      if (from?.roastId) throw new RoastBookError("INVALID_ACTION", "This plan is locked. Its roast is recorded.");
       const last = await store.first<{ n: number | null }>(sql("SELECT MAX(CAST(batch AS INTEGER)) AS n FROM roast_core"));
       const batch = String((last?.n ?? 0) + 1).padStart(2, "0");
       const id = newId("roast");
       const at = now();
       await store.batch([
-        sql("INSERT INTO roasts (id, status) VALUES (?, 'RESTING')", id),
+        sql("INSERT INTO roasts (id, status) VALUES (?, 'DRAFT')", id),
         sql(
-          `INSERT INTO roast_core (roast_id, batch, roast_date, green_lot_id, roaster_id, green_in_grams, roasted_out_grams,
-            charge_temp_c, drop_temp_c, dry_end_seconds, notes, sheet_source_kind, sheet_source_rows_json,
-            as_roasted_rows_json, plan_id, source_classification, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'MANUALLY_ATTESTED_REAL', ?)`,
-          id, batch, request.roastDate, request.lotId, request.roasterId, ...coreValues(request), request.planId, at,
+          `INSERT INTO roast_core (roast_id, batch, roast_date, roasted_at, green_lot_id, roaster_id, green_in_grams,
+            charge_temp_c, notes, sheet_source_kind, sheet_source_rows_json, as_roasted_rows_json, plan_id,
+            source_classification, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, 'MANUALLY_ATTESTED_REAL', ?)`,
+          id, batch, request.roastDate, request.roastedAt, request.lotId, request.roasterId, request.chargeGrams,
+          from?.chargeC ?? null, from === null ? null : "PLAN", from === null ? null : JSON.stringify(from.rows),
+          from === null ? null : JSON.stringify(from.rows.map((row) => ({ ...row, why: "" }))), from?.id ?? null, at,
         ),
         sql("INSERT INTO empirical_roasts (roast_id, source_classification, execution, corrections_json) VALUES (?, 'MANUALLY_ATTESTED_REAL', NULL, '[]')", id),
-        ...milestoneStatements(id, null, request, at),
-        ...colourStatements(id, null, request, at),
-        ...(request.planId === null
+        ...(from === null
           ? []
-          : [sql("UPDATE roast_plans SET roast_id = ?, updated_at = ? WHERE id = ? AND roast_id IS NULL", id, at, request.planId)]),
+          : [sql("UPDATE roast_plans SET roast_id = ?, updated_at = ? WHERE id = ? AND roast_id IS NULL", id, at, from.id)]),
         sql("UPDATE machines SET last_used_at = ? WHERE id = ?", at, request.roasterId),
       ]);
       return roast(id);
     },
 
-    saveRoast: async (id: string, fields: RoastRecordFields): Promise<RoastRecord> => {
+    saveRoast: async (id: string, { finish, ...fields }: SaveRoastRecordRequest): Promise<RoastRecord> => {
       const was = await roast(id);
       const at = now();
       await store.batch([
@@ -369,8 +383,40 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
         ),
         ...milestoneStatements(id, was, fields, at),
         ...colourStatements(id, was, fields, at),
+        ...(finish && was.draft ? [sql("UPDATE roasts SET status = 'RESTING' WHERE id = ? AND status = 'DRAFT'", id)] : []),
       ]);
       return roast(id);
+    },
+
+    /** Weighed after cooling, on its own so the pending list can save it as it is typed. */
+    saveRoastedWeight: async (id: string, roastedGrams: number | null): Promise<RoastRecord> => {
+      const was = await roast(id);
+      if (roastedGrams !== null && was.chargeGrams !== null && roastedGrams >= was.chargeGrams)
+        throw new RoastBookError("INVALID_ACTION", `Roasted weight must be less than ${was.chargeGrams} g.`);
+      await store.batch([sql("UPDATE roast_core SET roasted_out_grams = ? WHERE roast_id = ?", roastedGrams, id)]);
+      return roast(id);
+    },
+
+    /**
+     * Deletes a roast and everything recorded about it. Its charge goes back
+     * into the lot's stock and its plan opens again. Marking it ABORTED first
+     * is what lets its photos go (see migrations/0008_quick_record.sql).
+     */
+    deleteRoast: async (id: string): Promise<void> => {
+      await roast(id);
+      await store.batch([
+        sql("UPDATE roasts SET status = 'ABORTED' WHERE id = ? AND status != 'DRAFT'", id),
+        sql("UPDATE roast_plans SET roast_id = NULL, updated_at = ? WHERE roast_id = ?", now(), id),
+        sql("DELETE FROM lot_profiles WHERE roast_id = ?", id),
+        sql("DELETE FROM roast_attachments WHERE roast_id = ?", id),
+        sql("DELETE FROM roast_events WHERE roast_id = ?", id),
+        sql("DELETE FROM roast_colour_measurements WHERE roast_id = ?", id),
+        sql("DELETE FROM roast_source_attestations WHERE roast_id = ?", id),
+        sql("DELETE FROM roast_work_items WHERE roast_id = ?", id),
+        sql("DELETE FROM empirical_roasts WHERE roast_id = ?", id),
+        sql("DELETE FROM roast_core WHERE roast_id = ?", id),
+        sql("DELETE FROM roasts WHERE id = ?", id),
+      ]);
     },
 
     saveNextRoast: async (id: string, nextRoast: string): Promise<RoastRecord> => {

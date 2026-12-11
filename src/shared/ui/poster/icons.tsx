@@ -19,3 +19,9 @@ export const AccountIcon = () => (
 export const PlusIcon = ({ size = 40 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#17160F" strokeWidth="1.4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
 );
+export const BackIcon = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#161512" strokeWidth="1.8" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+);
+export const CameraIcon = () => (
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#161512" strokeWidth="1.6" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+);

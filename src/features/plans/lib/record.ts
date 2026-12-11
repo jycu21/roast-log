@@ -1,4 +1,4 @@
-import type { AsRoastedRow, RoastSummary, RunSheetRow } from "../../../shared/api/contracts";
+import type { AsRoastedRow, RunSheetRow } from "../../../shared/api/contracts";
 import {
   formatClock,
   milestoneOffsetLine,
@@ -66,10 +66,4 @@ export const dropLine = (drop: number | null, firstCrack: number | null, planned
     plannedDrop === null ? null : milestoneOffsetLine(drop, plannedDrop),
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? null : parts.join(" · ");
-};
-
-/** The number the next recorded roast will get. */
-export const nextRoastNumber = (roasts: readonly Pick<RoastSummary, "number">[]): string => {
-  const highest = Math.max(0, ...roasts.map((r) => Number(r.number.replace(/^R-/, "")) || 0));
-  return `R-${String(highest + 1).padStart(3, "0")}`;
 };

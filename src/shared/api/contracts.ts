@@ -2203,20 +2203,35 @@ export const RoastRecordFieldsSchema = z.object({
 });
 export type RoastRecordFields = z.infer<typeof RoastRecordFieldsSchema>;
 
-export const CreateRoastRecordRequestSchema = RoastRecordFieldsSchema.extend({
-  planId: z.string().nullable(),
+/** Quick record, during the session: the rest is entered afterwards. */
+export const CreateRoastRecordRequestSchema = z.object({
   lotId: z.string().min(1),
   roasterId: z.string().min(1),
-  /** yyyy-mm-dd */
+  /** The lot's open plan, which the save locks. */
+  planId: z.string().nullable(),
+  chargeGrams: GramsSchema,
+  /** yyyy-mm-dd, the roaster's own day */
   roastDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** When the roast was taken off the screen: the first photo's time, or the moment of saving. */
+  roastedAt: z.iso.datetime({ offset: true }),
 });
 export type CreateRoastRecordRequest = z.infer<typeof CreateRoastRecordRequestSchema>;
+
+/** `finish` takes a draft off the pending list; saving without it keeps the draft open. */
+export const SaveRoastRecordRequestSchema = RoastRecordFieldsSchema.extend({ finish: z.boolean() });
+export type SaveRoastRecordRequest = z.infer<typeof SaveRoastRecordRequestSchema>;
+
+export const SaveRoastedWeightRequestSchema = z.object({ roastedGrams: GramsSchema.nullable() });
 
 export const RoastSummarySchema = z.object({
   id: z.string(),
   /** R-004 */
   number: z.string(),
   roastDate: z.string(),
+  /** ISO time the roast came off the roaster; older roasts carry the time they were entered. */
+  roastedAt: z.string(),
+  /** Quick-recorded and still pending its roasted weight or details. */
+  draft: z.boolean(),
   lotId: z.string(),
   lotTitle: z.string(),
   roasterId: z.string().nullable(),

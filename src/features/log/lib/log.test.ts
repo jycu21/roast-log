@@ -4,7 +4,7 @@ import { lastPage, pageLine, pageOf } from "../../../shared/lib/paging";
 import { filterRoasts, nextSort, sortRoasts, totals, type Filters } from "./log";
 
 const roast = (over: Partial<RoastSummary>): RoastSummary => ({
-  id: "r", number: "R-001", roastDate: "2026-12-01", lotId: "lot-1", lotTitle: "Inzovu PB", roasterId: "m10", roasterName: "Kaleido M10",
+  id: "r", number: "R-001", roastDate: "2026-12-01", roastedAt: "2026-12-01T10:00:00.000Z", draft: false, lotId: "lot-1", lotTitle: "Inzovu PB", roasterId: "m10", roasterName: "Kaleido M10",
   chargeGrams: 1000, chargeC: 214, roastedGrams: 862, dropTempC: 201, dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 590,
   colour: { bean: 68, ground: 74 }, score: null, cuppedOn: null, tastingNotes: [], verdict: null, notes: "", nextRoast: null, photoId: null, savedAsProfile: false, ...over,
 });

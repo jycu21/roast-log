@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LotsRouteImport } from './routes/lots'
+import { Route as PendingRouteImport } from './routes/pending'
+import { Route as RecordRouteImport } from './routes/record'
 import { Route as WorklistRouteImport } from './routes/worklist'
 import { Route as CuppingIndexRouteImport } from './routes/cupping/index'
 import { Route as CuppingNewRouteImport } from './routes/cupping/new'
@@ -35,6 +37,16 @@ const IndexRoute = IndexRouteImport.update({
 const LotsRoute = LotsRouteImport.update({
   id: '/lots',
   path: '/lots',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PendingRoute = PendingRouteImport.update({
+  id: '/pending',
+  path: '/pending',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RecordRoute = RecordRouteImport.update({
+  id: '/record',
+  path: '/record',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WorklistRoute = WorklistRouteImport.update({
@@ -116,6 +128,8 @@ const RoastsRoastIdRecordRoute = RoastsRoastIdRecordRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/lots': typeof LotsRoute
+  '/pending': typeof PendingRoute
+  '/record': typeof RecordRoute
   '/worklist': typeof WorklistRoute
   '/cupping/new': typeof CuppingNewRoute
   '/green-lots/new': typeof GreenLotsNewRoute
@@ -135,6 +149,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/lots': typeof LotsRoute
+  '/pending': typeof PendingRoute
+  '/record': typeof RecordRoute
   '/worklist': typeof WorklistRoute
   '/cupping/new': typeof CuppingNewRoute
   '/green-lots/new': typeof GreenLotsNewRoute
@@ -155,6 +171,8 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/lots': typeof LotsRoute
+  '/pending': typeof PendingRoute
+  '/record': typeof RecordRoute
   '/worklist': typeof WorklistRoute
   '/cupping/new': typeof CuppingNewRoute
   '/green-lots/new': typeof GreenLotsNewRoute
@@ -176,6 +194,8 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/lots'
+    | '/pending'
+    | '/record'
     | '/worklist'
     | '/cupping/new'
     | '/green-lots/new'
@@ -195,6 +215,8 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/lots'
+    | '/pending'
+    | '/record'
     | '/worklist'
     | '/cupping/new'
     | '/green-lots/new'
@@ -214,6 +236,8 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/lots'
+    | '/pending'
+    | '/record'
     | '/worklist'
     | '/cupping/new'
     | '/green-lots/new'
@@ -234,6 +258,8 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LotsRoute: typeof LotsRoute
+  PendingRoute: typeof PendingRoute
+  RecordRoute: typeof RecordRoute
   WorklistRoute: typeof WorklistRoute
   CuppingNewRoute: typeof CuppingNewRoute
   GreenLotsNewRoute: typeof GreenLotsNewRoute
@@ -265,6 +291,20 @@ declare module '@tanstack/react-router' {
       path: '/lots'
       fullPath: '/lots'
       preLoaderRoute: typeof LotsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pending': {
+      id: '/pending'
+      path: '/pending'
+      fullPath: '/pending'
+      preLoaderRoute: typeof PendingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/record': {
+      id: '/record'
+      path: '/record'
+      fullPath: '/record'
+      preLoaderRoute: typeof RecordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/worklist': {
@@ -378,6 +418,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LotsRoute: LotsRoute,
+  PendingRoute: PendingRoute,
+  RecordRoute: RecordRoute,
   WorklistRoute: WorklistRoute,
   CuppingNewRoute: CuppingNewRoute,
   GreenLotsNewRoute: GreenLotsNewRoute,

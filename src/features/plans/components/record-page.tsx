@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { useMemo, useState, type CSSProperties } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import {
   GramsSchema,
@@ -9,61 +9,67 @@ import {
   type Plan,
   type RoastRecord,
   type RoastRecordFields,
+  type RoastSummary,
   type Roaster,
   type RunSheetRow,
   type SheetSourceKind,
+  attachmentContentPath,
 } from "../../../shared/api/contracts";
+import { uploadable } from "../../../shared/lib/photo";
+import { PhotoStrip, type StripPhoto } from "../../../shared/ui/poster/photo-strip";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
 import { dtr, weightLoss } from "../../../entities/roast-log/maths";
-import { formatDay, lotTitle, percentText, shortDay } from "../../../entities/roast-log/display";
+import { formatDay, lossText, lotTitle, percentText, shortDay } from "../../../entities/roast-log/display";
 import { parseCharge, planSources, sourceWord } from "../lib/plan";
 import {
   asRoasted,
   clockInput,
   dropLine,
   milestoneOf,
-  nextRoastNumber,
   parseClock,
   plannedMilestones,
   withMilestones,
 } from "../lib/record";
 
-export type RecordTarget = { kind: "plan"; planId: string } | { kind: "roast"; roastId: string };
+const photosOf = async (roastId: string): Promise<StripPhoto[]> =>
+  (await api.review(roastId)).attachments
+    .filter((a) => a.kind === "CURVE_SCREENSHOT")
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+    .map((a) => ({ id: a.id, url: attachmentContentPath(a.id) }));
 
-const today = () => new Date().toISOString().slice(0, 10);
-
-const load = (target: RecordTarget) => async () => {
-  const roast = target.kind === "roast" ? await api.roastRecord(target.roastId) : null;
-  const planId = target.kind === "plan" ? target.planId : roast?.planId ?? null;
-  const plan = planId === null ? null : await api.plan(planId);
-  const lotId = roast?.lotId ?? plan!.lotId;
-  const [lot, profiles, roasts] = await Promise.all([api.greenLot(lotId), api.lotProfiles(lotId), roast ? [] : api.roastRecords()]);
-  return { roast, plan, lot, profiles, number: roast?.number ?? nextRoastNumber(roasts) };
+const load = (roastId: string) => async () => {
+  const roast = await api.roastRecord(roastId);
+  const [plan, lot, profiles, photos, drafts] = await Promise.all([
+    roast.planId === null ? null : api.plan(roast.planId),
+    api.greenLot(roast.lotId),
+    api.lotProfiles(roast.lotId),
+    photosOf(roastId),
+    api.draftRoasts(),
+  ]);
+  return { roast, plan, lot, profiles, photos, drafts };
 };
 
-/** Record the roast from its plan, or finish one saved earlier. */
-export const recordResource = (target: RecordTarget) => ({
-  key: target.kind === "plan" ? `record:plan:${target.planId}` : `record:roast:${target.roastId}`,
-  load: load(target),
+/** Finish a roast saved by quick record, or correct one recorded earlier. */
+export const recordResource = (roastId: string) => ({
+  key: `record:roast:${roastId}`,
+  load: load(roastId),
 }) satisfies ResourceSpec<unknown>;
 
-export function RecordPage({ target }: { target: RecordTarget }) {
-  const spec = recordResource(target);
+/** `pending` means it was opened from Finish details: each save moves on to the next draft. */
+export function RecordPage({ roastId, pending }: { roastId: string; pending: boolean }) {
+  const spec = recordResource(roastId);
   const { resource, reload } = useResource(spec.load, spec.key);
   const { roasters } = useCurrentRoaster();
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   if (roasters.state === "failed") return null;
-  const { roast, plan } = resource.data;
-  // A recorded plan is locked: its roast is where the recording now lives.
-  if (roast === null && plan?.roastId) return <Navigate to="/roasts/$roastId/record" params={{ roastId: plan.roastId }} replace />;
-  const roaster = roasters.data.find((r) => r.id === (roast?.roasterId ?? plan?.roasterId));
+  const roaster = roasters.data.find((r) => r.id === resource.data.roast.roasterId);
   if (roaster === undefined) return null;
-  return <RecordEditor key={spec.key} {...resource.data} roaster={roaster} />;
+  return <RecordEditor key={spec.key} {...resource.data} roaster={roaster} pending={pending} />;
 }
 
 interface Start {
@@ -86,39 +92,45 @@ function RecordEditor({
   plan,
   lot,
   profiles,
-  number,
+  photos: firstPhotos,
+  drafts,
   roaster,
+  pending,
 }: {
-  roast: RoastRecord | null;
+  roast: RoastRecord;
   plan: Plan | null;
   lot: Lot;
   profiles: readonly LotProfile[];
-  number: string;
+  photos: readonly StripPhoto[];
+  drafts: readonly RoastSummary[];
   roaster: Roaster;
+  pending: boolean;
 }) {
   const navigate = useNavigate();
-  const grams = roast?.chargeGrams ?? plan?.grams ?? null;
+  const grams = roast.chargeGrams ?? plan?.grams ?? null;
   const starts = useMemo<Start[]>(() => [
     ...(plan ? [{ kind: "PLAN" as const, rows: plan.rows }] : []),
     ...(grams === null ? [] : planSources(roaster, grams, profiles).map((s) => ({ kind: s.kind, rows: s.rows }))),
   ], [plan, grams, roaster, profiles]);
   const [start, setStart] = useState<Start>(() =>
-    roast?.sourceKind ? { kind: roast.sourceKind, rows: roast.sourceRows } : starts[0]!,
+    roast.sourceKind ? { kind: roast.sourceKind, rows: roast.sourceRows } : starts[0] ?? { kind: "BLANK", rows: [] },
   );
-  const [rows, setRows] = useState<AsRoastedRow[]>(() => (roast && roast.sourceKind ? roast.rows : asRoasted(start.rows)));
+  const [rows, setRows] = useState<AsRoastedRow[]>(() => (roast.sourceKind ? roast.rows : asRoasted(start.rows)));
   const [values, setValues] = useState<Record<Field, string>>(() => ({
-    roasted: text(roast?.roastedGrams ?? null),
-    dropTemp: text(roast?.dropTempC ?? null),
-    dryEnd: clockInput(roast?.dryEndSeconds ?? null),
-    firstCrack: clockInput(roast?.firstCrackSeconds ?? null),
-    drop: clockInput(roast?.dropSeconds ?? null),
+    roasted: text(roast.roastedGrams),
+    dropTemp: text(roast.dropTempC),
+    dryEnd: clockInput(roast.dryEndSeconds),
+    firstCrack: clockInput(roast.firstCrackSeconds),
+    drop: clockInput(roast.dropSeconds),
     charge: text(grams),
-    bean: text(roast?.colour.bean ?? null),
-    ground: text(roast?.colour.ground ?? null),
+    bean: text(roast.colour.bean),
+    ground: text(roast.colour.ground),
   }));
-  const [notes, setNotes] = useState(roast?.notes ?? "");
+  const [notes, setNotes] = useState(roast.notes);
   const [invalid, setInvalid] = useState<readonly Field[]>([]);
-  const [photo, setPhoto] = useState<File | null>(null);
+  const [photos, setPhotos] = useState<readonly StripPhoto[]>(firstPhotos);
+  const [adding, setAdding] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -144,6 +156,42 @@ function RecordEditor({
     setRows(asRoasted(next.rows));
   };
 
+  /** After a save from Finish details, the next draft in roast order; else back to the list. */
+  const moveOn = (finished: boolean, savedId: string) => {
+    if (pending) {
+      const next = drafts.filter((d) => d.id !== roast.id && d.roastedAt >= roast.roastedAt && d.roasterId === roast.roasterId)
+        .sort((a, b) => a.roastedAt.localeCompare(b.roastedAt))[0];
+      if (next !== undefined) return void navigate({ to: "/roasts/$roastId/record", params: { roastId: next.id }, search: { pending: true } });
+      return void navigate({ to: "/pending" });
+    }
+    if (finished) return void navigate({ to: "/roasts/$roastId", params: { roastId: savedId } });
+    return void navigate({ to: roast.draft ? "/pending" : "/" });
+  };
+
+  const addPhotos = async (files: File[]) => {
+    setAdding(true);
+    try {
+      for (const file of files) await api.attach(roast.id, await uploadable(file), { kind: "CURVE_SCREENSHOT" });
+      setPhotos(await photosOf(roast.id));
+      setError(null);
+    } catch {
+      setError("Photo didn't upload. Try again.");
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const remove = async () => {
+    setSaving(true);
+    try {
+      await api.deleteRoastRecord(roast.id);
+      void navigate({ to: "/pending" });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setSaving(false);
+    }
+  };
+
   const save = async (finishLater: boolean) => {
     const weight = (field: Field) => {
       const value = parseCharge(values[field]);
@@ -159,17 +207,13 @@ function RecordEditor({
     const fields: RoastRecordFields = {
       roastedGrams: read.roasted ?? null, dropTempC: read.dropTemp ?? null, dryEndSeconds: read.dryEnd ?? null,
       firstCrackSeconds: read.firstCrack ?? null, dropSeconds: read.drop ?? null, chargeGrams: read.charge ?? null,
-      chargeC: roast?.chargeC ?? plan?.chargeC ?? null, colour: { bean: read.bean ?? null, ground: read.ground ?? null },
+      chargeC: roast.chargeC ?? plan?.chargeC ?? null, colour: { bean: read.bean ?? null, ground: read.ground ?? null },
       sourceKind: start.kind, sourceRows: start.rows, rows: shown, notes,
     };
     setSaving(true);
     try {
-      const saved = roast === null
-        ? await api.createRoastRecord({ ...fields, planId: plan?.id ?? null, lotId: lot.id, roasterId: roaster.id, roastDate: today() })
-        : await api.saveRoastRecord(roast.id, fields);
-      if (photo !== null) await api.attach(saved.id, photo, { kind: "CURVE_SCREENSHOT" });
-      if (finishLater) void navigate({ to: "/" });
-      else void navigate({ to: "/roasts/$roastId", params: { roastId: saved.id } });
+      const saved = await api.saveRoastRecord(roast.id, { ...fields, finish: !finishLater });
+      moveOn(!finishLater, saved.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
       setSaving(false);
@@ -202,25 +246,20 @@ function RecordEditor({
     <>
       <PageBand
         above={
-          plan === null
-            ? <Link to="/green-lots/$lotId" params={{ lotId: lot.id }} className="lbl">{lotTitle(lot)} /</Link>
-            : <Link to="/plans/$planId" params={{ planId: plan.id }} className="lbl">{lotTitle(lot)} / Plan for {shortDay(plan.plannedFor ?? plan.updatedAt)} /</Link>
+          roast.draft
+            ? <Link to="/pending" className="lbl">Batches pending info / {lotTitle(lot)}{plan === null ? "" : ` · plan for ${shortDay(plan.plannedFor ?? plan.updatedAt)}`} /</Link>
+            : <Link to="/roasts/$roastId" params={{ roastId: roast.id }} className="lbl">{lotTitle(lot)} / {roast.number} /</Link>
         }
-        title={number}
-        below={[roaster.name, grams === null ? null : `${grams} g`, formatDay(roast?.roastDate ?? today())].filter(Boolean).join(" · ")}
-        actions={
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
-            <button type="button" className="btn" disabled={saving} onClick={() => void save(false)}>Save roast</button>
-            {roast === null && plan !== null ? <span style={{ fontSize: 13, color: "var(--muted)" }}>Saving locks the plan.</span> : null}
-          </div>
-        }
+        title={roast.number}
+        below={[roaster.name, grams === null ? null : `${grams} g`, formatDay(roast.roastDate)].filter(Boolean).join(" · ")}
+        actions={<button type="button" className="btn" disabled={saving} onClick={() => void save(false)}>Save roast</button>}
       />
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
 
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <aside style={{ flex: "2 1 400px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
-            <Photo file={photo} photoId={roast?.photoId ?? null} onPick={setPhoto} />
+            <PhotoStrip photos={photos} onAdd={(files) => void addPhotos(files)} adding={adding} />
             <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 6px 6px" }}>
               <h2 style={cardTitle}>At the drop</h2>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 }}>
@@ -261,7 +300,7 @@ function RecordEditor({
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span className="lbl">Weight loss</span>
                 <span style={{ height: 44, display: "flex", alignItems: "center", fontSize: 22, fontWeight: 500 }}>
-                  {percentText(weightLoss(number_("charge"), number_("roasted")))}
+                  {lossText(weightLoss(number_("charge"), number_("roasted")))}
                 </span>
               </div>
             </div>
@@ -317,43 +356,20 @@ function RecordEditor({
             <textarea className="in" value={notes} onChange={(event) => setNotes(event.target.value)} style={{ height: 110, padding: 12, resize: "vertical", lineHeight: 1.5 }} />
           </label>
         </div>
+        {roast.draft ? (
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+            {confirmDelete ? (
+              <>
+                <span style={{ fontSize: 14 }}>Delete {roast.number}? Its {roast.chargeGrams ?? 0} g go back to {lotTitle(lot)}.</span>
+                <button type="button" className="btn" style={{ height: 44, background: "var(--error)" }} disabled={saving} onClick={() => void remove()}>Delete</button>
+                <button type="button" className="btn2" style={{ height: 44 }} onClick={() => setConfirmDelete(false)}>Keep</button>
+              </>
+            ) : (
+              <button type="button" className="chip" onClick={() => setConfirmDelete(true)}>Delete draft</button>
+            )}
+          </div>
+        ) : null}
       </section>
     </>
-  );
-}
-
-function Photo({ file, photoId, onPick }: { file: File | null; photoId: string | null; onPick: (file: File) => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  useEffect(() => {
-    if (file === null || typeof URL.createObjectURL !== "function") return setPreview(null);
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-  const src = preview ?? (photoId === null ? null : `/api/attachments/${encodeURIComponent(photoId)}/content`);
-  const choose = () => input.current?.click();
-
-  return (
-    <div style={{ position: "relative" }}>
-      <input ref={input} type="file" accept="image/*" hidden aria-label="Photo of the Kaleido screen at drop"
-        onChange={(event) => { const picked = event.target.files?.[0]; if (picked) onPick(picked); }} />
-      {src === null && file === null ? (
-        <button type="button" onClick={choose}
-          style={{ width: "100%", aspectRatio: "4 / 3", border: "1.5px dashed #9A978D", background: "var(--line-soft)", color: "var(--muted)", fontSize: 14, cursor: "pointer" }}>
-          Photo of the Kaleido screen at drop
-        </button>
-      ) : (
-        <>
-          {src === null ? <div style={{ width: "100%", aspectRatio: "4 / 3", background: "var(--line-soft)" }} /> : (
-            <img src={src} alt="Photo of the Kaleido screen at drop" style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", display: "block" }} />
-          )}
-          <button type="button" onClick={choose}
-            style={{ position: "absolute", right: 12, bottom: 12, height: 36, padding: "0 14px", border: 0, borderRadius: 999, background: "rgba(14,19,17,.82)", color: "var(--paper)", fontSize: 12, fontWeight: 500, cursor: "pointer" }}>
-            Replace photo
-          </button>
-        </>
-      )}
-    </div>
   );
 }

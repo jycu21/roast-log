@@ -1,0 +1,201 @@
+import { useState, type CSSProperties } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { api } from "../../../shared/api/client";
+import type { Lot, Plan, RoastSummary, Roaster } from "../../../shared/api/contracts";
+import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
+import { photoTakenAt, uploadable } from "../../../shared/lib/photo";
+import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
+import { BackIcon } from "../../../shared/ui/poster/icons";
+import { EmptyBox } from "../../../shared/ui/poster/list-parts";
+import { LoadFailed, PageBand, errorStyle, helperStyle } from "../../../shared/ui/poster/page";
+import { PhotoPicker } from "../../../shared/ui/poster/photo-picker";
+import { kgText, lotTitle, stockAfterText } from "../../../entities/roast-log/display";
+import { localDay, localIso, nextRoastNumber, nthToday, parseGrams, quickLots, startingGrams } from "../lib/pending";
+
+/** Everything quick record picks from: lots with their stock, open plans, and every roast so far. */
+export const quickRecordResource = {
+  key: "quick-record",
+  load: async () => {
+    const [{ lots }, plans, recorded, drafts] = await Promise.all([api.greenLots(), api.openPlans(), api.roastRecords(), api.draftRoasts()]);
+    return { lots, plans, roasts: [...recorded, ...drafts] };
+  },
+} satisfies ResourceSpec<unknown>;
+
+export function QuickRecordPage({ lotId }: { lotId?: string }) {
+  const { resource, reload } = useResource(quickRecordResource.load, quickRecordResource.key);
+  const { roasters, current } = useCurrentRoaster();
+  if (resource.state === "loading" || roasters.state === "loading") return null;
+  if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
+  if (current === null) return null;
+  return <QuickRecord key={current.id} {...resource.data} roaster={current} lotId={lotId} />;
+}
+
+const sectionStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 10 };
+const labelStyle: CSSProperties = { color: "var(--ink)" };
+
+/** When the roast came off the roaster: the first photo's own time, else now. */
+const takenAt = async (photos: readonly File[]): Promise<Date> => {
+  const first = photos[0];
+  if (first === undefined) return new Date();
+  try {
+    return photoTakenAt(await first.arrayBuffer()) ?? new Date();
+  } catch {
+    return new Date();
+  }
+};
+
+function QuickRecord({
+  lots,
+  plans,
+  roasts,
+  roaster,
+  lotId,
+}: {
+  lots: readonly Lot[];
+  plans: readonly Plan[];
+  roasts: readonly RoastSummary[];
+  roaster: Roaster;
+  lotId?: string;
+}) {
+  const navigate = useNavigate();
+  const offered = quickLots(lots, plans, roasts, roaster.id);
+  const sizes = roaster.sizes.map((s) => s.grams).sort((a, b) => a - b);
+  const first = offered.find((q) => q.lot.id === lotId) ?? offered[0];
+  const [picked, setPicked] = useState(first?.lot.id ?? null);
+  const choice = offered.find((q) => q.lot.id === picked) ?? first;
+  const [green, setGreen] = useState(() => {
+    const grams = startingGrams(sizes, first?.plan ?? null);
+    return grams === null ? "" : String(grams);
+  });
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  if (choice === undefined)
+    return (
+      <>
+        <Band roaster={roaster} roasts={roasts} />
+        <EmptyBox heading="Add your first green lot" body="Every roast comes from a lot. Add one to track its stock and plan roasts from it."
+          action={<Link to="/green-lots/new" className="btn" style={{ alignSelf: "flex-start" }}>Add green lot</Link>} />
+      </>
+    );
+
+  const valid = parseGrams(green);
+  const pick = (id: string) => {
+    setPicked(id);
+    const plan = offered.find((q) => q.lot.id === id)?.plan ?? null;
+    if (plan !== null) setGreen(String(plan.grams));
+  };
+  const after = valid === null ? null : stockAfterText(choice.lot.stockGrams, valid);
+  const name = lotTitle(choice.lot);
+
+  const save = async () => {
+    if (valid === null) return setError("Enter a batch weight in grams.");
+    setSaving(true);
+    setError(null);
+    try {
+      let id = savedId;
+      if (id === null) {
+        const at = await takenAt(photos);
+        id = (await api.createRoastRecord({
+          lotId: choice.lot.id, roasterId: roaster.id, planId: choice.plan?.id ?? null, chargeGrams: valid,
+          roastDate: localDay(at), roastedAt: localIso(at),
+        })).id;
+        setSavedId(id);
+      }
+      const left = [...photos];
+      while (left.length > 0) {
+        await api.attach(id, await uploadable(left[0]!), { kind: "CURVE_SCREENSHOT" });
+        left.shift();
+        setPhotos([...left]);
+      }
+      void navigate({ to: "/pending" });
+    } catch {
+      setError(savedId === null ? "Couldn't save. Try again." : "Photo didn't upload. Try again.");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="quick" style={{ display: "flex", flexDirection: "column", gap: 22, maxWidth: 640 }}>
+      <Band roaster={roaster} roasts={roasts} />
+
+      <section style={sectionStyle} role="radiogroup" aria-label="Green lot">
+        <span className="lbl" style={labelStyle}>Green lot</span>
+        {offered.map(({ lot, plan }) => {
+          const on = lot.id === choice.lot.id;
+          return (
+            <button key={lot.id} type="button" role="radio" aria-checked={on} onClick={() => pick(lot.id)} disabled={savedId !== null}
+              style={{ minHeight: 56, padding: "8px 14px", border: `1px solid ${on ? "var(--ink)" : "var(--line)"}`, background: on ? "var(--green-light)" : "var(--card)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left", fontFamily: "inherit", color: "var(--ink)", cursor: "pointer" }}>
+              <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: 16, fontWeight: 600 }}>{lotTitle(lot)}</span>
+                <span style={{ fontSize: 12, color: "#3A403C" }}>{[lot.origin, lot.process, plan === null ? null : "plan saved"].filter(Boolean).join(" · ")}</span>
+              </span>
+              <span style={{ fontSize: 13, whiteSpace: "nowrap" }}>{lot.stockGrams === null ? "Not tracked" : `${kgText(lot.stockGrams)} kg left`}</span>
+            </button>
+          );
+        })}
+        <span style={helperStyle}>
+          {choice.plan === null ? "No plan for this lot. You can still record." : `Uses the saved plan for this lot (${choice.plan.grams} g).`}
+        </span>
+      </section>
+
+      <section style={sectionStyle}>
+        <span className="lbl" style={labelStyle}>Batch size</span>
+        {sizes.length === 0 ? null : (
+          <div role="radiogroup" aria-label="Batch size" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
+            {sizes.map((size) => {
+              const on = valid === size;
+              return (
+                <button key={size} type="button" role="radio" aria-checked={on} onClick={() => setGreen(String(size))} disabled={savedId !== null}
+                  style={{ height: 48, border: "1px solid var(--ink)", background: on ? "var(--ink)" : "transparent", color: on ? "var(--paper)" : "var(--ink)", fontFamily: "inherit", fontSize: 16, fontWeight: 500, cursor: "pointer" }}>
+                  {size} g
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span className="lbl">Green weight · g</span>
+          <input className="in" inputMode="decimal" value={green} disabled={savedId !== null} aria-invalid={green !== "" && valid === null ? true : undefined}
+            onChange={(event) => setGreen(event.target.value)}
+            style={{ fontSize: 24, height: 56, fontWeight: 500, ...(green !== "" && valid === null ? { borderColor: "var(--error)" } : {}) }} />
+        </label>
+        {after === null ? null : <span style={helperStyle}>Stock after this roast: {after}</span>}
+      </section>
+
+      <section style={sectionStyle}>
+        <span className="lbl" style={labelStyle}>Photos of the screen</span>
+        <PhotoPicker files={photos} onChange={setPhotos} />
+        <span style={helperStyle}>Get the event markers in frame. You can add more photos later.</span>
+      </section>
+
+      <div className="form-bar" style={{ position: "sticky", bottom: 0, background: "var(--paper)", borderTop: "1px solid var(--ink)", padding: "12px 0 calc(16px + env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: 8 }}>
+        {error === null ? null : <p role="alert" style={{ ...errorStyle, textAlign: "center" }}>{error}</p>}
+        <button type="button" className="btn" style={{ width: "100%", boxSizing: "border-box" }} disabled={saving} onClick={() => void save()}>Save roast</button>
+        <span style={{ fontSize: 12, color: "var(--muted)", textAlign: "center" }}>
+          {choice.plan === null ? `Saving takes ${green} g off ${name}.` : `Saving takes ${green} g off ${name} and locks its plan.`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function Band({ roaster, roasts }: { roaster: Roaster; roasts: readonly RoastSummary[] }) {
+  const today = localDay(new Date());
+  const count = roasts.filter((r) => r.roasterId === roaster.id && r.roastDate === today).length;
+  return (
+    <PageBand
+      above={
+        <Link to="/pending" aria-label="Back to batches pending info" className="back-link" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <BackIcon />
+          <span className="lbl">Batches pending info · {roaster.name}</span>
+        </Link>
+      }
+      title="Record roast"
+      below={`${nextRoastNumber(roasts)} · ${nthToday(count + 1)}`}
+      gap={10}
+    />
+  );
+}

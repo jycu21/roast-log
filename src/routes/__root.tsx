@@ -5,22 +5,27 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { CurrentRoasterProvider } from "../shared/roaster/current-roaster";
-import { AccountIcon, BeanIcon, CupIcon, LogIcon, PlusIcon, RoasterIcon, SearchIcon } from "../shared/ui/poster/icons";
+import type { ReactNode } from "react";
+import { AccountIcon, BeanIcon, CupIcon, LogIcon, RoasterIcon, SearchIcon } from "../shared/ui/poster/icons";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
 import { RouteNotFound } from "../shared/ui/route-states";
 
 /**
  * The poster shell: wordmark and icon buttons across the top; four sections and
- * "Plan a roast" down the left. On a phone the sections become a bar pinned to
- * the bottom and "Plan a roast" moves to a header button (see `.shell-nav` in
- * index.css). `match` is wider than `to` so a detail page keeps its section lit.
+ * "Plan a roast" down the left. From 768 to 1279px the sections become a 64px
+ * icon rail, and under 768px a tab bar pinned to the bottom with Record roast
+ * in the middle (see index.css). `match` is wider than `to` so a detail page
+ * keeps its section lit.
  */
 const SECTIONS = [
-  { to: "/", label: "Roast log", Icon: LogIcon, match: /^\/($|roasts|plans\/[^/]+\/record)/ },
-  { to: "/lots", label: "Green lots", Icon: BeanIcon, match: /^\/(lots|green-lots|plans(?!\/[^/]+\/record))/ },
-  { to: "/cupping", label: "Cupping", Icon: CupIcon, match: /^\/cupping/ },
-  { to: "/roasters", label: "Roasters", Icon: RoasterIcon, match: /^\/roasters/ },
+  { to: "/", label: "Roast log", short: "Log", Icon: LogIcon, match: /^\/($|roasts|pending|record|plans\/[^/]+\/record)/ },
+  { to: "/lots", label: "Green lots", short: "Lots", Icon: BeanIcon, match: /^\/(lots|green-lots|plans(?!\/[^/]+\/record))/ },
+  { to: "/cupping", label: "Cupping", short: "Cupping", Icon: CupIcon, match: /^\/cupping/ },
+  { to: "/roasters", label: "Roasters", short: "Roasters", Icon: RoasterIcon, match: /^\/roasters/ },
 ] as const;
+
+/** Pages that are a form: on a phone they drop the tab bar and pin their own buttons to the bottom. */
+const FORM_PAGE = /^\/(record|plans\/|roasts\/[^/]+\/record|cupping\/new|green-lots\/new|green-lots\/[^/]+\/edit)/;
 
 export const Route = createRootRoute({
   component: RootShell,
@@ -45,10 +50,11 @@ function RootShell() {
 
 function ApplicationShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const active = (match: RegExp) => match.test(pathname);
 
   return (
     <div
-      className="poster shell"
+      className={`poster shell${FORM_PAGE.test(pathname) ? " form-page" : ""}`}
       style={{ boxSizing: "border-box", maxWidth: 1440, margin: "0 auto", display: "flex", flexDirection: "column", gap: 28 }}
     >
       <header className="shell-header">
@@ -56,9 +62,6 @@ function ApplicationShell() {
           ROAST LOG
         </Link>
         <div className="shell-icons">
-          <Link to="/plans/new" search={{}} aria-label="Plan a roast" className="phone-only" style={iconButton}>
-            <PlusIcon size={22} />
-          </Link>
           <Link to="/" hash="search" aria-label="Search" style={iconButton}>
             <SearchIcon />
           </Link>
@@ -69,21 +72,18 @@ function ApplicationShell() {
       </header>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 32, alignItems: "flex-start" }}>
         <nav aria-label="Main" className="shell-nav">
-          {SECTIONS.map(({ to, label, Icon, match }) => {
-            const active = match.test(pathname);
-            return (
-              <Link
-                key={label}
-                to={to}
-                className="nav"
-                aria-current={active ? "page" : undefined}
-                style={active ? { background: "var(--green-light)", color: "var(--ink)" } : undefined}
-              >
-                <Icon />
-                {label}
-              </Link>
-            );
-          })}
+          {SECTIONS.map(({ to, label, Icon, match }) => (
+            <Link
+              key={label}
+              to={to}
+              className="nav"
+              aria-current={active(match) ? "page" : undefined}
+              style={active(match) ? { background: "var(--green-light)", color: "var(--ink)" } : undefined}
+            >
+              <Icon />
+              <span className="nav-label">{label}</span>
+            </Link>
+          ))}
           <Link to="/plans/new" search={{}} className="nav-add">
             Plan a roast
           </Link>
@@ -95,7 +95,21 @@ function ApplicationShell() {
           <Outlet />
         </main>
       </div>
+      <nav aria-label="Sections" className="tab-bar">
+        {SECTIONS.slice(0, 2).map((section) => <Tab key={section.label} {...section} on={active(section.match)} />)}
+        <Link to="/record" search={{}} aria-label="Record roast" className="tab-record">+</Link>
+        {SECTIONS.slice(2).map((section) => <Tab key={section.label} {...section} on={active(section.match)} />)}
+      </nav>
     </div>
+  );
+}
+
+function Tab({ to, short, Icon, on }: { to: string; short: string; Icon: () => ReactNode; on: boolean }) {
+  return (
+    <Link to={to} className="tab" aria-current={on ? "page" : undefined}>
+      <span className="tab-icon"><Icon /></span>
+      {short}
+    </Link>
   );
 }
 

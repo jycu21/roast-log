@@ -38,7 +38,7 @@ const ROUTES: ReadonlyArray<readonly [RouteOwner, RegExp]> = [
   ["roasts", /^\/api\/roasts(\/[^/]+)?$/],
   ["greenLots", /^\/api\/green-lots(\/[^/]+)?$/],
   ["roasters", /^\/api\/roasters(\/[^/]+(\/controls|\/sizes\/\d+(\.\d{1,2})?)?)?$/],
-  ["roastBook", /^\/api\/(plans(\/[^/]+)?|roast-records(\/[^/]+(\/(cupping|next-roast|profile))?)?|lot-profiles)$/],
+  ["roastBook", /^\/api\/(plans(\/[^/]+)?|roast-records(\/[^/]+(\/(cupping|next-roast|profile|roasted-weight))?)?|lot-profiles)$/],
 ];
 
 export const routeOwner = (path: string): RouteOwner | null =>

@@ -35,6 +35,21 @@ export const dayDotMonth = (iso: string): string => {
 export const percentText = (fraction: number | null): string =>
   fraction === null ? BLANK : `${(fraction * 100).toFixed(1)}%`;
 
+/** Weight loss is always shown to 2 decimals: 12.36%. */
+export const lossText = (fraction: number | null): string =>
+  fraction === null ? BLANK : `${(fraction * 100).toFixed(2)}%`;
+
+/** The sum under a weight loss: (1000 − 876.4) ÷ 1000 = 12.36% */
+export const lossWorking = (greenGrams: number, roastedGrams: number): string =>
+  `(${greenGrams} − ${roastedGrams}) ÷ ${greenGrams} = ${lossText((greenGrams - roastedGrams) / greenGrams)}`;
+
+/** Under the green weight: "0.85 kg", or the shortfall. Null when the lot's stock is not tracked. */
+export const stockAfterText = (stockGrams: number | null, greenGrams: number): string | null => {
+  if (stockGrams === null) return null;
+  const left = stockGrams - greenGrams;
+  return left < 0 ? `not enough stock (${kgText(Math.max(0, stockGrams))} kg left)` : `${(left / 1000).toFixed(2)} kg`;
+};
+
 /** 5000 → 5.0 */
 export const kgText = (grams: number): string => (grams / 1000).toFixed(1);
 

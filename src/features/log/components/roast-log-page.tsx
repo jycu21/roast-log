@@ -11,7 +11,7 @@ import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
 import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtr, restDays, weightLoss } from "../../../entities/roast-log/maths";
-import { BLANK, clockText, formatDay, lotTitle, percentText, scoreText, shortDay } from "../../../entities/roast-log/display";
+import { BLANK, clockText, formatDay, lossText, lotTitle, percentText, scoreText, shortDay } from "../../../entities/roast-log/display";
 import {
   COLUMNS, SCORE_FILTERS, filterRoasts, nextSort, sortRoasts, totals,
   type Filters, type ScoreFilter, type Sort,
@@ -90,13 +90,16 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
         gap={8}
         below={[current?.name, first === null ? null : `logging since ${formatDay(first).replace(/^0/, "")}`].filter(Boolean).join(" · ") || undefined}
         actions={
-          newestLot === null ? (
-            <Link to="/green-lots/new" style={planButton}>Plan a roast <span aria-hidden="true" style={{ fontSize: 20, marginLeft: 10 }}>↘</span></Link>
-          ) : (
-            <Link to="/plans/new" search={{ lotId: newestLot.id, ...(roasterId === null ? {} : { roasterId }) }} style={planButton}>
-              Plan a roast <span aria-hidden="true" style={{ fontSize: 20, marginLeft: 10 }}>↘</span>
+          <div style={{ display: "flex", gap: 8 }}>
+            {newestLot === null ? (
+              <Link to="/green-lots/new" style={planButton}>Plan a roast</Link>
+            ) : (
+              <Link to="/plans/new" search={{ lotId: newestLot.id, ...(roasterId === null ? {} : { roasterId }) }} style={planButton}>Plan a roast</Link>
+            )}
+            <Link to="/record" search={{}} style={recordButton}>
+              Record roast <span aria-hidden="true" style={{ fontSize: 20, marginLeft: 10 }}>↘</span>
             </Link>
-          )
+          </div>
         }
       />
 
@@ -253,7 +256,7 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
         <Fact label="First crack">{clockText(roast.firstCrackSeconds)}</Fact>
         <Fact label="Drop">{clockText(roast.dropSeconds)}{roast.dropTempC === null ? null : ` · ${roast.dropTempC}°`}</Fact>
         <Fact label="DTR">{percentText(dtr(roast.firstCrackSeconds, roast.dropSeconds))}</Fact>
-        <Fact label="Weight loss">{percentText(weightLoss(roast.chargeGrams, roast.roastedGrams))}</Fact>
+        <Fact label="Weight loss">{lossText(weightLoss(roast.chargeGrams, roast.roastedGrams))}</Fact>
         <Fact label="Agtron">
           <span style={{ lineHeight: 1.15 }}>
             {roast.colour.bean ?? BLANK} <span style={smallMuted}>bean</span><br />
@@ -288,5 +291,6 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 const smallMuted: CSSProperties = { fontSize: 12, fontWeight: 400, color: "var(--muted)" };
-const planButton: CSSProperties = { height: 48, padding: "0 22px", display: "flex", alignItems: "center", borderRadius: 3, background: "var(--ink)", color: "var(--paper)", fontSize: 15, fontWeight: 500 };
+const planButton: CSSProperties = { height: 48, padding: "0 20px", display: "flex", alignItems: "center", borderRadius: 3, background: "var(--line-soft)", color: "var(--ink-text)", fontSize: 15, fontWeight: 500 };
+const recordButton: CSSProperties = { height: 48, padding: "0 22px", display: "flex", alignItems: "center", borderRadius: 3, background: "var(--ink)", color: "var(--paper)", fontSize: 15, fontWeight: 500 };
 const panelButton: CSSProperties = { flex: 1, height: 48, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 3, fontSize: 15, fontWeight: 500 };

@@ -173,8 +173,11 @@ const MIGRATION = `
   CREATE TRIGGER IF NOT EXISTS roast_attachments_immutable_update
     BEFORE UPDATE ON roast_attachments
     BEGIN SELECT RAISE(ABORT, 'roast attachments are immutable'); END;
-  CREATE TRIGGER IF NOT EXISTS roast_attachments_immutable_delete
+  -- Except a draft's, or a roast being deleted: see migrations/0008_quick_record.sql.
+  DROP TRIGGER IF EXISTS roast_attachments_immutable_delete;
+  CREATE TRIGGER roast_attachments_immutable_delete
     BEFORE DELETE ON roast_attachments
+    WHEN (SELECT status FROM roasts WHERE id = OLD.roast_id) NOT IN ('DRAFT', 'ABORTED')
     BEGIN SELECT RAISE(ABORT, 'roast attachments are immutable'); END;
 `;
 

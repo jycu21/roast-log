@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunSheetRow } from "../../../shared/api/contracts";
-import { clockInput, dropLine, milestoneOf, nextRoastNumber, parseClock, plannedMilestones, withMilestones } from "./record";
+import { clockInput, dropLine, milestoneOf, parseClock, plannedMilestones, withMilestones } from "./record";
 
 const row = (stage: string, time: RunSheetRow["time"]): RunSheetRow => ({ id: stage, time, stage, watchFor: "", settings: {} });
 const plan = [
@@ -39,10 +39,5 @@ describe("record", () => {
     expect(parseClock("")).toBeNull();
     expect(parseClock("FC+0:20")).toBeUndefined();
     expect(clockInput(514)).toBe("8:34");
-  });
-
-  it("numbers the next roast after the highest", () => {
-    expect(nextRoastNumber([{ number: "R-047" }, { number: "R-003" }])).toBe("R-048");
-    expect(nextRoastNumber([])).toBe("R-001");
   });
 });

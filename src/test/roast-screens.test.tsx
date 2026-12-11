@@ -39,13 +39,16 @@ const setUp = async () => {
     process: "Washed", receivedGrams: 10000, densityGramsPerLitre: null, moisturePct: null,
   });
   const roaster = (await call<Roaster[]>("GET", "/api/roasters")).find((r) => r.name === "Kaleido M10")!;
-  const record = (roastDate: string, maillardHeat: number, notes: string) =>
-    call<RoastRecord>("POST", "/api/roast-records", {
-      planId: null, lotId: lot.id, roasterId: roaster.id, roastDate, roastedGrams: 862, dropTempC: 201,
-      dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 590, chargeGrams: 1000, chargeC: 214,
-      colour: { bean: 68, ground: 74 }, sourceKind: "DEFAULT", sourceRows: sheet(roaster).map(({ why: _, ...row }) => row),
-      rows: sheet(roaster, maillardHeat), notes,
+  const record = async (roastDate: string, maillardHeat: number, notes: string) => {
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate, roastedAt: `${roastDate}T10:00:00Z`,
     });
+    return call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
+      roastedGrams: 862, dropTempC: 201, dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 590, chargeGrams: 1000, chargeC: 214,
+      colour: { bean: 68, ground: 74 }, sourceKind: "DEFAULT", sourceRows: sheet(roaster).map(({ why: _, ...row }) => row),
+      rows: sheet(roaster, maillardHeat), notes, finish: true,
+    });
+  };
   const first = await record("2026-12-05", 60, "Air up at first crack.");
   const second = await record("2026-12-08", 65, "Followed the plan.");
   return { lot, roaster, first, second };

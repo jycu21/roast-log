@@ -8,7 +8,7 @@ import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/po
 import { formatClock, whyLine } from "../../../entities/run-sheet/run-sheet";
 import { columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { dtr, restDays, weightLoss } from "../../../entities/roast-log/maths";
-import { BLANK, clockText, formatDay, percentText, scoreText } from "../../../entities/roast-log/display";
+import { BLANK, clockText, formatDay, lossText, percentText, scoreText } from "../../../entities/roast-log/display";
 import { chartEnd, cuppedLine, deviations, nextTimeLine, phaseLabel, phases, settingAt, settingSteps, tastingChips } from "../lib/roast";
 import { SettingsChart } from "./settings-chart";
 
@@ -173,7 +173,7 @@ function RoastView({
           </div>
           <div className="card" style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 14 }}>
             <span className="lbl" style={{ gridColumn: "span 3" }}>Results</span>
-            <Result label="Weight loss" value={percentText(loss)}
+            <Result label="Weight loss" value={lossText(loss)}
               note={roast.chargeGrams === null || roast.roastedGrams === null ? null : `${roast.chargeGrams} → ${roast.roastedGrams} g`} />
             <Result label="Drop temp" value={roast.dropTempC === null ? BLANK : `${roast.dropTempC} °C`} note={null} />
             <Result label="Agtron" value={`${roast.colour.bean ?? BLANK} / ${roast.colour.ground ?? BLANK}`} note="bean / ground" />
@@ -301,7 +301,7 @@ function RoastView({
                     <td className="td">{clockText(other.firstCrackSeconds)}</td>
                     <td className="td">{clockText(other.dropSeconds)}</td>
                     <td className="td">{percentText(dtr(other.firstCrackSeconds, other.dropSeconds))}</td>
-                    <td className="td">{percentText(weightLoss(other.chargeGrams, other.roastedGrams))}</td>
+                    <td className="td">{lossText(weightLoss(other.chargeGrams, other.roastedGrams))}</td>
                     <td className="td" style={other.score === null ? undefined : { fontWeight: 600 }}>{scoreText(other.score)}</td>
                     <td className="td">{rest === null ? BLANK : `${rest} d`}</td>
                   </tr>

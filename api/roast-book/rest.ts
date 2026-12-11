@@ -6,11 +6,12 @@ import {
   PlanFieldsSchema,
   PlanListSchema,
   PlanSchema,
-  RoastRecordFieldsSchema,
   RoastRecordSchema,
   RoastSummaryListSchema,
   SaveCuppingRequestSchema,
   SaveNextRoastRequestSchema,
+  SaveRoastRecordRequestSchema,
+  SaveRoastedWeightRequestSchema,
 } from "../../src/shared/api/contracts";
 import { RoastBookError, type RoastBookRepository } from "./repository";
 
@@ -22,7 +23,7 @@ const refuse = (status: number, code: "NOT_FOUND" | "INVALID_REQUEST" | "INVALID
 class BadRequest extends Error {}
 
 const PLANS = /^\/api\/plans(?:\/([^/]+))?$/;
-const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|next-roast|profile))?)?$/;
+const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|next-roast|profile|roasted-weight))?)?$/;
 
 export const createRoastBookRestHandler = (book: RoastBookRepository) =>
   async (request: Request): Promise<Response> => {
@@ -46,7 +47,8 @@ export const createRoastBookRestHandler = (book: RoastBookRepository) =>
       const plan = PLANS.exec(url.pathname);
       if (plan) {
         const id = plan[1] === undefined ? undefined : decodeURIComponent(plan[1]);
-        if (id === undefined && method === "GET") return json(PlanListSchema.parse({ plans: await book.openPlans(lotId()) }));
+        if (id === undefined && method === "GET")
+          return json(PlanListSchema.parse({ plans: await book.openPlans(url.searchParams.get("lotId") ?? undefined) }));
         if (id === undefined && method === "POST") return json(PlanSchema.parse(await book.createPlan(await body(PlanFieldsSchema))), 201);
         if (id !== undefined && method === "GET") return json(PlanSchema.parse(await book.plan(id)));
         if (id !== undefined && method === "PUT") return json(PlanSchema.parse(await book.savePlan(id, await body(PlanFieldsSchema))));
@@ -58,13 +60,20 @@ export const createRoastBookRestHandler = (book: RoastBookRepository) =>
         const part = roast[2];
         if (id === undefined && method === "GET") {
           const lot = url.searchParams.get("lotId");
-          return json(RoastSummaryListSchema.parse({ roasts: await book.roasts(lot ? { lotId: lot } : {}) }));
+          const drafts = url.searchParams.get("drafts") === "1";
+          return json(RoastSummaryListSchema.parse({ roasts: await book.roasts({ ...(lot ? { lotId: lot } : {}), drafts }) }));
         }
         if (id === undefined && method === "POST")
           return json(RoastRecordSchema.parse(await book.createRoast(await body(CreateRoastRecordRequestSchema))), 201);
         if (id !== undefined && part === undefined && method === "GET") return json(RoastRecordSchema.parse(await book.roast(id)));
         if (id !== undefined && part === undefined && method === "PUT")
-          return json(RoastRecordSchema.parse(await book.saveRoast(id, await body(RoastRecordFieldsSchema))));
+          return json(RoastRecordSchema.parse(await book.saveRoast(id, await body(SaveRoastRecordRequestSchema))));
+        if (id !== undefined && part === undefined && method === "DELETE") {
+          await book.deleteRoast(id);
+          return new Response(null, { status: 204 });
+        }
+        if (id !== undefined && part === "roasted-weight" && method === "PUT")
+          return json(RoastRecordSchema.parse(await book.saveRoastedWeight(id, (await body(SaveRoastedWeightRequestSchema)).roastedGrams)));
         if (id !== undefined && part === "cupping" && method === "PUT")
           return json(RoastRecordSchema.parse(await book.saveCupping(id, await body(SaveCuppingRequestSchema))));
         if (id !== undefined && part === "next-roast" && method === "PUT")

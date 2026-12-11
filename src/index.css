@@ -536,20 +536,44 @@ body {
   .shell-icons { margin-left: auto; display: flex; gap: 6px; }
   .shell-nav { flex: 1 1 200px; max-width: 232px; display: flex; flex-direction: column; gap: 4px; }
   .nav-add { margin-top: 20px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 3px; border: 1px solid var(--ink-text); font-size: 14px; font-weight: 500; }
-  .phone-only { display: none !important; }
-  /* Phones: the sections become a bar pinned to the bottom, so they cost one row instead of a screenful. */
-  @media (max-width: 760px) {
+  .tab-bar { display: none; }
+  /* 768 to 1279px: the sections become a 64px icon rail; the label shows as a tooltip. */
+  @media (min-width: 768px) and (max-width: 1279px) {
+    .shell-nav { flex: 0 0 64px; max-width: 64px; align-items: center; }
+    .shell-nav .nav { position: relative; width: 44px; padding: 0; justify-content: center; }
+    .shell-nav .nav-label { display: none; position: absolute; left: 52px; top: 50%; transform: translateY(-50%); z-index: 30; padding: 6px 10px; border-radius: 3px; background: var(--ink); color: var(--paper); font-size: 12px; white-space: nowrap; pointer-events: none; }
+    .shell-nav .nav:hover .nav-label, .shell-nav .nav:focus-visible .nav-label, .shell-nav .nav:active .nav-label { display: block; }
+    .shell-nav .nav-add { display: none; }
+  }
+  /* Under 768px: a tab bar pinned to the bottom, with Record roast in the middle. */
+  @media (max-width: 767px) {
     .shell { padding: 20px 16px calc(56px + 40px + env(safe-area-inset-bottom)); }
     .shell-header { column-gap: 8px; }
     .shell-icons { gap: 0; }
-    .shell-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; max-width: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding-bottom: env(safe-area-inset-bottom); background: var(--paper); border-top: 1px solid var(--ink-text); }
-    .shell-nav .nav { flex-direction: column; justify-content: center; gap: 4px; height: 56px; padding: 0 2px; border-radius: 0; letter-spacing: .02em; text-align: center; }
-    .shell-nav .nav-add { display: none; }
-    .phone-only { display: flex !important; }
+    .shell-nav { display: none; }
+    .tab-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; padding: 8px 6px calc(8px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--ink); }
+    .tab { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: var(--muted) !important; }
+    .tab[aria-current="page"] { color: var(--ink) !important; }
+    .tab-icon { width: 44px; height: 28px; display: flex; align-items: center; justify-content: center; }
+    .tab[aria-current="page"] .tab-icon { background: var(--green-light); }
+    .tab-record { justify-self: center; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: var(--ink); color: var(--paper) !important; font-size: 26px; font-weight: 400; }
+    .band h1 { font-size: 36px !important; line-height: .95 !important; letter-spacing: -.04em !important; }
+    /* Form pages: no tab bar or wordmark; the parent page is the way back, and the page's own buttons pin to the bottom. */
+    .form-page { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+    .form-page .tab-bar, .form-page .shell-header { display: none; }
+    .form-page .band > div > a.lbl:first-child { min-height: 44px; display: flex; align-items: center; }
+    .form-page .band > div > a.lbl:first-child::before { content: "←"; margin-right: 8px; font-size: 18px; font-family: Geist, system-ui, sans-serif; }
+    .form-page .band-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; flex-wrap: nowrap !important; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--ink); }
+    .form-page .band-actions > * { flex: 1 1 0; }
+    .form-page .band-actions .btn, .form-page .band-actions .btn2 { width: 100%; box-sizing: border-box; }
+    .form-page:has(.form-bar) { padding-bottom: 0; }
+    .form-page .form-bar { margin: 0 -16px; padding-left: 16px !important; padding-right: 16px !important; }
+    /* With the keyboard open a fixed bar jumps around, so it sits at the end of the form instead. */
+    body:has(input:focus, textarea:focus, select:focus) .form-page .band-actions { position: static; padding: 12px 0; border-top: 0; }
+    body:has(input:focus, textarea:focus, select:focus) .form-page .form-bar { position: static !important; }
   }
   /* Green lots and Cupping lists on a phone. */
   @media (max-width: 767px) {
-    .list-page h1 { font-size: 36px !important; }
     .list-scroll th:first-child, .list-scroll td:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); }
     .wait-grid { grid-template-columns: minmax(0, 1fr) !important; }
     .chip-row .search-pill { flex: 1 1 100%; margin-left: 0 !important; min-width: 0 !important; }

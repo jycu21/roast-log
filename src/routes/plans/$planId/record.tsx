@@ -1,11 +1,11 @@
-import { preload } from "../../../shared/lib/use-resource";
-import { createFileRoute } from "@tanstack/react-router";
-import { recordResource, RecordPage } from "../../../features/plans/components/record-page";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { api } from "../../../shared/api/client";
 
+/** Recording starts from quick record now; an old link to a plan's record page goes there, or to the roast it became. */
 export const Route = createFileRoute("/plans/$planId/record")({
-  loader: ({ params }) => preload(recordResource({ kind: "plan", planId: params.planId })),
-  component: function RecordPlanRoute() {
-    const { planId } = Route.useParams();
-    return <RecordPage target={{ kind: "plan", planId }} />;
+  loader: async ({ params }) => {
+    const plan = await api.plan(params.planId);
+    if (plan.roastId !== null) throw redirect({ to: "/roasts/$roastId/record", params: { roastId: plan.roastId }, replace: true });
+    throw redirect({ to: "/record", search: { lotId: plan.lotId }, replace: true });
   },
 });

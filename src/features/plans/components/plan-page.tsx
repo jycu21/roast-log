@@ -135,7 +135,7 @@ function PlanEditor({
     pick(planSources(roaster, next, profiles)[0]!);
   };
 
-  const save = async (andRecord: boolean) => {
+  const save = async () => {
     const chargeC = parseCharge(chargeText);
     const bad = [...(chargeC === undefined ? ["charge" as const] : []), ...(day === undefined ? ["day" as const] : [])];
     if (bad.length > 0 || grams === null) return setInvalid(bad);
@@ -146,8 +146,7 @@ function PlanEditor({
     setSaving(true);
     try {
       const saved = plan === null ? await api.createPlan(fields) : await api.savePlan(plan.id, fields);
-      if (andRecord) void navigate({ to: "/plans/$planId/record", params: { planId: saved.id } });
-      else void navigate({ to: "/green-lots/$lotId", params: { lotId: lot.id } });
+      void navigate({ to: "/green-lots/$lotId", params: { lotId: saved.lotId } });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
       setSaving(false);
@@ -162,10 +161,10 @@ function PlanEditor({
         below={`${roaster.name} · for ${day ? formatDay(day) : dayText}`}
         actions={
           locked ? undefined : (
-            <>
-              <button type="button" className="btn2" disabled={saving || grams === null} onClick={() => void save(false)}>Save plan</button>
-              <button type="button" className="btn" disabled={saving || grams === null} onClick={() => void save(true)}>Save and record</button>
-            </>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+              <button type="button" className="btn" disabled={saving || grams === null} onClick={() => void save()}>Save plan</button>
+              <span style={{ fontSize: 13, color: "var(--muted)" }}>The next roast you record from this lot uses this plan.</span>
+            </div>
           )
         }
       />

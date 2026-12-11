@@ -38,7 +38,7 @@ const setUp = async () => {
 };
 
 describe("plan, record, and the lot", () => {
-  it("plans from the machine default, records the roast and locks the plan", async () => {
+  it("plans, quick-records the roast, weighs it and finishes the details", async () => {
     const user = userEvent.setup();
     const { lot } = await setUp();
     const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
@@ -51,11 +51,42 @@ describe("plan, record, and the lot", () => {
     await user.type(heat, "60{Enter}");
     expect(await screen.findByRole("textbox", { name: "Heat, changed from 65" })).toHaveValue("60");
     expect(screen.getByText("Heat: 65 → 60")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save and record" })).not.toBeInTheDocument();
+    expect(screen.getByText("The next roast you record from this lot uses this plan.")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Save and record" }));
-    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/plans\/plan-.+\/record$/));
+    await user.click(screen.getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
+    await user.click((await screen.findAllByRole("link", { name: "Record roast" }))[0]!);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/record"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Record roast" })).toBeInTheDocument();
+    expect(screen.getByText("R-001 · 1st roast today")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Inzovu PB/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Uses the saved plan for this lot (1000 g).")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "1000 g" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByLabelText("Green weight · g")).toHaveValue("1000");
+    expect(screen.getByText("Stock after this roast: 9.00 kg")).toBeInTheDocument();
+    expect(screen.getByText("Saving takes 1000 g off Inzovu PB and locks its plan.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save roast" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Batches pending info" })).toBeInTheDocument();
+    expect(screen.getByText("Needs weight")).toBeInTheDocument();
+    const weight = screen.getByLabelText("Roasted weight · g");
+    await user.type(weight, "1000");
+    expect(screen.getByRole("alert")).toHaveTextContent("Roasted weight must be less than 1000 g.");
+    await user.clear(weight);
+    await user.type(weight, "862");
+    expect(screen.getByText("(1000 − 862) ÷ 1000 = 13.80%")).toBeInTheDocument();
+    expect(screen.getByText("Needs details")).toBeInTheDocument();
+    await user.tab();
+    const [draft] = (await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records?drafts=1")).roasts;
+    await waitFor(async () => expect((await call<RoastRecord>("GET", `/api/roast-records/${draft!.id}`)).roastedGrams).toBe(862));
+
+    await user.click(screen.getByRole("link", { name: "Finish details · 1" }));
     expect(await screen.findByRole("heading", { level: 1, name: "R-001" })).toBeInTheDocument();
-    expect(screen.getByText("Saving locks the plan.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Batches pending info \/ Inzovu PB · plan for \d\d [A-Z][a-z]{2} \/$/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("Roasted weight · g")).toHaveValue("862");
 
     await user.type(screen.getByRole("textbox", { name: "Dry end" }), "4:52");
     await user.type(screen.getByRole("textbox", { name: "First crack" }), "8:34");
@@ -63,20 +94,18 @@ describe("plan, record, and the lot", () => {
     expect(screen.getByText("7 s later than planned")).toBeInTheDocument();
     expect(screen.getByText("2 s earlier than planned")).toBeInTheDocument();
     expect(screen.getByText("FC+1:22 · 2 s later than planned")).toBeInTheDocument();
-    expect(screen.getByText("13.8%")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Roasted weight · g"), "862");
+    expect(screen.getByText("13.80%")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Agtron whole bean"), "69");
-    expect(screen.getAllByText("13.8%")).toHaveLength(2);
     const [, , maillardWhy] = screen.getAllByRole("textbox", { name: "Why" });
     await user.type(maillardWhy!, "Smelled bread early");
 
     await user.click(screen.getByRole("button", { name: "Save roast" }));
-    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/roasts\/roast-/));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
+    expect(await screen.findByText("No batches pending.")).toBeInTheDocument();
 
-    const { roasts } = await call<{ roasts: RoastRecord[] }>("GET", `/api/roast-records?lotId=${lot.id}`);
-    const roast = await call<RoastRecord>("GET", `/api/roast-records/${roasts[0]!.id}`);
+    const roast = await call<RoastRecord>("GET", `/api/roast-records/${draft!.id}`);
     expect(roast).toMatchObject({
-      number: "R-001", chargeGrams: 1000, roastedGrams: 862, chargeC: 214, dryEndSeconds: 292, firstCrackSeconds: 514,
+      number: "R-001", draft: false, chargeGrams: 1000, roastedGrams: 862, chargeC: 214, dryEndSeconds: 292, firstCrackSeconds: 514,
       dropSeconds: 596, colour: { bean: 69, ground: null }, sourceKind: "PLAN",
     });
     expect(roast.rows.map((r) => r.why)).toEqual(["", "", "Smelled bread early", "", ""]);
@@ -86,16 +115,32 @@ describe("plan, record, and the lot", () => {
     expect(plan.sourceKind).toBe("DEFAULT");
   });
 
+  it("deletes a draft, which puts its weight back", async () => {
+    const user = userEvent.setup();
+    const { lot, roaster } = await setUp();
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00Z",
+    });
+    const { router } = renderApp(`/roasts/${draft.id}/record`);
+    await user.click(await screen.findByRole("button", { name: "Delete draft" }));
+    expect(screen.getByText("Delete R-001? Its 1000 g go back to Inzovu PB.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
+    expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).stockGrams).toBe(10000);
+  });
+
   it("shows the lot with its stock, saved profile, plan and roasts", async () => {
     const { lot, roaster } = await setUp();
     const plan = await call<Plan>("POST", "/api/plans", {
       lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: "2026-12-12", sourceKind: "DEFAULT",
       sourceRoastId: null, sourceRows: sheet(roaster), chargeC: 214, rows: sheet(roaster),
     });
-    const roast = await call<RoastRecord>("POST", "/api/roast-records", {
-      planId: null, lotId: lot.id, roasterId: roaster.id, roastDate: "2026-12-05", roastedGrams: 862, dropTempC: 201,
-      dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 590, chargeGrams: 1000, chargeC: 214,
-      colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [], rows: [], notes: "",
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-05", roastedAt: "2026-12-05T10:00:00Z",
+    });
+    const roast = await call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
+      roastedGrams: 862, dropTempC: 201, dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 590, chargeGrams: 1000, chargeC: 214,
+      colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [], rows: [], notes: "", finish: true,
     });
     await call("PUT", `/api/roast-records/${roast.id}/profile`);
 
@@ -111,7 +156,8 @@ describe("plan, record, and the lot", () => {
     expect(screen.getByText("12.12")).toBeInTheDocument();
     expect(screen.getByText("1000 G · FROM MACHINE DEFAULT")).toBeInTheDocument();
     expect(screen.getByText("Charge 214 °C · target drop FC+1:20")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Record roast" })).toHaveAttribute("href", `/plans/${plan.id}/record`);
+    expect(plan.roastId).toBeNull();
+    for (const link of within(screen.getByRole("main")).getAllByRole("link", { name: "Record roast" })) expect(link).toHaveAttribute("href", `/record?lotId=${lot.id}`);
     const table = within(screen.getByRole("table"));
     expect(table.getByRole("link", { name: "R-001" })).toBeInTheDocument();
     expect(table.getByText("11.9%")).toBeInTheDocument();

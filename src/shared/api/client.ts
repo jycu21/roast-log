@@ -83,8 +83,8 @@ import {
   RoastRecordSchema,
   CreateRoastRecordRequestSchema,
   type CreateRoastRecordRequest,
-  RoastRecordFieldsSchema,
-  type RoastRecordFields,
+  SaveRoastRecordRequestSchema,
+  type SaveRoastRecordRequest,
   SaveCuppingRequestSchema,
   type SaveCuppingRequest,
   LotProfileListSchema,
@@ -279,8 +279,9 @@ export const api = {
 
   /* -- Plans, recorded roasts, lot profiles ------------------------------- */
 
-  openPlans: async (lotId: string) =>
-    (await request(`/plans?lotId=${encodeURIComponent(lotId)}`, PlanListSchema)).plans,
+  /** One lot's open plans, or every lot's. */
+  openPlans: async (lotId?: string) =>
+    (await request(lotId === undefined ? "/plans" : `/plans?lotId=${encodeURIComponent(lotId)}`, PlanListSchema)).plans,
 
   plan: (planId: string) => request(`/plans/${encodeURIComponent(planId)}`, PlanSchema),
 
@@ -302,6 +303,9 @@ export const api = {
       RoastSummaryListSchema,
     )).roasts,
 
+  /** Quick-recorded roasts still pending their weight or details. */
+  draftRoasts: async () => (await request("/roast-records?drafts=1", RoastSummaryListSchema)).roasts,
+
   roastRecord: (roastId: string) => request(`/roast-records/${encodeURIComponent(roastId)}`, RoastRecordSchema),
 
   createRoastRecord: (body: CreateRoastRecordRequest) =>
@@ -310,11 +314,27 @@ export const api = {
       body: JSON.stringify(parseOrThrow(CreateRoastRecordRequestSchema, body, "createRoastRecord body")),
     }),
 
-  saveRoastRecord: (roastId: string, body: RoastRecordFields) =>
+  saveRoastRecord: (roastId: string, body: SaveRoastRecordRequest) =>
     request(`/roast-records/${encodeURIComponent(roastId)}`, RoastRecordSchema, {
       method: "PUT",
-      body: JSON.stringify(parseOrThrow(RoastRecordFieldsSchema, body, "saveRoastRecord body")),
+      body: JSON.stringify(parseOrThrow(SaveRoastRecordRequestSchema, body, "saveRoastRecord body")),
     }),
+
+  saveRoastedWeight: (roastId: string, roastedGrams: number | null) =>
+    request(`/roast-records/${encodeURIComponent(roastId)}/roasted-weight`, RoastRecordSchema, {
+      method: "PUT",
+      body: JSON.stringify({ roastedGrams }),
+    }),
+
+  /** Its charge goes back into stock and its plan opens again. */
+  deleteRoastRecord: async (roastId: string) => {
+    const response = await fetch(`${API_BASE}/roast-records/${encodeURIComponent(roastId)}`, { method: "DELETE" });
+    if (response.ok) return;
+    const parsed = ApiErrorSchema.safeParse(await response.json().catch(() => undefined));
+    throw parsed.success
+      ? new ApiRequestError(parsed.data.error.code, parsed.data.error.message, response.status)
+      : new ApiRequestError("INVALID_REQUEST", `${response.status} from DELETE roast`, response.status);
+  },
 
   saveCupping: (roastId: string, body: SaveCuppingRequest) =>
     request(`/roast-records/${encodeURIComponent(roastId)}/cupping`, RoastRecordSchema, {

@@ -130,8 +130,11 @@ describe("D1 schema parity", () => {
        source_classification, storage_key)
       VALUES ('a', 'r', 'OTHER', 'a.bin', 'application/octet-stream', 1,
        '2026-08-29', 'REAL_ARTIFACT', NULL)`);
+    d1.exec("UPDATE roasts SET status = 'RESTING' WHERE id = 'r'");
     expect(() => d1.exec("DELETE FROM roast_attachments WHERE id = 'a'"))
       .toThrow(/immutable/);
+    d1.exec("UPDATE roasts SET status = 'DRAFT' WHERE id = 'r'");
+    d1.exec("DELETE FROM roast_attachments WHERE id = 'a'");
 
     d1.close();
     local.close();

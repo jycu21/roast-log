@@ -39,7 +39,7 @@ export function CuppingListPage() {
         <CountHeading title="Not cupped yet" count={waiting.length === 0 ? undefined : waiting.length} />
         {waiting.length === 0 ? (
           <EmptyBox heading="Nothing to cup" body="Roasts show up here once you record them."
-            action={<Link to="/plans/new" search={{}} className="btn" style={{ alignSelf: "flex-start" }}>Record a roast</Link>} />
+            action={<Link to="/record" search={{}} className="btn" style={{ alignSelf: "flex-start" }}>Record a roast</Link>} />
         ) : (
           <div className="wait-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(340px,1fr))", gap: 16 }}>
             {waiting.map((roast) => <WaitingCard key={roast.id} roast={roast} />)}
