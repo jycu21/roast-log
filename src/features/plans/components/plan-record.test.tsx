@@ -96,8 +96,7 @@ describe("plan, record, and the lot", () => {
     expect(screen.getByText("FC+1:22 · 2 s later than planned")).toBeInTheDocument();
     expect(screen.getByText("13.80%")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Whole bean"), "69");
-    const [, , maillardWhy] = screen.getAllByRole("textbox", { name: "Why" });
-    await user.type(maillardWhy!, "Smelled bread early");
+    expect(screen.queryByRole("textbox", { name: "Why" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Save roast" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
@@ -108,7 +107,7 @@ describe("plan, record, and the lot", () => {
       number: "R-001", draft: false, chargeGrams: 1000, roastedGrams: 862, chargeC: 214, dryEndSeconds: 292, firstCrackSeconds: 514,
       dropSeconds: 596, colour: { bean: 69, ground: null }, sourceKind: "PLAN",
     });
-    expect(roast.rows.map((r) => r.why)).toEqual(["", "", "Smelled bread early", "", ""]);
+    expect(roast.rows.map((r) => r.why)).toEqual(["", "", "", "", ""]);
     expect(roast.rows[4]!.time).toEqual({ kind: "FC", seconds: 82 });
     const plan = await call<Plan>("GET", `/api/plans/${roast.planId}`);
     expect(plan.roastId).toBe(roast.id);
@@ -148,12 +147,11 @@ describe("plan, record, and the lot", () => {
     expect(plans[0]!.rows.map((r) => r.stage)).toEqual(["Dry end", "Charge", "Maillard", "First crack", "Drop"]);
   });
 
-  it("lays each step out as a block on a phone, with every control in view", async () => {
+  it("lays each step out in two lines on a phone, with every control in view", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === "(max-width: 767px)", media: query, addEventListener: () => {}, removeEventListener: () => {},
     }));
     onTestFinished(() => void vi.unstubAllGlobals());
-    const user = userEvent.setup();
     const { lot } = await setUp();
     renderApp(`/plans/new?lotId=${lot.id}`);
 
@@ -163,9 +161,9 @@ describe("plan, record, and the lot", () => {
     expect(steps).toHaveLength(5);
     const maillard = within(steps[2]!);
     expect(maillard.getByRole("textbox", { name: "Heat" })).toHaveValue("65");
-    expect(maillard.getByRole("textbox", { name: "Watch for" })).toBeInTheDocument();
-    await user.click(maillard.getByRole("button", { name: "Move Maillard up" }));
-    expect(within(within(list).getAllByRole("listitem")[1]!).getByRole("textbox", { name: "Stage" })).toHaveValue("Maillard");
+    expect(maillard.getByRole("textbox", { name: "Watch for" })).toHaveAttribute("placeholder", "Watch for");
+    expect(maillard.getByRole("button", { name: "Remove Maillard" })).toBeInTheDocument();
+    expect(maillard.queryByRole("button", { name: "Move Maillard up" })).not.toBeInTheDocument();
   });
 
   it("shows the lot with its stock, saved profile, plan and roasts", async () => {

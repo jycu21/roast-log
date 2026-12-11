@@ -1,7 +1,9 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { PHONE, useMediaQuery } from "../../shared/ui/use-media-query";
+import { DragStep, useStepDrops } from "./step-drag";
 import {
   formatSheetTime,
+  dropRow,
   moveRow,
   parseSheetTime,
   type RowDiff,
@@ -17,13 +19,6 @@ export interface RunSheetColumn extends RunSheetControl {
 
 export const columnsOf = (controls: readonly { id: string; name: string; unit: string }[]): RunSheetColumn[] =>
   controls.map((c) => ({ id: c.id, label: c.name, unit: c.unit }));
-
-/** A column after the settings, such as the as-roasted sheet's Why. */
-export interface ExtraColumn<T> {
-  header: string;
-  width?: number;
-  cell: (row: T, index: number, update: (patch: Partial<T>) => void) => ReactNode;
-}
 
 export const columnHeader = (column: RunSheetColumn): string =>
   column.unit === "" || column.unit === "level" ? column.label : `${column.label} ${column.unit}`;
@@ -139,7 +134,6 @@ export function RunSheetTable<T extends RunSheetRow>({
   stageWidth = 120,
   settingWidth = 80,
   watchFor = true,
-  extra,
   timeNote,
   stageNote,
   catalogue = false,
@@ -155,7 +149,6 @@ export function RunSheetTable<T extends RunSheetRow>({
   settingWidth?: number;
   /** Show the Watch for column. */
   watchFor?: boolean;
-  extra?: ExtraColumn<T>;
   /** A label beside the time, such as "milestone". */
   timeNote?: (row: T) => ReactNode;
   /** A label under the stage, such as "Not in plan". */
@@ -164,11 +157,16 @@ export function RunSheetTable<T extends RunSheetRow>({
   catalogue?: boolean;
 }) {
   const phone = useMediaQuery(PHONE);
+  const sheet = useId();
+  useStepDrops(sheet, (from, onto, edge) => {
+    const next = dropRow(rows, from, onto, edge);
+    if (next !== rows) onChange?.([...next]);
+  });
   // On a phone the inputs always show their underline: there is no hover to find them by.
   const look = phone ? "edit" : variant;
   const style = inputStyle(look);
   const inputClass = look === "plain" ? "cell-in" : undefined;
-  const rowHeight = variant === "edit" ? 52 : 48;
+  const rowHeight = 44;
   const diffOf = (rowId: string) => diffs?.find((d) => d.row.id === rowId);
   const update = (index: number, patch: Partial<T>) =>
     onChange?.(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
@@ -176,14 +174,14 @@ export function RunSheetTable<T extends RunSheetRow>({
   const time = (row: T, index: number) => {
     const timeWas = diffOf(row.id)?.timeWas ?? null;
     return onChange ? (
-      <Changed was={timeWas === null ? null : formatSheetTime(timeWas)} align="flex-start">
+      <Changed was={timeWas === null ? null : formatSheetTime(timeWas)} align="flex-start" stack={phone}>
         <DraftInput
           label={timeWas === null ? "Time" : `Time, changed from ${formatSheetTime(timeWas)}`}
           value={row.time}
           format={formatSheetTime}
           parse={parseTime}
           onCommit={(next) => update(index, { time: next } as Partial<T>)}
-          style={timeWas === null ? { ...style, fontWeight: 600, ...(phone ? { width: 70 } : {}) } : { ...style, ...changedStyle, width: 78 }}
+          style={timeWas === null ? { ...style, fontWeight: 600 } : { ...style, ...changedStyle, width: phone ? "100%" : 78, ...(phone ? { height: 26 } : {}) }}
           className={inputClass}
         />
       </Changed>
@@ -203,7 +201,7 @@ export function RunSheetTable<T extends RunSheetRow>({
 
   const watch = (row: T, index: number) =>
     onChange ? (
-      <input aria-label="Watch for" className={inputClass} value={row.watchFor} style={style}
+      <input aria-label="Watch for" placeholder={phone ? "Watch for" : undefined} className={inputClass} value={row.watchFor} style={style}
         onChange={(event) => update(index, { watchFor: event.target.value } as Partial<T>)} />
     ) : row.watchFor;
 
@@ -214,20 +212,20 @@ export function RunSheetTable<T extends RunSheetRow>({
     const was = changed ? (diff.settingsWas[column.id] ?? null) : null;
     if (onChange)
       return (
-        <Changed was={changed ? (was === null ? "—" : String(was)) : null} align="center">
+        <Changed was={changed ? (was === null ? "—" : String(was)) : null} align="center" stack={phone}>
           <DraftInput
             label={changed ? `${column.label}, changed from ${was ?? "—"}` : column.label}
             value={value}
             format={formatSetting}
             parse={parseSetting}
             onCommit={(next) => update(index, { settings: { ...row.settings, [column.id]: next } } as Partial<T>)}
-            style={changed ? { ...style, ...changedStyle, width: 44 } : style}
+            style={changed ? { ...style, ...changedStyle, width: phone ? "100%" : 44, ...(phone ? { height: 26 } : {}) } : style}
             className={inputClass}
           />
         </Changed>
       );
     return changed ? (
-      <Changed was={was === null ? "—" : String(was)} align="center">
+      <Changed was={was === null ? "—" : String(was)} align="center" stack={phone}>
         <span className="chg" style={{ padding: "0 4px", fontWeight: 600 }}>{formatSetting(value)}</span>
       </Changed>
     ) : (
@@ -235,7 +233,7 @@ export function RunSheetTable<T extends RunSheetRow>({
     );
   };
 
-  const actions = (row: T, index: number, size: number) => {
+  const actions = (row: T, index: number, size: number, arrows: boolean) => {
     if (!onChange) return null;
     const name = row.stage || "step";
     const button = (label: string, glyph: string, disabled: boolean, act: () => void) => (
@@ -246,50 +244,58 @@ export function RunSheetTable<T extends RunSheetRow>({
     );
     return (
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        {button(`Move ${name} up`, "↑", index === 0, () => onChange([...moveRow(rows, index, -1)]))}
-        {button(`Move ${name} down`, "↓", index === rows.length - 1, () => onChange([...moveRow(rows, index, 1)]))}
+        {arrows ? button(`Move ${name} up`, "↑", index === 0, () => onChange([...moveRow(rows, index, -1)])) : null}
+        {arrows ? button(`Move ${name} down`, "↓", index === rows.length - 1, () => onChange([...moveRow(rows, index, 1)])) : null}
         {button(`Remove ${name}`, "×", false, () => onChange(rows.filter((_, at) => at !== index)))}
       </div>
     );
   };
 
-  if (phone) {
-    const rule = catalogue ? "2px solid var(--ink)" : "1px solid var(--ink-text)";
-    const perLine = Math.min(Math.max(columns.length, 1), 4);
+  /** A row that drags by its grip while the sheet is editable, else a plain one. */
+  const step = (as: "tr" | "li", row: T, index: number, style: CSSProperties, content: (grip: ReactNode) => ReactNode) => {
+    if (!onChange) {
+      const Tag = as;
+      return <Tag key={row.id} style={style}>{content(null)}</Tag>;
+    }
     return (
-      <ol aria-label="Run sheet" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: rule, borderBottom: rows.length > 0 ? rule : undefined }}>
-        {rows.map((row, index) => (
-          <li key={row.id} style={{ display: "flex", flexDirection: "column", gap: 8, padding: "8px 0 12px", borderTop: index === 0 ? undefined : "1px solid var(--line)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{ flex: "0 0 auto", minWidth: 76 }}>{time(row, index)}{timeNote?.(row)}</div>
-              <div style={{ flex: "1 1 auto", minWidth: 0 }}>{stage(row, index)}{stageNote?.(row)}</div>
-              {actions(row, index, 34)}
-            </div>
-            {columns.length === 0 ? null : (
-              <div style={{ display: "grid", gridTemplateColumns: `repeat(${perLine}, minmax(0, 1fr))`, gap: "6px 10px" }}>
+      <DragStep key={row.id} as={as} sheet={sheet} index={index} label={[formatSheetTime(row.time), row.stage].filter(Boolean).join(" · ")} style={style}>
+        {content}
+      </DragStep>
+    );
+  };
+
+  if (phone) {
+    // Two lines a step: grip, time, stage and remove; then the settings and Watch for. The control names show once, above.
+    const rule = catalogue ? "2px solid var(--ink)" : "1px solid var(--ink-text)";
+    const indent = onChange ? 28 : 0;
+    const cell: CSSProperties = { flex: "0 0 52px", minWidth: 0, textAlign: "center" };
+    return (
+      <div>
+        <div aria-hidden="true" style={{ display: "flex", gap: 8, paddingLeft: indent, paddingBottom: 6 }}>
+          {columns.map((column) => (
+            <span key={column.id} className="lbl" style={{ ...cell, fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{columnHeader(column)}</span>
+          ))}
+          {watchFor ? <span className="lbl" style={{ fontSize: 10, paddingLeft: 2 }}>Watch for</span> : null}
+        </div>
+        <ol aria-label="Run sheet" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: rule, borderBottom: rows.length > 0 ? rule : undefined }}>
+          {rows.map((row, index) =>
+            step("li", row, index, { padding: "2px 0 8px", borderTop: index === 0 ? undefined : "1px solid var(--line)" }, (grip) => (<>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {grip}
+                <div style={{ flex: "0 0 64px", minWidth: 0 }}>{time(row, index)}{timeNote?.(row)}</div>
+                <div style={{ flex: "1 1 auto", minWidth: 0 }}>{stage(row, index)}{stageNote?.(row)}</div>
+                {actions(row, index, 34, false)}
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px", paddingLeft: indent }}>
                 {columns.map((column) => (
-                  <div key={column.id} style={{ display: "flex", flexDirection: "column", gap: 2, textAlign: "center", minWidth: 0 }}>
-                    <span className="lbl" aria-hidden="true" style={{ fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{columnHeader(column)}</span>
-                    <div style={{ height: 34, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15 }}>{setting(row, index, column)}</div>
-                  </div>
+                  <div key={column.id} style={{ ...cell, fontSize: 15 }}>{setting(row, index, column)}</div>
                 ))}
+                {watchFor ? <div style={{ flex: "1 1 96px", minWidth: 0, fontSize: 14 }}>{watch(row, index)}</div> : null}
               </div>
-            )}
-            {watchFor && (onChange || row.watchFor.trim() !== "") ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span className="lbl" aria-hidden="true" style={{ flex: "0 0 76px", fontSize: 10 }}>Watch for</span>
-                <div style={{ flex: "1 1 auto", minWidth: 0, fontSize: 14 }}>{watch(row, index)}</div>
-              </div>
-            ) : null}
-            {extra ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span className="lbl" aria-hidden="true" style={{ flex: "0 0 76px", fontSize: 10 }}>{extra.header}</span>
-                <div style={{ flex: "1 1 auto", minWidth: 0 }}>{extra.cell(row, index, (patch) => update(index, patch))}</div>
-              </div>
-            ) : null}
-          </li>
-        ))}
-      </ol>
+            </>)),
+          )}
+        </ol>
+      </div>
     );
   }
 
@@ -298,6 +304,7 @@ export function RunSheetTable<T extends RunSheetRow>({
       <table className={catalogue ? "cat" : undefined} style={{ width: "100%", minWidth: 760, borderCollapse: "collapse" }}>
         <thead>
           <tr>
+            {onChange ? <th className="th" style={{ width: 28, padding: 0 }}><span className="vh">Drag</span></th> : null}
             <th className="th" style={{ width: timeWidth }}>Time</th>
             <th className="th" style={stageWidth === "auto" ? undefined : { width: stageWidth }}>Stage</th>
             {watchFor ? <th className="th">Watch for</th> : null}
@@ -306,22 +313,21 @@ export function RunSheetTable<T extends RunSheetRow>({
                 {columnHeader(column)}
               </th>
             ))}
-            {extra ? <th className="th" style={extra.width === undefined ? undefined : { width: extra.width }}>{extra.header}</th> : null}
             {onChange ? <th className="th" style={{ width: 96, padding: 0 }}><span className="vh">Move or remove</span></th> : null}
           </tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={row.id} style={index === rows.length - 1 ? undefined : { borderBottom: "1px solid var(--line)" }}>
+            step("tr", row, index, index === rows.length - 1 ? {} : { borderBottom: "1px solid var(--line)" }, (grip) => (<>
+              {grip === null ? null : <td className="td" style={{ height: rowHeight, padding: 0 }}>{grip}</td>}
               <td className="td" style={{ height: rowHeight }}>{time(row, index)}{timeNote?.(row)}</td>
-              <td className="td" style={{ height: rowHeight }}>{stage(row, index)}{stageNote?.(row)}</td>
+              <td className="td stage" style={{ height: rowHeight }}>{stage(row, index)}{stageNote?.(row)}</td>
               {watchFor ? <td className="td" style={{ height: rowHeight }}>{watch(row, index)}</td> : null}
               {columns.map((column) => (
                 <td key={column.id} className="td" style={{ height: rowHeight, textAlign: "center" }}>{setting(row, index, column)}</td>
               ))}
-              {extra ? <td className="td" style={{ height: rowHeight }}>{extra.cell(row, index, (patch) => update(index, patch))}</td> : null}
-              {onChange ? <td className="td" style={{ height: rowHeight, padding: 0 }}>{actions(row, index, 32)}</td> : null}
-            </tr>
+              {onChange ? <td className="td" style={{ height: rowHeight, padding: 0 }}>{actions(row, index, 32, true)}</td> : null}
+            </>))
           ))}
         </tbody>
       </table>
@@ -329,8 +335,16 @@ export function RunSheetTable<T extends RunSheetRow>({
   );
 }
 
-function Changed({ was, align, children }: { was: string | null; align: "flex-start" | "center"; children: ReactNode }) {
+/** The old value struck through, then the new one: side by side, or stacked where the cell is narrow. */
+function Changed({ was, align, stack = false, children }: { was: string | null; align: "flex-start" | "center"; stack?: boolean; children: ReactNode }) {
   if (was === null) return <>{children}</>;
+  if (stack)
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: align, lineHeight: 1.1 }}>
+        <span style={{ ...wasStyle, fontSize: 11 }}>{was}</span>
+        {children}
+      </div>
+    );
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: align }}>
       <span style={wasStyle}>{was}</span>

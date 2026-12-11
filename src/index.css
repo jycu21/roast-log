@@ -611,7 +611,10 @@ body {
   /* A plan's or a roast's run sheet: heavy rules top and bottom, stage names in bold. */
   .cat { border-bottom: 2px solid var(--ink); }
   .cat thead th { border-bottom: 2px solid var(--ink); padding-bottom: 8px; }
-  .cat td:nth-child(2), .cat td:nth-child(2) input { font-weight: 600; }
+  .cat td.stage, .cat td.stage input { font-weight: 600; }
+  /* Where a dragged run sheet step will land. */
+  .drop-top > td, li.drop-top { box-shadow: inset 0 2px 0 var(--ink); }
+  .drop-bottom > td, li.drop-bottom { box-shadow: inset 0 -2px 0 var(--ink); }
   .cat td .lbl { display: block; font-size: 10px; font-weight: 400; margin-top: 2px; }
   .cat td input.in { border: 0; border-bottom: 1px solid #c9c7be; border-radius: 0; background: transparent; padding: 0 2px; }
   .poster a.btn2:hover { color: var(--ink-text); }

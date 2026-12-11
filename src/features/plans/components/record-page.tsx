@@ -333,12 +333,6 @@ function RecordEditor({
               word !== null && diff?.rows.find((d) => d.row.id === row.id)?.status === "ADDED"
                 ? <span className="lbl">{addedLine(word)}</span>
                 : null}
-            extra={{
-              header: "Why",
-              cell: (row, _index, update) => (
-                <input className="in" style={{ height: 36 }} aria-label="Why" value={row.why} onChange={(event) => update({ why: event.target.value })} />
-              ),
-            }}
           />
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <button type="button" className="btn2" style={{ height: 44 }}

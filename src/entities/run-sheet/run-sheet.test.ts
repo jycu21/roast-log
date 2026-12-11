@@ -6,6 +6,7 @@ import {
   formatClock,
   formatSheetTime,
   milestoneOffsetLine,
+  dropRow,
   moveRow,
   parseSheetTime,
   resolveSheetTime,
@@ -236,5 +237,23 @@ describe("moveRow", () => {
   it("leaves the sheet alone at either end", () => {
     expect(moveRow(rows, 0, -1)).toBe(rows);
     expect(moveRow(rows, 2, 1)).toBe(rows);
+  });
+});
+
+describe("dropRow", () => {
+  const ids = (rows: readonly { id: string }[]) => rows.map((r) => r.id);
+  const rows = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+
+  it("puts a dragged step above or below the step it was dropped on", () => {
+    expect(ids(dropRow(rows, 0, 2, "bottom"))).toEqual(["b", "c", "a", "d"]);
+    expect(ids(dropRow(rows, 0, 2, "top"))).toEqual(["b", "a", "c", "d"]);
+    expect(ids(dropRow(rows, 3, 0, "top"))).toEqual(["d", "a", "b", "c"]);
+    expect(ids(dropRow(rows, 3, 1, "bottom"))).toEqual(["a", "b", "d", "c"]);
+  });
+
+  it("leaves the sheet alone when the step lands where it was", () => {
+    expect(dropRow(rows, 1, 1, "top")).toBe(rows);
+    expect(dropRow(rows, 1, 0, "bottom")).toBe(rows);
+    expect(dropRow(rows, 1, 2, "top")).toBe(rows);
   });
 });

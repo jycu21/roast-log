@@ -89,6 +89,17 @@ export const moveRow = <T,>(rows: readonly T[], index: number, by: -1 | 1): read
   return next;
 };
 
+/** The step at `from` dropped above (top) or below (bottom) the step at `onto`; the same sheet when it lands where it was. */
+export const dropRow = <T,>(rows: readonly T[], from: number, onto: number, edge: "top" | "bottom"): readonly T[] => {
+  const gap = edge === "top" ? onto : onto + 1;
+  const to = from < gap ? gap - 1 : gap;
+  if (to === from) return rows;
+  const next = [...rows];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved!);
+  return next;
+};
+
 export const sameSheetTime = (a: SheetTime, b: SheetTime): boolean =>
   a.kind === b.kind && a.seconds === b.seconds;
 
