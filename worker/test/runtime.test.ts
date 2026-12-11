@@ -103,14 +103,19 @@ describe("Cloudflare runtime roast book", () => {
       lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: null, sourceKind: "BLANK", sourceRoastId: null,
       sourceRows: [], chargeC: 214, rows: sheet,
     })).body as { id: string };
-    const recorded = await call("POST", "/api/roast-records", {
-      planId: plan.id, lotId: lot.id, roasterId: roaster.id, roastDate: "2026-12-12", roastedGrams: 862, dropTempC: 201,
-      dryEndSeconds: 292, firstCrackSeconds: 514, dropSeconds: 596, chargeGrams: 1000, chargeC: 214,
-      colour: { bean: 69, ground: null }, sourceKind: "PLAN", sourceRows: sheet, rows: [{ ...sheet[0], why: "" }], notes: "",
+    const drafted = await call("POST", "/api/roast-records", {
+      planId: plan.id, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00+08:00",
     });
-    expect(recorded.response.status).toBe(201);
-    const roast = recorded.body as { id: string };
-    expect(recorded.body).toMatchObject({ firstCrackSeconds: 514, dropSeconds: 596, colour: { bean: 69, ground: null } });
+    expect(drafted.response.status).toBe(201);
+    const roast = drafted.body as { id: string };
+    expect(drafted.body).toMatchObject({ draft: true, roastedAt: "2026-12-12T10:14:00+08:00", sourceKind: "PLAN" });
+    expect((await call("PUT", `/api/roast-records/${roast.id}/roasted-weight`, { roastedGrams: 1000 })).response.status).toBe(409);
+    expect((await call("PUT", `/api/roast-records/${roast.id}/roasted-weight`, { roastedGrams: 862 })).body).toMatchObject({ roastedGrams: 862 });
+    const recorded = await call("PUT", `/api/roast-records/${roast.id}`, {
+      roastedGrams: 862, dropTempC: 201, dryEndSeconds: 292, firstCrackSeconds: 514, dropSeconds: 596, chargeGrams: 1000, chargeC: 214,
+      colour: { bean: 69, ground: null }, sourceKind: "PLAN", sourceRows: sheet, rows: [{ ...sheet[0], why: "" }], notes: "", finish: true,
+    });
+    expect(recorded.body).toMatchObject({ draft: false, firstCrackSeconds: 514, dropSeconds: 596, colour: { bean: 69, ground: null } });
     expect((await call("GET", `/api/plans/${plan.id}`)).body).toMatchObject({ roastId: roast.id });
     expect((await call("PUT", `/api/plans/${plan.id}`, { lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: null,
       sourceKind: "BLANK", sourceRoastId: null, sourceRows: [], chargeC: 200, rows: [] })).response.status).toBe(409);
@@ -122,6 +127,26 @@ describe("Cloudflare runtime roast book", () => {
     });
     expect(cupped.body).toMatchObject({ score: 87 });
     expect((await call("PUT", `/api/roast-records/${roast.id}/profile`)).body).toMatchObject({ savedAsProfile: true });
+  });
+
+  it("deletes a draft and its photo on D1, putting its weight back", async () => {
+    const lot = (await call("POST", "/api/green-lots", {
+      name: "D1 draft lot", shortName: null, origin: null, region: null, variety: null, altitudeMinM: null,
+      altitudeMaxM: null, supplier: null, cropYear: null, receivedDate: null, process: null, receivedGrams: 5000,
+      densityGramsPerLitre: null, moisturePct: null,
+    })).body as { id: string };
+    const roaster = ((await call("GET", "/api/roasters")).body as { id: string }[])[0]!;
+    const draft = (await call("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00+08:00",
+    })).body as { id: string };
+    expect((await call("GET", `/api/green-lots/${lot.id}`)).body).toMatchObject({ stockGrams: 4000 });
+    await env.DB.prepare(`INSERT INTO roast_attachments (id, roast_id, kind, file_name, media_type, byte_size, created_at,
+      source_classification, storage_key) VALUES ('a-draft', ?, 'CURVE_SCREENSHOT', 'a.jpg', 'image/jpeg', 1, '2026-12-12', 'REAL_ARTIFACT', NULL)`)
+      .bind(draft.id).run();
+    const gone = await worker.fetch(new Request(`https://worker.test/api/roast-records/${draft.id}`, { method: "DELETE" }), env);
+    expect(gone.status).toBe(204);
+    expect((await call("GET", `/api/green-lots/${lot.id}`)).body).toMatchObject({ stockGrams: 5000 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM roast_attachments WHERE id = 'a-draft'").first("n")).toBe(0);
   });
 });
 
