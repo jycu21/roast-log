@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { renderApp } from "../../../test/render";
 import { withRealApi } from "../../../test/real-api";
 import type { Lot, Plan, RoastRecord, Roaster, RunSheetRow } from "../../../shared/api/contracts";
@@ -95,7 +95,7 @@ describe("plan, record, and the lot", () => {
     expect(screen.getByText("2 s earlier than planned")).toBeInTheDocument();
     expect(screen.getByText("FC+1:22 · 2 s later than planned")).toBeInTheDocument();
     expect(screen.getByText("13.80%")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("Agtron whole bean"), "69");
+    await user.type(screen.getByLabelText("Whole bean"), "69");
     const [, , maillardWhy] = screen.getAllByRole("textbox", { name: "Why" });
     await user.type(maillardWhy!, "Smelled bread early");
 
@@ -127,6 +127,45 @@ describe("plan, record, and the lot", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
     expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).stockGrams).toBe(10000);
+  });
+
+  it("moves a step up or down the plan's run sheet", async () => {
+    const user = userEvent.setup();
+    const { lot } = await setUp();
+    const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
+
+    expect(await screen.findByRole("button", { name: "Move Charge up" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move Drop down" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Move Maillard up" }));
+    expect(screen.getAllByRole("textbox", { name: "Stage" }).map((input) => (input as HTMLInputElement).value))
+      .toEqual(["Charge", "Maillard", "Dry end", "First crack", "Drop"]);
+    await user.click(screen.getByRole("button", { name: "Move Maillard down" }));
+    await user.click(screen.getByRole("button", { name: "Move Charge down" }));
+
+    await user.click(screen.getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
+    const { plans } = await call<{ plans: Plan[] }>("GET", `/api/plans?lotId=${lot.id}`);
+    expect(plans[0]!.rows.map((r) => r.stage)).toEqual(["Dry end", "Charge", "Maillard", "First crack", "Drop"]);
+  });
+
+  it("lays each step out as a block on a phone, with every control in view", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 767px)", media: query, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const user = userEvent.setup();
+    const { lot } = await setUp();
+    renderApp(`/plans/new?lotId=${lot.id}`);
+
+    const list = await screen.findByRole("list", { name: "Run sheet" });
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    const steps = within(list).getAllByRole("listitem");
+    expect(steps).toHaveLength(5);
+    const maillard = within(steps[2]!);
+    expect(maillard.getByRole("textbox", { name: "Heat" })).toHaveValue("65");
+    expect(maillard.getByRole("textbox", { name: "Watch for" })).toBeInTheDocument();
+    await user.click(maillard.getByRole("button", { name: "Move Maillard up" }));
+    expect(within(within(list).getAllByRole("listitem")[1]!).getByRole("textbox", { name: "Stage" })).toHaveValue("Maillard");
   });
 
   it("shows the lot with its stock, saved profile, plan and roasts", async () => {

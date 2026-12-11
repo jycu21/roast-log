@@ -80,6 +80,15 @@ export interface RunSheetDiff {
   changes: RunSheetChange[];
 }
 
+/** The step at `index` swapped with its neighbour above (-1) or below (1); the same sheet at either end. */
+export const moveRow = <T,>(rows: readonly T[], index: number, by: -1 | 1): readonly T[] => {
+  const to = index + by;
+  if (to < 0 || to >= rows.length) return rows;
+  const next = [...rows];
+  [next[index], next[to]] = [next[to]!, next[index]!];
+  return next;
+};
+
 export const sameSheetTime = (a: SheetTime, b: SheetTime): boolean =>
   a.kind === b.kind && a.seconds === b.seconds;
 

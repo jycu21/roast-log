@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { RoastRecord, RoastSummary, Roaster } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
@@ -10,6 +10,7 @@ import { columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { dtr, restDays, weightLoss } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lossText, percentText, scoreText } from "../../../entities/roast-log/display";
 import { chartEnd, cuppedLine, deviations, nextTimeLine, phaseLabel, phases, settingAt, settingSteps, tastingChips } from "../lib/roast";
+import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { SettingsChart } from "./settings-chart";
 
 const load = (roastId: string) => async () => {
@@ -61,6 +62,7 @@ function RoastView({
   const [queued, setQueued] = useState<Record<string, string>>({});
   const [compared, setCompared] = useState<Record<string, RoastRecord>>({});
   const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   const run = async (work: () => Promise<RoastRecord>) => {
     try {
@@ -312,6 +314,8 @@ function RoastView({
         </div>
         <p style={{ margin: 0, ...muted }}>One cupping per roast. Scores can move 1–2 points between sessions, so treat small gaps as noise.</p>
       </section>
+
+      <DeleteRoast roast={roast} lotTitle={roast.lotTitle} onDeleted={() => void navigate({ to: "/" })} />
     </>
   );
 }

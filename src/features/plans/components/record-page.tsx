@@ -20,6 +20,7 @@ import { PhotoStrip, type StripPhoto } from "../../../shared/ui/poster/photo-str
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
+import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
 import { dtr, weightLoss } from "../../../entities/roast-log/maths";
@@ -84,6 +85,8 @@ const text = (value: number | null) => (value === null ? "" : String(value));
 const bigInput: CSSProperties = { fontSize: 22, height: 52, fontWeight: 500 };
 const milestoneInput: CSSProperties = { fontSize: 30, height: 60, fontWeight: 500 };
 const cardTitle: CSSProperties = { margin: 0, fontSize: 22, fontWeight: 500 };
+const pairCard: CSSProperties = { flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 };
+const pairGrid: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 };
 
 type Field = "roasted" | "dropTemp" | "dryEnd" | "firstCrack" | "drop" | "charge" | "bean" | "ground";
 
@@ -130,7 +133,6 @@ function RecordEditor({
   const [invalid, setInvalid] = useState<readonly Field[]>([]);
   const [photos, setPhotos] = useState<readonly StripPhoto[]>(firstPhotos);
   const [adding, setAdding] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -178,17 +180,6 @@ function RecordEditor({
       setError("Photo didn't upload. Try again.");
     } finally {
       setAdding(false);
-    }
-  };
-
-  const remove = async () => {
-    setSaving(true);
-    try {
-      await api.deleteRoastRecord(roast.id);
-      void navigate({ to: "/pending" });
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-      setSaving(false);
     }
   };
 
@@ -291,17 +282,24 @@ function RecordEditor({
               </div>
             </div>
           </div>
-          <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <h2 style={cardTitle}>Weigh and read</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4,minmax(0,1fr))", gap: 12 }}>
-              {field("charge", "Charge · g")}
-              {field("bean", "Agtron whole bean")}
-              {field("ground", "Agtron ground")}
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span className="lbl">Weight loss</span>
-                <span style={{ height: 44, display: "flex", alignItems: "center", fontSize: 22, fontWeight: 500 }}>
-                  {lossText(weightLoss(number_("charge"), number_("roasted")))}
-                </span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
+            <div className="card" style={pairCard}>
+              <h2 style={cardTitle}>Weigh</h2>
+              <div style={pairGrid}>
+                {field("charge", "Charge · g")}
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <span className="lbl">Weight loss</span>
+                  <span style={{ height: 44, display: "flex", alignItems: "center", fontSize: 22, fontWeight: 500 }}>
+                    {lossText(weightLoss(number_("charge"), number_("roasted")))}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="card" style={pairCard}>
+              <h2 style={cardTitle}>Agtron</h2>
+              <div style={pairGrid}>
+                {field("bean", "Whole bean")}
+                {field("ground", "Ground")}
               </div>
             </div>
           </div>
@@ -356,19 +354,7 @@ function RecordEditor({
             <textarea className="in" value={notes} onChange={(event) => setNotes(event.target.value)} style={{ height: 110, padding: 12, resize: "vertical", lineHeight: 1.5 }} />
           </label>
         </div>
-        {roast.draft ? (
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-            {confirmDelete ? (
-              <>
-                <span style={{ fontSize: 14 }}>Delete {roast.number}? Its {roast.chargeGrams ?? 0} g go back to {lotTitle(lot)}.</span>
-                <button type="button" className="btn" style={{ height: 44, background: "var(--error)" }} disabled={saving} onClick={() => void remove()}>Delete</button>
-                <button type="button" className="btn2" style={{ height: 44 }} onClick={() => setConfirmDelete(false)}>Keep</button>
-              </>
-            ) : (
-              <button type="button" className="chip" onClick={() => setConfirmDelete(true)}>Delete draft</button>
-            )}
-          </div>
-        ) : null}
+        <DeleteRoast roast={roast} lotTitle={lotTitle(lot)} onDeleted={() => void navigate({ to: roast.draft ? "/pending" : "/" })} />
       </section>
     </>
   );

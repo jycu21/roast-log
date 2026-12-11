@@ -269,7 +269,7 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
         <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45 }}>{roast.notes.trim() === "" ? BLANK : roast.notes}</p>
       </div>
       <div className="grain" style={{ background: "var(--lime-soft)", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 6 }}>
-        <span className="lbl" style={{ color: "var(--ink)" }}>Next roast</span>
+        <span className="lbl" style={{ color: "var(--ink)" }}>Next roast notes / changes</span>
         <p style={{ margin: 0, fontSize: 16, lineHeight: 1.4, fontWeight: 500, whiteSpace: "pre-line" }}>{roast.nextRoast?.trim() ? roast.nextRoast : BLANK}</p>
       </div>
       <div style={{ display: "flex", gap: 8 }}>

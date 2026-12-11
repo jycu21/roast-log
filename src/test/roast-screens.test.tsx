@@ -79,6 +79,24 @@ describe("the roast page", () => {
     expect((await screen.findAllByRole("button", { name: "Saved as profile" }))[0]).toBeDisabled();
   });
 
+  it("deletes a finished roast after asking, and goes back to the log", async () => {
+    const user = userEvent.setup();
+    const { lot, first, second } = await setUp();
+    const { router } = renderApp(`/roasts/${first.id}`);
+
+    await user.click(await screen.findByRole("button", { name: "Delete roast" }));
+    expect(screen.getByText("Delete R-001? Its 1000 g go back to Inzovu PB. Its photos, cupping and notes go too. This can't be undone.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Delete roast" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    const left = await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records");
+    expect(left.roasts.map((r) => r.id)).toEqual([second.id]);
+    expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).stockGrams).toBe(9000);
+  });
+
   it("says so when a roast does not exist", async () => {
     renderApp("/roasts/roast-nope");
     const alert = await screen.findByRole("alert");
@@ -170,6 +188,7 @@ describe("the roast log", () => {
     expect(panel().getByText("87.00")).toBeInTheDocument();
     expect(panel().getByText("5d rest")).toBeInTheDocument();
     expect(panel().getByText("Air up at first crack.")).toBeInTheDocument();
+    expect(panel().getByText("Next roast notes / changes")).toBeInTheDocument();
     expect(panel().getByRole("link", { name: "View roast" })).toHaveAttribute("href", `/roasts/${first.id}`);
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Score" }), "85+");

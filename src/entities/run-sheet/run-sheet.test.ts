@@ -6,6 +6,7 @@ import {
   formatClock,
   formatSheetTime,
   milestoneOffsetLine,
+  moveRow,
   parseSheetTime,
   resolveSheetTime,
   whyLine,
@@ -220,5 +221,20 @@ describe("change lines", () => {
     expect(whyLine("smoke came early at first crack.")).toBe(
       "Why: smoke came early at first crack.",
     );
+  });
+});
+
+describe("moveRow", () => {
+  const ids = (rows: readonly { id: string }[]) => rows.map((r) => r.id);
+  const rows = [{ id: "a" }, { id: "b" }, { id: "c" }];
+
+  it("swaps a step with the one above or below", () => {
+    expect(ids(moveRow(rows, 1, -1))).toEqual(["b", "a", "c"]);
+    expect(ids(moveRow(rows, 1, 1))).toEqual(["a", "c", "b"]);
+  });
+
+  it("leaves the sheet alone at either end", () => {
+    expect(moveRow(rows, 0, -1)).toBe(rows);
+    expect(moveRow(rows, 2, 1)).toBe(rows);
   });
 });
