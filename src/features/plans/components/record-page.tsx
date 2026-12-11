@@ -22,6 +22,7 @@ import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { typedTime } from "../../../entities/run-sheet/typed-time";
+import { PHONE, useMediaQuery } from "../../../shared/ui/use-media-query";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { MilestoneSteps } from "../../../entities/run-sheet/milestone-steps";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
@@ -120,6 +121,7 @@ function RecordEditor({
     roast.sourceKind ? { kind: roast.sourceKind, rows: roast.sourceRows } : starts[0] ?? { kind: "BLANK", rows: [] },
   );
   const [rows, setRows] = useState<AsRoastedRow[]>(() => (roast.sourceKind ? roast.rows : asRoasted(start.rows)));
+  const phone = useMediaQuery(PHONE);
   const [values, setValues] = useState<Record<Field, string>>(() => ({
     roasted: text(roast.roastedGrams),
     dropTemp: text(roast.dropTempC),
@@ -226,7 +228,7 @@ function RecordEditor({
       <span style={{ fontSize: 14, fontWeight: 500 }}>{label}</span>
       <input className="in" inputMode="numeric" autoComplete="off" placeholder="m:ss" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
         onChange={(event) => set(name, typedTime(event))}
-        style={{ ...milestoneInput, ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
+        style={{ ...milestoneInput, ...(phone ? { fontSize: 22, height: 50, padding: "0 10px" } : {}), ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
       <span style={{ fontSize: 13, color: "#2E3430", minHeight: 18 }}>{note}</span>
     </label>
   );
@@ -267,7 +269,7 @@ function RecordEditor({
         <div style={{ flex: "3 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ background: "var(--lime-soft)", padding: "20px 24px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
             <h2 style={cardTitle}>Milestones</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 20 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: phone ? 10 : 20 }}>
               {milestone("dryEnd", "Dry end", offset(milestones.dryEndSeconds, planned?.dryEndSeconds))}
               {milestone("firstCrack", "First crack", offset(milestones.firstCrackSeconds, planned?.firstCrackSeconds))}
               {milestone("drop", "Drop", dropLine(milestones.dropSeconds, milestones.firstCrackSeconds, planned?.dropSeconds ?? null))}

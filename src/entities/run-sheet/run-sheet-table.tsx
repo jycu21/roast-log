@@ -325,13 +325,14 @@ export function RunSheetTable<T extends RunSheetRow>({
         <ol aria-label="Run sheet" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: rule, borderBottom: listed.length > 0 ? rule : undefined }}>
           {listed.map(([row, index], at) =>
             step("li", row, index, { padding: "2px 0 8px", borderTop: at === 0 ? undefined : "1px solid var(--line)" }, (grip) => (<>
+              {tag(row) === null ? null : <div style={{ paddingLeft: indent, paddingTop: 6 }}>{tag(row)}</div>}
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 {grip}
-                <div style={{ flex: onChange ? "0 0 96px" : "0 0 64px", minWidth: 0 }}>{time(row, index)}{tag(row)}</div>
+                <div style={{ flex: onChange ? "0 0 96px" : "0 0 64px", minWidth: 0 }}>{time(row, index)}</div>
                 <div style={{ flex: "1 1 auto", minWidth: 0 }}>{stage(row, index)}{stageNote?.(row)}</div>
                 {actions(row, index, 34, false)}
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px", paddingLeft: indent }}>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px", paddingLeft: indent, marginTop: 6 }}>
                 {columns.map((column) => (
                   <div key={column.id} style={{ ...cell, fontSize: 15 }}>
                     <span className="lbl" aria-hidden="true" style={{ display: "block", fontSize: 9, lineHeight: "11px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "var(--muted)" }}>{columnHeader(column)}</span>
