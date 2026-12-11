@@ -127,6 +127,12 @@ describe("Cloudflare runtime roast book", () => {
     });
     expect(cupped.body).toMatchObject({ score: 87 });
     expect((await call("PUT", `/api/roast-records/${roast.id}/profile`)).body).toMatchObject({ savedAsProfile: true });
+    const next = await call("POST", "/api/plans", {
+      lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: null, sourceKind: "ROAST", sourceRoastId: roast.id,
+      sourceRows: sheet, chargeC: 214, rows: sheet,
+    });
+    expect(next.response.status).toBe(201);
+    expect(next.body).toMatchObject({ sourceKind: "ROAST", sourceRoastId: roast.id });
   });
 
   it("deletes a draft and its photo on D1, putting its weight back", async () => {

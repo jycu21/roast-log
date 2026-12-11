@@ -27,8 +27,9 @@ import {
   workingLine,
   type AttributeKey,
 } from "../lib/cupping-form";
+import { localDay } from "../../../shared/lib/local-day";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDay(new Date());
 
 const TASTES = [["SWEET", "Sweet"], ["SOUR", "Sour"], ["SALTY", "Salty"], ["BITTER", "Bitter"], ["UMAMI", "Umami"]] as const;
 const FEELS = [["ROUGH", "Rough"], ["OILY", "Oily"], ["SMOOTH", "Smooth"], ["MOUTH_DRYING", "Mouth-drying"], ["METALLIC", "Metallic"]] as const;

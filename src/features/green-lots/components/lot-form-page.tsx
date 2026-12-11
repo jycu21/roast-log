@@ -14,8 +14,9 @@ import {
   type DraftField,
   type LotDraft,
 } from "../lib/lot-form";
+import { localDay } from "../../../shared/lib/local-day";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDay(new Date());
 
 const cardTitle: CSSProperties = { margin: 0, fontSize: 22, fontWeight: 500 };
 

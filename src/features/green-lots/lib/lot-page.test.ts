@@ -27,5 +27,7 @@ describe("lot page", () => {
     expect(plannedLine({ chargeC: 214, rows })).toBe("Charge 214 °C · target drop FC+1:20");
     expect(plannedLine({ chargeC: 214, rows: [] })).toBe("Charge 214 °C");
     expect(planSourceLine({ grams: 1000, sourceKind: "PROFILE" })).toBe("1000 G · FROM SAVED PROFILE");
+    expect(planSourceLine({ grams: 1000, sourceKind: "ROAST" }, "R-004")).toBe("1000 G · FROM R-004");
+    expect(planSourceLine({ grams: 1000, sourceKind: "ROAST" })).toBe("1000 G · FROM AN EARLIER ROAST");
   });
 });

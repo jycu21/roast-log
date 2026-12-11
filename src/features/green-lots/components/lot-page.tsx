@@ -136,7 +136,7 @@ export function LotPage({ lotId }: { lotId: string }) {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontSize: 20, fontWeight: 600 }}>PLANNED</span>
-                <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: ".05em" }}>{planSourceLine(plan)}</span>
+                <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: ".05em" }}>{planSourceLine(plan, roasts.find((r) => r.id === plan.sourceRoastId)?.number)}</span>
               </div>
               <span aria-label={`${plans.length} planned`} style={{ ...circle(48, "rgba(22,21,18,.45)"), fontSize: 18 }}>{plans.length}</span>
             </div>

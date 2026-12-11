@@ -19,7 +19,7 @@ import {
 } from "../../src/shared/api/contracts";
 import { sql, type Statement, type Store } from "../store";
 
-/** Node creates these; the Worker gets them from migrations/0007_roast_book.sql. */
+/** Node creates these; the Worker gets them from migrations/0007_roast_book.sql and 0009_plan_from_roast.sql. */
 export const ROAST_BOOK_SCHEMA = `
 CREATE TABLE IF NOT EXISTS roast_plans (
   id TEXT PRIMARY KEY,
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS roast_plans (
   roaster_id TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
   grams INTEGER NOT NULL,
   planned_for TEXT,
-  source_kind TEXT NOT NULL CHECK (source_kind IN ('PROFILE', 'DEFAULT', 'BLANK')),
+  source_kind TEXT NOT NULL CHECK (source_kind IN ('PROFILE', 'ROAST', 'DEFAULT', 'BLANK')),
   source_roast_id TEXT,
   source_rows_json TEXT NOT NULL,
   charge_c REAL,
@@ -47,6 +47,23 @@ CREATE TABLE IF NOT EXISTS lot_profiles (
   roast_id TEXT NOT NULL REFERENCES roasts(id) ON DELETE CASCADE,
   PRIMARY KEY (lot_id, roaster_id, grams)
 );`;
+
+/**
+ * A database made before plans could start from a roast keeps the old CHECK;
+ * this rebuilds its plans table as migrations/0009_plan_from_roast.sql does.
+ */
+export const upgradeRoastPlans = (database: { prepare: (sql: string) => { get: () => unknown }; exec: (sql: string) => void }) => {
+  const table = database.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'roast_plans'").get() as { sql: string } | undefined;
+  if (table === undefined || table.sql.includes("'ROAST'")) return;
+  database.exec(`BEGIN;
+    DROP TRIGGER IF EXISTS roast_plans_locked_once_recorded;
+    DROP INDEX IF EXISTS roast_plans_by_lot;
+    ALTER TABLE roast_plans RENAME TO roast_plans_was;
+    ${ROAST_BOOK_SCHEMA.slice(0, ROAST_BOOK_SCHEMA.indexOf("CREATE TABLE IF NOT EXISTS lot_profiles"))}
+    INSERT INTO roast_plans SELECT * FROM roast_plans_was;
+    DROP TABLE roast_plans_was;
+    COMMIT;`);
+};
 
 export const ROAST_CORE_COLUMNS: readonly [string, string][] = [
   ["plan_id", "TEXT"],

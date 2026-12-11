@@ -84,6 +84,16 @@ const cuppingOf = (overrides: Partial<SaveCuppingRequest> = {}): SaveCuppingRequ
 });
 
 describe("plans", () => {
+  it("starts from an earlier roast of the lot, and names which one", async () => {
+    const { lot, roaster } = await setUp();
+    const earlier = await record(lot, roaster, null);
+    const fields: PlanFields = { ...planOf(lot, roaster), sourceKind: "ROAST", sourceRoastId: earlier.id, sourceRows: earlier.rows.map(({ why: _, ...row }) => row) };
+    const plan = await call<Plan>("POST", "/api/plans", fields);
+    expect(plan.status).toBe(201);
+    expect((await call<Plan>("GET", `/api/plans/${plan.body.id}`)).body).toMatchObject({ sourceKind: "ROAST", sourceRoastId: earlier.id });
+    expect((await call("POST", "/api/plans", { ...fields, sourceRoastId: null })).status).toBe(400);
+  });
+
   it("stays editable until its roast is recorded, then is locked", async () => {
     const { lot, roaster } = await setUp();
     const plan = (await call<Plan>("POST", "/api/plans", planOf(lot, roaster))).body;
@@ -286,5 +296,29 @@ describe("quick record", () => {
     const { lot, roaster } = await setUp();
     const plan = (await call<Plan>("POST", "/api/plans", planOf(lot, roaster))).body;
     expect((await call<{ plans: Plan[] }>("GET", "/api/plans")).body.plans.map((p) => p.id)).toEqual([plan.id]);
+  });
+});
+
+describe("a database from before plans could start from a roast", () => {
+  it("keeps its plans and then takes one that starts from a roast", async () => {
+    const { lot, roaster } = await setUp();
+    const kept = (await call<Plan>("POST", "/api/plans", planOf(lot, roaster))).body;
+    const earlier = await record(lot, roaster, null);
+    app.close();
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(directory, "roast-log.sqlite"));
+    // The plans table as migrations/0007_roast_book.sql made it.
+    db.exec(`ALTER TABLE roast_plans RENAME TO roast_plans_new;
+      CREATE TABLE roast_plans (id TEXT PRIMARY KEY, lot_id TEXT NOT NULL, roaster_id TEXT NOT NULL, grams INTEGER NOT NULL,
+        planned_for TEXT, source_kind TEXT NOT NULL CHECK (source_kind IN ('PROFILE', 'DEFAULT', 'BLANK')), source_roast_id TEXT,
+        source_rows_json TEXT NOT NULL, charge_c REAL, rows_json TEXT NOT NULL, roast_id TEXT, updated_at TEXT NOT NULL);
+      INSERT INTO roast_plans SELECT * FROM roast_plans_new;
+      DROP TABLE roast_plans_new;`);
+    db.close();
+
+    app = createRoastLogApp({ dataDir: directory });
+    expect((await call<Plan>("GET", `/api/plans/${kept.id}`)).body).toMatchObject({ id: kept.id, chargeC: 214 });
+    const fromRoast = await call<Plan>("POST", "/api/plans", { ...planOf(lot, roaster), sourceKind: "ROAST", sourceRoastId: earlier.id });
+    expect(fromRoast.status).toBe(201);
   });
 });

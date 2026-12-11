@@ -41,9 +41,11 @@ export const plannedLine = (plan: Pick<Plan, "chargeC" | "rows">): string =>
 
 const SOURCE: Record<Plan["sourceKind"], string> = {
   PROFILE: "FROM SAVED PROFILE",
+  ROAST: "FROM AN EARLIER ROAST",
   DEFAULT: "FROM MACHINE DEFAULT",
   BLANK: "FROM BLANK SHEET",
 };
 
-/** 1000 G · FROM SAVED PROFILE */
-export const planSourceLine = (plan: Pick<Plan, "grams" | "sourceKind">): string => `${plan.grams} G · ${SOURCE[plan.sourceKind]}`;
+/** 1000 G · FROM SAVED PROFILE, or FROM R-004 when the plan starts from a roast that is still there. */
+export const planSourceLine = (plan: Pick<Plan, "grams" | "sourceKind">, roastNumber?: string): string =>
+  `${plan.grams} G · ${plan.sourceKind === "ROAST" && roastNumber !== undefined ? `FROM ${roastNumber}` : SOURCE[plan.sourceKind]}`;

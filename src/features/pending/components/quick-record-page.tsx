@@ -10,7 +10,8 @@ import { EmptyBox } from "../../../shared/ui/poster/list-parts";
 import { LoadFailed, PageBand, errorStyle, helperStyle } from "../../../shared/ui/poster/page";
 import { PhotoPicker } from "../../../shared/ui/poster/photo-picker";
 import { kgText, lotTitle, stockAfterText } from "../../../entities/roast-log/display";
-import { localDay, localIso, nextRoastNumber, nthToday, parseGrams, quickLots, startingGrams } from "../lib/pending";
+import { localIso, nextRoastNumber, nthToday, parseGrams, quickLots, startingGrams } from "../lib/pending";
+import { localDay } from "../../../shared/lib/local-day";
 
 /** Everything quick record picks from: lots with their stock, open plans, and every roast so far. */
 export const quickRecordResource = {

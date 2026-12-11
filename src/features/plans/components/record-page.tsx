@@ -78,7 +78,7 @@ interface Start {
   rows: RunSheetRow[];
 }
 
-const START_LABEL: Record<SheetSourceKind, string> = { PLAN: "The plan", PROFILE: "Lot profile", DEFAULT: "Machine default", BLANK: "Blank" };
+const START_LABEL: Record<SheetSourceKind, string> = { PLAN: "The plan", PROFILE: "Lot profile", ROAST: "Previous roast", DEFAULT: "Machine default", BLANK: "Blank" };
 
 const text = (value: number | null) => (value === null ? "" : String(value));
 

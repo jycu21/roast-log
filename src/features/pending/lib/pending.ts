@@ -1,5 +1,6 @@
 import { GramsSchema, type Lot, type Plan, type RoastSummary } from "../../../shared/api/contracts";
 import { shortDay } from "../../../entities/roast-log/display";
+import { localDay } from "../../../shared/lib/local-day";
 
 /** A lot offered by quick record, with the open plan the save would lock. */
 export interface QuickLot {
@@ -73,10 +74,6 @@ export const nthToday = (n: number): string => {
   const suffix = tens >= 11 && tens <= 13 ? "th" : ORDINAL[n % 10] ?? "th";
   return `${n}${suffix} roast today`;
 };
-
-/** yyyy-mm-dd of a moment, on this device's calendar. */
-export const localDay = (at: Date): string =>
-  `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
 
 /** 10:14, on this device's clock. */
 export const localTime = (iso: string): string => {

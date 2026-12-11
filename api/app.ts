@@ -29,7 +29,7 @@ import { createRoasterRestHandler } from "./roasters/rest";
 import { BACKFILL_RECEIVED, LOT_COLUMNS, createLotRepository } from "./green-lots/repository";
 import { createLotRestHandler } from "./green-lots/rest";
 import { addColumnIfMissing, createSqliteStore } from "./sqlite-store";
-import { ROAST_BOOK_SCHEMA, ROAST_CORE_COLUMNS, createRoastBookRepository } from "./roast-book/repository";
+import { ROAST_BOOK_SCHEMA, ROAST_CORE_COLUMNS, createRoastBookRepository, upgradeRoastPlans } from "./roast-book/repository";
 import { createRoastBookRestHandler } from "./roast-book/rest";
 
 /**
@@ -107,6 +107,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
   const database = new DatabaseSync(paths.databasePath);
   database.exec(ROASTER_SCHEMA);
   database.exec(ROAST_BOOK_SCHEMA);
+  upgradeRoastPlans(database);
   for (const [column, type] of ROAST_CORE_COLUMNS)
     addColumnIfMissing(database, "roast_core", column, `ALTER TABLE roast_core ADD COLUMN ${column} ${type}`);
   addColumnIfMissing(database, "machines", "roaster_seeded", ROASTER_SEEDED_COLUMN);

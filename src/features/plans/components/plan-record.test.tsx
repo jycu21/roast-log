@@ -166,6 +166,45 @@ describe("plan, record, and the lot", () => {
     expect(maillard.queryByRole("button", { name: "Move Maillard up" })).not.toBeInTheDocument();
   });
 
+  it("starts a plan from an earlier roast of the lot on this roaster, at any batch size", async () => {
+    const user = userEvent.setup();
+    const { lot, roaster } = await setUp();
+    const roastOn = async (roastDate: string, chargeC: number, maillardHeat: number, chargeGrams = 1000) => {
+      const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+        planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams, roastDate, roastedAt: `${roastDate}T10:00:00Z`,
+      });
+      const rows = sheet(roaster).map((row) => ({ ...row, why: "", ...(row.id === "maillard" ? { settings: { ...row.settings, [roaster.controls[0]!.id]: maillardHeat } } : {}) }));
+      return call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
+        roastedGrams: chargeGrams * 0.86, dropTempC: 201, dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 600, chargeGrams, chargeC,
+        colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [], rows, notes: "", finish: true,
+      });
+    };
+    await roastOn("2026-11-14", 210, 62, 800);
+    const latest = await roastOn("2026-11-15", 212, 58);
+    const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
+
+    const startFrom = within(await screen.findByRole("radiogroup", { name: "Start from" }));
+    expect(startFrom.getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "R-002 · 15 Nov1000 g · Not cupped yet", "R-001 · 14 Nov800 g · Not cupped yet", "Machine default · 1000 gKaleido M10", "Blank sheet",
+    ]);
+    await user.click(startFrom.getByRole("radio", { name: /R-002/ }));
+    await waitFor(() => expect(screen.getByLabelText("Charge °C")).toHaveValue("212"));
+    expect(startFrom.getByRole("radio", { name: /R-002/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getAllByRole("textbox", { name: "Heat" })[2]).toHaveValue("58");
+
+    const heat = screen.getAllByRole("textbox", { name: "Heat" })[2]!;
+    await user.clear(heat);
+    await user.type(heat, "60{Enter}");
+    expect(await screen.findByText("Heat: 58 → 60")).toBeInTheDocument();
+    expect(screen.getByText("changes vs. R-002")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
+    expect(await screen.findByText("1000 G · FROM R-002")).toBeInTheDocument();
+    const { plans } = await call<{ plans: Plan[] }>("GET", `/api/plans?lotId=${lot.id}`);
+    expect(plans[0]).toMatchObject({ sourceKind: "ROAST", sourceRoastId: latest.id, chargeC: 212 });
+  });
+
   it("shows the lot with its stock, saved profile, plan and roasts", async () => {
     const { lot, roaster } = await setUp();
     const plan = await call<Plan>("POST", "/api/plans", {

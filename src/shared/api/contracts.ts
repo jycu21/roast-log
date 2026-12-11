@@ -2102,26 +2102,30 @@ export const LotListSchema = z.object({
 export const AsRoastedRowSchema = RunSheetRowSchema.extend({ why: z.string() });
 export type AsRoastedRow = z.infer<typeof AsRoastedRowSchema>;
 
-export const SheetSourceKindSchema = z.enum(["PLAN", "PROFILE", "DEFAULT", "BLANK"]);
+/** ROAST: an earlier roast of the same lot, as it was roasted. */
+export const SheetSourceKindSchema = z.enum(["PLAN", "PROFILE", "ROAST", "DEFAULT", "BLANK"]);
 export type SheetSourceKind = z.infer<typeof SheetSourceKindSchema>;
 
-export const PlanFieldsSchema = z.object({
+const PlanFieldsObjectSchema = z.object({
   lotId: z.string().min(1),
   roasterId: z.string().min(1),
   grams: GramsSchema,
   /** yyyy-mm-dd */
   plannedFor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   sourceKind: SheetSourceKindSchema.exclude(["PLAN"]),
-  /** The roast a profile was saved from, when the plan starts from one. */
+  /** The roast a profile was saved from, or the roast itself, when the plan starts from one. */
   sourceRoastId: z.string().nullable(),
   /** The sheet as it was when the plan started from it; changes are measured against it. */
   sourceRows: z.array(RunSheetRowSchema),
   chargeC: z.number().nullable(),
   rows: z.array(RunSheetRowSchema),
 });
+export const PlanFieldsSchema = PlanFieldsObjectSchema.refine((plan) => plan.sourceKind !== "ROAST" || plan.sourceRoastId !== null, {
+  message: "A plan that starts from a roast names it.", path: ["sourceRoastId"],
+});
 export type PlanFields = z.infer<typeof PlanFieldsSchema>;
 
-export const PlanSchema = PlanFieldsSchema.extend({
+export const PlanSchema = PlanFieldsObjectSchema.extend({
   id: z.string(),
   /** Set once the roast is recorded; the plan is locked from then on. */
   roastId: z.string().nullable(),
