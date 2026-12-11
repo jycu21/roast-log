@@ -1,6 +1,8 @@
+type Place = { pathname: string; state?: { __TSR_index?: number } };
+
 type LocationChangeInfo = {
-  fromLocation?: { pathname: string };
-  toLocation: { pathname: string };
+  fromLocation?: Place;
+  toLocation: Place;
   pathChanged: boolean;
 };
 
@@ -30,29 +32,19 @@ export const routeViewTransition = {
     )
       return false;
 
-    return [routePosition(to) < routePosition(from) ? "route-back" : "route-forward"];
+    return [wentBack(fromLocation, toLocation) ? "route-back" : "route-forward"];
   },
 };
 
-const ROOT_ORDER: Record<string, number> = {
-  "": 0,
-  "green-lots": 1,
-  roasts: 2,
-  roasters: 3,
-};
-
 /**
- * A small semantic position, rather than a copy of browser history.
- *
- * It lets detail → collection and later sidebar section → earlier section use
- * the back movement even when navigation came from a link rather than the
- * browser Back button. Nested work (plan, review, run sheet) is always further
- * forward than the collection that opened it.
+ * Back means the browser stepped to an earlier history entry: the Back button,
+ * a swipe, or history.back(). Every link and redirect goes forward, so the same
+ * move always animates the same way.
  */
-const routePosition = (pathname: string): number => {
-  const segments = pathname.split("/").filter(Boolean);
-  const root = ROOT_ORDER[segments[0] ?? ""] ?? 4;
-  return root * 100 + Math.max(segments.length - 1, 0) * 10;
+const wentBack = (from: Place, to: Place): boolean => {
+  const was = from.state?.__TSR_index;
+  const now = to.state?.__TSR_index;
+  return was !== undefined && now !== undefined && now < was;
 };
 
 const ledgerPath = (pathname: string): { kind: "list" | "roast"; id?: string } | null => {

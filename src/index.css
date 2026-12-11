@@ -312,31 +312,32 @@ html {
   }
 }
 
+/* A new page moves left to right; going back moves right to left. */
 @keyframes route-out-forward {
-  to {
-    opacity: 0;
-    transform: translateX(-8px);
-  }
-}
-
-@keyframes route-in-forward {
-  from {
-    opacity: 0;
-    transform: translateX(12px);
-  }
-}
-
-@keyframes route-out-back {
   to {
     opacity: 0;
     transform: translateX(8px);
   }
 }
 
-@keyframes route-in-back {
+@keyframes route-in-forward {
   from {
     opacity: 0;
     transform: translateX(-12px);
+  }
+}
+
+@keyframes route-out-back {
+  to {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@keyframes route-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
   }
 }
 
