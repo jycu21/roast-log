@@ -48,10 +48,12 @@ describe("Roasters", () => {
     await screen.findByRole("heading", { level: 2, name: "1000 g" });
     await user.type(screen.getByLabelText("Charge °C"), "212");
     await user.click(screen.getByRole("button", { name: "Add step" }));
+    expect(screen.getByRole("button", { name: "Add step" })).toBeDisabled();
+    expect(screen.getByText("Type the new step's time to put it on the sheet.")).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Time" }), "fc+0:40{Enter}");
     await user.click(screen.getByRole("button", { name: "Add step" }));
-    const times = screen.getAllByRole("textbox", { name: "Time" });
-    await user.clear(times[1]!);
-    await user.type(times[1]!, "fc+0:40{Enter}");
+    expect(screen.getAllByRole("textbox", { name: "Time" }).at(-1)).toHaveValue("");
+    await user.type(screen.getAllByRole("textbox", { name: "Time" }).at(-1)!, "0:00{Enter}");
     const stages = screen.getAllByRole("textbox", { name: "Stage" });
     await user.type(stages[0]!, "Charge");
     await user.type(stages[1]!, "Development");

@@ -41,3 +41,20 @@ describe("record", () => {
     expect(clockInput(514)).toBe("8:34");
   });
 });
+
+describe("milestones marked by hand", () => {
+  it("expects each milestone at the step marked for it, whatever the step is called", () => {
+    const marked: RunSheetRow[] = [
+      { ...row("Charge", { kind: "CLOCK", seconds: 0 }), milestone: null },
+      { ...row("Yellow", { kind: "CLOCK", seconds: 280 }), milestone: "DRY_END" },
+      { ...row("First crack", { kind: "CLOCK", seconds: 500 }), milestone: null },
+      { ...row("FC", { kind: "CLOCK", seconds: 510 }), milestone: "FIRST_CRACK" },
+      { ...row("Out", { kind: "FC", seconds: 75 }), milestone: "DROP" },
+    ];
+    expect(plannedMilestones(marked, 510)).toEqual({ dryEndSeconds: 280, firstCrackSeconds: 510, dropSeconds: 585 });
+    expect(withMilestones(marked, { dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 600 }).map((r) => r.time)).toEqual([
+      { kind: "CLOCK", seconds: 0 }, { kind: "CLOCK", seconds: 290 }, { kind: "CLOCK", seconds: 500 },
+      { kind: "CLOCK", seconds: 520 }, { kind: "FC", seconds: 80 },
+    ]);
+  });
+});

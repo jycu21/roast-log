@@ -1992,6 +1992,9 @@ export const SheetTimeSchema = z.object({
   seconds: z.number().int().nonnegative(),
 });
 
+export const SheetMilestoneSchema = z.enum(["DRY_END", "FIRST_CRACK", "DROP"]);
+export type SheetMilestone = z.infer<typeof SheetMilestoneSchema>;
+
 export const RunSheetRowSchema = z.object({
   id: z.string().min(1),
   time: SheetTimeSchema,
@@ -1999,6 +2002,8 @@ export const RunSheetRowSchema = z.object({
   watchFor: z.string(),
   /** Keyed by control id. Null holds the previous setting. */
   settings: z.record(z.string(), z.number().nullable()),
+  /** Marked by hand; null is marked as no milestone. Absent on older sheets, which go by the stage name. */
+  milestone: SheetMilestoneSchema.nullable().optional(),
 });
 
 export type RunSheetRow = z.infer<typeof RunSheetRowSchema>;

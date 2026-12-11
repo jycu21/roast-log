@@ -7,7 +7,8 @@ import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
-import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
+import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
+import { MilestoneSteps } from "../../../entities/run-sheet/milestone-steps";
 import { changeCountLine, changeLines, diffRunSheet } from "../../../entities/run-sheet/run-sheet";
 import { formatDay, lotTitle, parseDay } from "../../../entities/roast-log/display";
 import { parseCharge, planSources, roastSources, sourceWord, startingGrams, type PlanSource, type PlanSourceKind, type RoastSource } from "../lib/plan";
@@ -207,19 +208,7 @@ function PlanEditor({
             <span style={{ fontSize: 14, color: "var(--muted)" }}>Use FC+ times (e.g. FC+0:20) to follow the real first crack.</span>
           </div>
           <RunSheetTable columns={columns} rows={rows} onChange={locked ? undefined : setRows} diffs={diff?.rows} catalogue />
-          {locked ? null : (
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn2"
-                style={{ height: 44 }}
-                onClick={() => setRows((list) => [...list, blankRow(columns, list.at(-1)?.time ?? { kind: "CLOCK", seconds: 0 })])}
-              >
-                Add step
-              </button>
-              <span style={{ fontSize: 13, color: "var(--muted)" }}>Leave blank to hold the previous setting.</span>
-            </div>
-          )}
+          <MilestoneSteps rows={rows} onChange={locked ? undefined : setRows} />
         </div>
         {locked ? null : (
           <aside style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, position: "sticky", top: 24 }}>

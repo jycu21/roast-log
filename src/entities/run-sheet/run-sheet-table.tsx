@@ -4,6 +4,8 @@ import { DragStep, useStepDrops } from "./step-drag";
 import {
   formatSheetTime,
   dropRow,
+  insertIndex,
+  milestoneTag,
   moveRow,
   parseSheetTime,
   type RowDiff,
@@ -134,9 +136,9 @@ export function RunSheetTable<T extends RunSheetRow>({
   stageWidth = 120,
   settingWidth = 80,
   watchFor = true,
-  timeNote,
   stageNote,
   catalogue = false,
+  newRow,
 }: {
   columns: readonly RunSheetColumn[];
   rows: readonly T[];
@@ -149,12 +151,12 @@ export function RunSheetTable<T extends RunSheetRow>({
   settingWidth?: number;
   /** Show the Watch for column. */
   watchFor?: boolean;
-  /** A label beside the time, such as "milestone". */
-  timeNote?: (row: T) => ReactNode;
   /** A label under the stage, such as "Not in plan". */
   stageNote?: (row: T) => ReactNode;
   /** The plan and roast style: heavy rules and bold stage names. */
   catalogue?: boolean;
+  /** A new step at `time`, for sheets whose rows carry more than a run sheet row (the as-roasted Why). */
+  newRow?: (time: SheetTime) => T;
 }) {
   const phone = useMediaQuery(PHONE);
   const sheet = useId();
@@ -168,10 +170,31 @@ export function RunSheetTable<T extends RunSheetRow>({
   const inputClass = look === "plain" ? "cell-in" : undefined;
   const rowHeight = 44;
   const diffOf = (rowId: string) => diffs?.find((d) => d.row.id === rowId);
-  const update = (index: number, patch: Partial<T>) =>
+  // A step added with Add step waits here, off the sheet, until its time is typed; then it goes where its time puts it.
+  const [draft, setDraft] = useState<T | null>(null);
+  const NEW = -1;
+  const update = (index: number, patch: Partial<T>) => {
+    if (index === NEW) return setDraft((was) => (was === null ? null : { ...was, ...patch }));
     onChange?.(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+  };
+  const addStep = () => {
+    const start: SheetTime = { kind: "CLOCK", seconds: 0 };
+    setDraft(newRow ? newRow(start) : (blankRow(columns, start) as T));
+  };
+  const place = (time: SheetTime) => {
+    if (draft === null || !onChange) return;
+    const at = insertIndex(rows, time);
+    onChange([...rows.slice(0, at), { ...draft, time }, ...rows.slice(at)]);
+    setDraft(null);
+  };
+
+  const tag = (row: T) => {
+    const text = milestoneTag(row);
+    return text === null ? null : <span className="lbl" style={{ display: "block", fontSize: 9, lineHeight: 1.2, color: "var(--ink)" }}>◆ {text}</span>;
+  };
 
   const time = (row: T, index: number) => {
+    if (index === NEW) return <NewTime onCommit={place} style={{ ...inputStyle("edit"), fontWeight: 600 }} />;
     const timeWas = diffOf(row.id)?.timeWas ?? null;
     return onChange ? (
       <Changed was={timeWas === null ? null : formatSheetTime(timeWas)} align="flex-start" stack={phone}>
@@ -235,7 +258,7 @@ export function RunSheetTable<T extends RunSheetRow>({
 
   const actions = (row: T, index: number, size: number, arrows: boolean) => {
     if (!onChange) return null;
-    const name = row.stage || "step";
+    const name = index === NEW ? "new step" : row.stage || "step";
     const button = (label: string, glyph: string, disabled: boolean, act: () => void) => (
       <button type="button" aria-label={label} disabled={disabled} onClick={act}
         style={{ width: size, height: 44, border: 0, background: "transparent", cursor: disabled ? "default" : "pointer", fontSize: glyph === "×" ? 20 : 16, color: "var(--muted)", opacity: disabled ? 0.3 : 1, padding: 0 }}>
@@ -244,18 +267,18 @@ export function RunSheetTable<T extends RunSheetRow>({
     );
     return (
       <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        {arrows ? button(`Move ${name} up`, "↑", index === 0, () => onChange([...moveRow(rows, index, -1)])) : null}
-        {arrows ? button(`Move ${name} down`, "↓", index === rows.length - 1, () => onChange([...moveRow(rows, index, 1)])) : null}
-        {button(`Remove ${name}`, "×", false, () => onChange(rows.filter((_, at) => at !== index)))}
+        {arrows && index !== NEW ? button(`Move ${name} up`, "↑", index === 0, () => onChange([...moveRow(rows, index, -1)])) : null}
+        {arrows && index !== NEW ? button(`Move ${name} down`, "↓", index === rows.length - 1, () => onChange([...moveRow(rows, index, 1)])) : null}
+        {button(`Remove ${name}`, "×", false, () => (index === NEW ? setDraft(null) : onChange(rows.filter((_, at) => at !== index))))}
       </div>
     );
   };
 
   /** A row that drags by its grip while the sheet is editable, else a plain one. */
   const step = (as: "tr" | "li", row: T, index: number, style: CSSProperties, content: (grip: ReactNode) => ReactNode) => {
-    if (!onChange) {
+    if (!onChange || index === NEW) {
       const Tag = as;
-      return <Tag key={row.id} style={style}>{content(null)}</Tag>;
+      return <Tag key={row.id} style={style}>{content(index === NEW ? <span style={{ width: 28, flexShrink: 0 }} /> : null)}</Tag>;
     }
     return (
       <DragStep key={row.id} as={as} sheet={sheet} index={index} label={[formatSheetTime(row.time), row.stage].filter(Boolean).join(" · ")} style={style}>
@@ -264,25 +287,36 @@ export function RunSheetTable<T extends RunSheetRow>({
     );
   };
 
+  const listed: [T, number][] = [...rows.map((row, index) => [row, index] as [T, number]), ...(draft === null ? [] : [[draft, NEW] as [T, number]])];
+  const footer = onChange ? (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <button type="button" className="btn2" style={{ height: 44 }} disabled={draft !== null} onClick={addStep}>Add step</button>
+      <span style={{ fontSize: 13, color: draft === null ? "var(--muted)" : "var(--ink)" }}>
+        {draft === null ? "Leave blank to hold the previous setting." : "Type the new step's time to put it on the sheet."}
+      </span>
+    </div>
+  ) : null;
+
   if (phone) {
     // Two lines a step: grip, time, stage and remove; then the settings and Watch for. The control names show once, above.
     const rule = catalogue ? "2px solid var(--ink)" : "1px solid var(--ink-text)";
     const indent = onChange ? 28 : 0;
     const cell: CSSProperties = { flex: "0 0 52px", minWidth: 0, textAlign: "center" };
     return (
-      <div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div>
         <div aria-hidden="true" style={{ display: "flex", gap: 8, paddingLeft: indent, paddingBottom: 6 }}>
           {columns.map((column) => (
             <span key={column.id} className="lbl" style={{ ...cell, fontSize: 10, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{columnHeader(column)}</span>
           ))}
           {watchFor ? <span className="lbl" style={{ fontSize: 10, paddingLeft: 2 }}>Watch for</span> : null}
         </div>
-        <ol aria-label="Run sheet" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: rule, borderBottom: rows.length > 0 ? rule : undefined }}>
-          {rows.map((row, index) =>
-            step("li", row, index, { padding: "2px 0 8px", borderTop: index === 0 ? undefined : "1px solid var(--line)" }, (grip) => (<>
+        <ol aria-label="Run sheet" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: rule, borderBottom: listed.length > 0 ? rule : undefined }}>
+          {listed.map(([row, index], at) =>
+            step("li", row, index, { padding: "2px 0 8px", borderTop: at === 0 ? undefined : "1px solid var(--line)" }, (grip) => (<>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 {grip}
-                <div style={{ flex: "0 0 64px", minWidth: 0 }}>{time(row, index)}{timeNote?.(row)}</div>
+                <div style={{ flex: "0 0 64px", minWidth: 0 }}>{time(row, index)}{tag(row)}</div>
                 <div style={{ flex: "1 1 auto", minWidth: 0 }}>{stage(row, index)}{stageNote?.(row)}</div>
                 {actions(row, index, 34, false)}
               </div>
@@ -295,11 +329,14 @@ export function RunSheetTable<T extends RunSheetRow>({
             </>)),
           )}
         </ol>
+        </div>
+        {footer}
       </div>
     );
   }
 
   return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
     <div style={{ overflowX: "auto" }}>
       <table className={catalogue ? "cat" : undefined} style={{ width: "100%", minWidth: 760, borderCollapse: "collapse" }}>
         <thead>
@@ -317,10 +354,10 @@ export function RunSheetTable<T extends RunSheetRow>({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, index) => (
-            step("tr", row, index, index === rows.length - 1 ? {} : { borderBottom: "1px solid var(--line)" }, (grip) => (<>
+          {listed.map(([row, index], at) => (
+            step("tr", row, index, at === listed.length - 1 ? {} : { borderBottom: "1px solid var(--line)" }, (grip) => (<>
               {grip === null ? null : <td className="td" style={{ height: rowHeight, padding: 0 }}>{grip}</td>}
-              <td className="td" style={{ height: rowHeight }}>{time(row, index)}{timeNote?.(row)}</td>
+              <td className="td" style={{ height: rowHeight }}>{time(row, index)}{tag(row)}</td>
               <td className="td stage" style={{ height: rowHeight }}>{stage(row, index)}{stageNote?.(row)}</td>
               {watchFor ? <td className="td" style={{ height: rowHeight }}>{watch(row, index)}</td> : null}
               {columns.map((column) => (
@@ -332,6 +369,26 @@ export function RunSheetTable<T extends RunSheetRow>({
         </tbody>
       </table>
     </div>
+    {footer}
+    </div>
+  );
+}
+
+/** The time of a step not yet on the sheet: blank until typed, and placed once it reads as a time. */
+function NewTime({ onCommit, style }: { onCommit: (time: SheetTime) => void; style: CSSProperties }) {
+  const [text, setText] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const commit = () => {
+    if (text.trim() === "") return;
+    const time = parseSheetTime(text);
+    if (time === null) return setInvalid(true);
+    onCommit(time);
+  };
+  return (
+    <input aria-label="Time" placeholder="Time" autoFocus value={text} aria-invalid={invalid || undefined}
+      onChange={(event) => { setText(event.target.value); setInvalid(false); }}
+      onBlur={commit} onKeyDown={(event) => { if (event.key === "Enter") commit(); }}
+      style={invalid ? { ...style, borderBottomColor: "var(--error)" } : style} />
   );
 }
 

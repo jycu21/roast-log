@@ -99,10 +99,17 @@ export const tastingChips = (cupping: Pick<Cupping, "mainTastes" | "aroma" | "fl
 export const cuppedLine = (cuppedOn: string, restDays: number | null): string =>
   restDays === null ? `Cupped ${shortDay(cuppedOn)}` : `Cupped ${shortDay(cuppedOn)} · ${restDays} days rest`;
 
-/** A queued change for next time, as a line of the next-roast note: "9:20: Heat 45, Air 7". */
-export const nextTimeLine = (seconds: number, settings: readonly { label: string; value: number | null }[]): string =>
-  `${formatClock(seconds)}: ${settings.filter((s) => s.value !== null).map((s) => `${s.label} ${s.value}`).join(", ")}`;
 
 /** The chart runs to the next whole minute after the last thing on it. */
+/** The latest moment a step can be placed at; null when none can. FC+ steps need the first crack time. */
+export const lastStepSeconds = (rows: readonly RunSheetRow[], firstCrack: number | null): number | null => {
+  const times = rows.map((row) => resolveSheetTime(row.time, firstCrack)).filter((s): s is number => s !== null);
+  return times.length === 0 ? null : Math.max(...times);
+};
+
+/** FC+ steps the chart cannot place, because the roast has no first crack time. */
+export const unplacedSteps = (rows: readonly RunSheetRow[], firstCrack: number | null): number =>
+  rows.filter((row) => resolveSheetTime(row.time, firstCrack) === null).length;
+
 export const chartEnd = (seconds: readonly (number | null)[]): number =>
   Math.max(60, Math.ceil(Math.max(0, ...seconds.filter((s): s is number => s !== null)) / 60) * 60);

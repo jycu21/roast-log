@@ -1,9 +1,11 @@
 import type { AsRoastedRow, RunSheetRow } from "../../../shared/api/contracts";
 import {
   formatClock,
+  milestoneOf as sheetMilestoneOf,
   milestoneOffsetLine,
   parseSheetTime,
   resolveSheetTime,
+  type SheetMilestone,
   type SheetTime,
 } from "../../../entities/run-sheet/run-sheet";
 
@@ -13,14 +15,13 @@ export interface Milestones {
   dropSeconds: number | null;
 }
 
-const STAGES = [
-  ["dryEndSeconds", /^dry end$/i],
-  ["firstCrackSeconds", /^first crack$/i],
-  ["dropSeconds", /^drop$/i],
-] as const;
+const KEY: Record<SheetMilestone, keyof Milestones> = { DRY_END: "dryEndSeconds", FIRST_CRACK: "firstCrackSeconds", DROP: "dropSeconds" };
 
-export const milestoneOf = (row: Pick<RunSheetRow, "stage">): keyof Milestones | null =>
-  STAGES.find(([, pattern]) => pattern.test(row.stage.trim()))?.[0] ?? null;
+/** Which milestone time a step takes: by its mark, or on an older sheet, its stage name. */
+export const milestoneOf = (row: Pick<RunSheetRow, "stage" | "milestone">): keyof Milestones | null => {
+  const kind = sheetMilestoneOf(row);
+  return kind === null ? null : KEY[kind];
+};
 
 /** When the plan expected each milestone, in seconds from charge. FC+ times count from the real first crack. */
 export const plannedMilestones = (rows: readonly RunSheetRow[], actualFirstCrack: number | null): Milestones => {

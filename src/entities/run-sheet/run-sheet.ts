@@ -57,6 +57,8 @@ export interface RunSheetRow {
   watchFor: string;
   /** Keyed by control id. Null holds the previous setting. */
   settings: Record<string, number | null>;
+  /** Marked by hand; null is marked as no milestone. Absent on older sheets, which go by the stage name. */
+  milestone?: SheetMilestone | null;
 }
 
 export type RunSheetChange =
@@ -98,6 +100,45 @@ export const dropRow = <T,>(rows: readonly T[], from: number, onto: number, edge
   const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved!);
   return next;
+};
+
+export type SheetMilestone = "DRY_END" | "FIRST_CRACK" | "DROP";
+
+export const MILESTONE_LABEL: Record<SheetMilestone, string> = { DRY_END: "Dry end", FIRST_CRACK: "First crack", DROP: "Drop" };
+
+const BY_NAME = (Object.keys(MILESTONE_LABEL) as SheetMilestone[]).map((kind) => [kind, MILESTONE_LABEL[kind].toLowerCase()] as const);
+
+/** The milestone a step stands for: its mark, or on a sheet from before marks, its stage name. */
+export const milestoneOf = (row: Pick<RunSheetRow, "stage" | "milestone">): SheetMilestone | null =>
+  row.milestone !== undefined ? row.milestone : (BY_NAME.find(([, name]) => name === row.stage.trim().toLowerCase())?.[0] ?? null);
+
+/**
+ * Marks the step `rowId` as `kind` (or no step, for null) and takes the mark
+ * off every other step. Every step comes back marked, so stage names stop counting.
+ */
+export const markMilestone = <T extends RunSheetRow>(rows: readonly T[], kind: SheetMilestone, rowId: string | null): T[] =>
+  rows.map((row) => {
+    const was = milestoneOf(row);
+    return { ...row, milestone: row.id === rowId ? kind : was === kind ? null : was };
+  });
+
+/** The tag under a marked step's time: which milestone, or just "Milestone" when the stage already says which. */
+export const milestoneTag = (row: Pick<RunSheetRow, "stage" | "milestone">): string | null => {
+  const kind = milestoneOf(row);
+  if (kind === null) return null;
+  return row.stage.trim().toLowerCase() === MILESTONE_LABEL[kind].toLowerCase() ? "Milestone" : MILESTONE_LABEL[kind];
+};
+
+/**
+ * Where a step at `time` goes: after every step at or before it. FC+ times
+ * count from the step marked first crack; with no such step, they come after
+ * every clock time.
+ */
+export const insertIndex = (rows: readonly RunSheetRow[], time: SheetTime): number => {
+  const crack = rows.find((row) => milestoneOf(row) === "FIRST_CRACK" && row.time.kind === "CLOCK")?.time.seconds ?? null;
+  const order = (t: SheetTime) => (t.kind === "CLOCK" ? t.seconds : (crack ?? Number.MAX_SAFE_INTEGER / 2) + t.seconds);
+  const after = rows.findIndex((row) => order(row.time) > order(time));
+  return after === -1 ? rows.length : after;
 };
 
 export const sameSheetTime = (a: SheetTime, b: SheetTime): boolean =>

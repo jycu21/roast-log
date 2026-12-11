@@ -4,7 +4,8 @@ import type { Roaster, RoasterControl, RoasterSize } from "../../../shared/api/c
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { PlusIcon } from "../../../shared/ui/poster/icons";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
-import { RunSheetTable, blankRow } from "../../../entities/run-sheet/run-sheet-table";
+import { RunSheetTable } from "../../../entities/run-sheet/run-sheet-table";
+import { MilestoneSteps } from "../../../entities/run-sheet/milestone-steps";
 import type { RunSheetRow } from "../../../entities/run-sheet/run-sheet";
 import {
   cardInitial,
@@ -469,17 +470,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
       </div>
       <RunSheetTable columns={columns} rows={rows} onChange={setRows} variant="plain" timeWidth={90} stageWidth="auto" settingWidth={90} />
       {error ? <p style={errorStyle}>{error}</p> : null}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <button
-          type="button"
-          className="btn2"
-          style={{ height: 44 }}
-          onClick={() => setRows((list) => [...list, blankRow(columns, list.at(-1)?.time ?? { kind: "CLOCK", seconds: 0 })])}
-        >
-          Add step
-        </button>
-        <p style={helperStyle}>Leave blank to hold the previous setting.</p>
-      </div>
+      <MilestoneSteps rows={rows} onChange={setRows} />
     </section>
   );
 }

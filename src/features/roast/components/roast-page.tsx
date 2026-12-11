@@ -1,15 +1,15 @@
 import { useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { RoastRecord, RoastSummary, Roaster } from "../../../shared/api/contracts";
+import type { RoastRecord, RoastSummary, Roaster, RunSheetRow } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/poster/page";
-import { formatClock, whyLine } from "../../../entities/run-sheet/run-sheet";
-import { columnsOf } from "../../../entities/run-sheet/run-sheet-table";
+import { diffRunSheet, whyLine } from "../../../entities/run-sheet/run-sheet";
+import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { dtr, restDays, weightLoss } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lossText, percentText, scoreText } from "../../../entities/roast-log/display";
-import { chartEnd, cuppedLine, deviations, nextTimeLine, phaseLabel, phases, settingAt, settingSteps, tastingChips } from "../lib/roast";
+import { chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { SettingsChart } from "./settings-chart";
 
@@ -58,8 +58,6 @@ function RoastView({
   const controls = roaster?.controls ?? [];
   const columns = columnsOf(controls);
   const [nextRoast, setNextRoast] = useState(roast.nextRoast ?? "");
-  const [picked, setPicked] = useState<number | null>(null);
-  const [queued, setQueued] = useState<Record<string, string>>({});
   const [compared, setCompared] = useState<Record<string, RoastRecord>>({});
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -78,23 +76,6 @@ function RoastView({
     void run(() => api.saveNextRoast(roast.id, text));
   };
 
-  const pick = (seconds: number) => {
-    setPicked(seconds);
-    setQueued(Object.fromEntries(controls.map((c) => {
-      const value = settingAt(settingSteps(roast.rows, c.id, roast.firstCrackSeconds), seconds);
-      return [c.id, value === null ? "" : String(value)];
-    })));
-  };
-
-  const addToNext = () => {
-    if (picked === null) return;
-    const line = nextTimeLine(picked, controls.map((c) => {
-      const value = Number(queued[c.id]);
-      return { label: c.name, value: queued[c.id]?.trim() && Number.isFinite(value) ? value : null };
-    }));
-    saveNext(nextRoast.trim() === "" ? line : `${nextRoast.trimEnd()}\n${line}`);
-  };
-
   const toggleCompare = async (other: RoastSummary, on: boolean) => {
     if (!on) return setCompared(({ [other.id]: _gone, ...rest }) => rest);
     const record = await api.roastRecord(other.id);
@@ -106,7 +87,18 @@ function RoastView({
   const parts = phases(roast.dryEndSeconds, roast.firstCrackSeconds, roast.dropSeconds);
   const changes = deviations(roast, columns);
   const planned = roast.sourceKind === null || roast.sourceKind === "BLANK" ? null : roast.sourceRows;
-  const end = chartEnd([roast.dropSeconds, ...Object.values(compared).map((r) => r.dropSeconds)]);
+  // A roast saved without its drop time still charts to its last step, with half a minute to spare.
+  const pastLast = (rows: readonly RunSheetRow[], firstCrack: number | null) => {
+    const last = lastStepSeconds(rows, firstCrack);
+    return last === null ? null : last + 30;
+  };
+  const end = chartEnd([
+    roast.dropSeconds, pastLast(roast.rows, roast.firstCrackSeconds), pastLast(planned ?? [], roast.firstCrackSeconds),
+    ...Object.values(compared).flatMap((r) => [r.dropSeconds, pastLast(r.rows, r.firstCrackSeconds)]),
+  ]);
+  const unplaced = unplacedSteps(roast.rows, roast.firstCrackSeconds);
+  const sheetDiff = roast.sourceKind === null || roast.sourceKind === "BLANK"
+    ? null : diffRunSheet(roast.sourceRows, roast.rows, columns, { firstCrackSeconds: roast.firstCrackSeconds });
   const sameBatch = lotRoasts.filter((r) => r.roasterId === roast.roasterId && r.chargeGrams === roast.chargeGrams);
   const planSearch = { lotId: roast.lotId, ...(roast.chargeGrams === null ? {} : { grams: roast.chargeGrams }), ...(roast.roasterId === null ? {} : { roasterId: roast.roasterId }) };
   const profileButton = (primary: boolean) => (
@@ -218,31 +210,25 @@ function RoastView({
             compared={Object.values(compared)}
             milestones={roast}
             end={end}
-            picked={picked}
-            onPick={pick}
           />
           </div>
           </div>
-          <div style={{ background: "#F1F0EA", padding: "14px 16px", display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12 }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4, marginRight: 8 }}>
-              <span className="lbl">Next time at</span>
-              <span style={{ fontSize: 26, fontWeight: 500, color: "var(--ink)" }}>{picked === null ? BLANK : formatClock(picked)}</span>
-            </div>
-            {controls.map((control) => (
-              <label key={control.id} style={{ display: "flex", flexDirection: "column", gap: 6, width: 90 }}>
-                <span className="lbl">{control.unit === "" || control.unit === "level" ? control.name : `${control.name} ${control.unit}`}</span>
-                <input className="in" inputMode="decimal" disabled={picked === null} value={queued[control.id] ?? ""}
-                  onChange={(event) => setQueued((current) => ({ ...current, [control.id]: event.target.value }))} />
-              </label>
-            ))}
-            <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className="btn2" style={{ height: 44 }} disabled={picked === null} onClick={addToNext}>Add to next roast</button>
-              <Link to="/plans/new" search={planSearch} className="btn" style={{ height: 44 }}>Open as a plan</Link>
-            </div>
-          </div>
           <p style={{ margin: 0, ...muted }}>
-            Click any point on the chart to queue a change for next time. Each square is 30 s wide, with a darker line every minute. Heat squares are 10 %. Air and Drum squares are one step.
+            Each square is 30 s wide, with a darker line every minute. Heat squares are 10 %. Air and Drum squares are one step.
           </p>
+          {unplaced === 0 ? null : (
+            <p style={{ margin: 0, fontSize: 13 }}>
+              {unplaced === 1 ? "1 FC+ step isn't" : `${unplaced} FC+ steps aren't`} on the chart: this roast has no first crack time.{" "}
+              <Link to="/roasts/$roastId/record" params={{ roastId: roast.id }} style={{ textDecoration: "underline" }}>Add it</Link>
+            </p>
+          )}
+        </section>
+      )}
+
+      {roast.rows.length === 0 ? null : (
+        <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 500 }}>As-roasted run sheet</h2>
+          <RunSheetTable columns={columns} rows={roast.rows} diffs={sheetDiff?.rows} catalogue />
         </section>
       )}
 
@@ -261,7 +247,7 @@ function RoastView({
         </div>
         <div className="grain" style={{ flex: "2 1 320px", minWidth: 0, background: "var(--lime-soft)", padding: 22, display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <span style={{ fontSize: 22, fontWeight: 500 }}>Next roast</span>
+            <span style={{ fontSize: 22, fontWeight: 500 }}>Next roast notes / changes</span>
             <textarea className="in" value={nextRoast} onChange={(event) => setNextRoast(event.target.value)}
               onBlur={() => { if (nextRoast !== (roast.nextRoast ?? "")) saveNext(nextRoast); }}
               style={{ height: 96, padding: 12, resize: "vertical", lineHeight: 1.5, background: "#F3F5DE" }} />

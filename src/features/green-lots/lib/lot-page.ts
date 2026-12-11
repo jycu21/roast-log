@@ -1,5 +1,5 @@
 import type { Lot, LotProfile, Plan, RunSheetRow } from "../../../shared/api/contracts";
-import { formatSheetTime } from "../../../entities/run-sheet/run-sheet";
+import { milestoneOf, formatSheetTime } from "../../../entities/run-sheet/run-sheet";
 
 /** Rwanda Inzovu Peaberry · Washed · 2025/26 crop */
 export const lotLine = (lot: Pick<Lot, "name" | "process" | "cropYear">): string =>
@@ -25,11 +25,9 @@ export const profileTiles = (sizes: readonly number[], profiles: readonly LotPro
     .sort((a, b) => b - a)
     .map((grams) => ({ grams, profile: profiles.find((p) => p.grams === grams) ?? null }));
 
-const DROP = /^drop$/i;
-
-/** The time of the row whose stage is Drop, as the plan writes it. */
+/** The time of the step marked Drop (or on an older sheet, named Drop), as the plan writes it. */
 export const dropTime = (rows: readonly RunSheetRow[]): string | null => {
-  const drop = rows.find((row) => DROP.test(row.stage.trim()));
+  const drop = rows.find((row) => milestoneOf(row) === "DROP");
   return drop ? formatSheetTime(drop.time) : null;
 };
 

@@ -205,6 +205,26 @@ describe("plan, record, and the lot", () => {
     expect(plans[0]).toMatchObject({ sourceKind: "ROAST", sourceRoastId: latest.id, chargeC: 212 });
   });
 
+  it("marks which step stands for each milestone, and saves the marks with the plan", async () => {
+    const user = userEvent.setup();
+    const { lot } = await setUp();
+    const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
+
+    const steps = within(await screen.findByRole("group", { name: "Milestone steps" }));
+    expect(steps.getByRole("combobox", { name: "First crack" })).toHaveDisplayValue("8:36 · First crack");
+    await user.selectOptions(steps.getByRole("combobox", { name: "First crack" }), "6:30 · Maillard");
+    expect(steps.getByRole("combobox", { name: "First crack" })).toHaveDisplayValue("6:30 · Maillard");
+    expect(screen.getByText("◆ First crack")).toBeInTheDocument();
+    await user.selectOptions(steps.getByRole("combobox", { name: "Dry end" }), "No step");
+
+    await user.click(screen.getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
+    const { plans } = await call<{ plans: Plan[] }>("GET", `/api/plans?lotId=${lot.id}`);
+    expect(plans[0]!.rows.map((r) => [r.stage, r.milestone])).toEqual([
+      ["Charge", null], ["Dry end", null], ["Maillard", "FIRST_CRACK"], ["First crack", null], ["Drop", "DROP"],
+    ]);
+  });
+
   it("shows the lot with its stock, saved profile, plan and roasts", async () => {
     const { lot, roaster } = await setUp();
     const plan = await call<Plan>("POST", "/api/plans", {

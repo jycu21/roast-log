@@ -22,6 +22,7 @@ import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
+import { MilestoneSteps } from "../../../entities/run-sheet/milestone-steps";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
 import { dtr, weightLoss } from "../../../entities/roast-log/maths";
 import { formatDay, lossText, lotTitle, percentText, shortDay } from "../../../entities/roast-log/display";
@@ -30,7 +31,6 @@ import {
   asRoasted,
   clockInput,
   dropLine,
-  milestoneOf,
   parseClock,
   plannedMilestones,
   withMilestones,
@@ -322,25 +322,19 @@ function RecordEditor({
             rows={shown}
             onChange={setRows}
             diffs={diff?.rows}
+            newRow={(time) => ({ ...blankRow(columns, time), why: "" })}
             variant="plain"
             catalogue
             watchFor={false}
             timeWidth={92}
             stageWidth={130}
             settingWidth={104}
-            timeNote={(row) => (milestoneOf(row) === null ? null : <span className="lbl" style={{ fontSize: 9 }}>milestone</span>)}
             stageNote={(row) =>
               word !== null && diff?.rows.find((d) => d.row.id === row.id)?.status === "ADDED"
                 ? <span className="lbl">{addedLine(word)}</span>
                 : null}
           />
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <button type="button" className="btn2" style={{ height: 44 }}
-              onClick={() => setRows((list) => [...list, { ...blankRow(columns, list.at(-1)?.time ?? { kind: "CLOCK", seconds: 0 }), why: "" }])}>
-              Add step
-            </button>
-            <span style={{ fontSize: 13, color: "var(--muted)" }}>Leave blank to hold the previous setting.</span>
-          </div>
+          <MilestoneSteps rows={rows} onChange={setRows} />
         </div>
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>

@@ -358,7 +358,7 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
             <textarea className="in" value={overall} onChange={(event) => setOverall(event.target.value)} style={{ height: 110, padding: 12, resize: "vertical", lineHeight: 1.5 }} />
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <span style={{ fontSize: 16, fontWeight: 500 }}>Next roast</span>
+            <span style={{ fontSize: 16, fontWeight: 500 }}>Next roast notes / changes</span>
             <textarea className="in" value={nextRoast} onChange={(event) => setNextRoast(event.target.value)} style={{ height: 110, padding: 12, resize: "vertical", lineHeight: 1.5 }} />
           </label>
         </div>

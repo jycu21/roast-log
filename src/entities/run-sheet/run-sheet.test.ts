@@ -7,6 +7,10 @@ import {
   formatSheetTime,
   milestoneOffsetLine,
   dropRow,
+  insertIndex,
+  markMilestone,
+  milestoneOf,
+  milestoneTag,
   moveRow,
   parseSheetTime,
   resolveSheetTime,
@@ -255,5 +259,59 @@ describe("dropRow", () => {
     expect(dropRow(rows, 1, 1, "top")).toBe(rows);
     expect(dropRow(rows, 1, 0, "bottom")).toBe(rows);
     expect(dropRow(rows, 1, 2, "top")).toBe(rows);
+  });
+});
+
+describe("milestones", () => {
+  const row = (id: string, stage: string, milestone?: "DRY_END" | "FIRST_CRACK" | "DROP" | null): RunSheetRow =>
+    ({ id, time: { kind: "CLOCK", seconds: 0 }, stage, watchFor: "", settings: {}, ...(milestone === undefined ? {} : { milestone }) });
+
+  it("goes by the stage name on a sheet nobody has marked", () => {
+    expect([row("a", "Dry end"), row("b", " first crack "), row("c", "Drop"), row("d", "FC")].map(milestoneOf))
+      .toEqual(["DRY_END", "FIRST_CRACK", "DROP", null]);
+  });
+
+  it("goes by the mark once a step has one, even against its name", () => {
+    expect(milestoneOf(row("a", "FC", "FIRST_CRACK"))).toBe("FIRST_CRACK");
+    expect(milestoneOf(row("b", "First crack", null))).toBeNull();
+  });
+
+  it("tags a marked step, naming the milestone when the stage does not", () => {
+    expect(milestoneTag(row("a", "First crack"))).toBe("Milestone");
+    expect(milestoneTag(row("b", "FC", "FIRST_CRACK"))).toBe("First crack");
+    expect(milestoneTag(row("c", "Maillard"))).toBeNull();
+  });
+
+  it("moves a mark to the step picked, and takes it off every other step", () => {
+    const rows = [row("a", "Dry end"), row("b", "First crack"), row("c", "FC")];
+    const marked = markMilestone(rows, "FIRST_CRACK", "c");
+    expect(marked.map(milestoneOf)).toEqual(["DRY_END", null, "FIRST_CRACK"]);
+    expect(markMilestone(marked, "FIRST_CRACK", null).map(milestoneOf)).toEqual(["DRY_END", null, null]);
+  });
+});
+
+describe("insertIndex", () => {
+  const at = (id: string, time: SheetTime, stage = "", milestone?: "FIRST_CRACK" | null): RunSheetRow =>
+    ({ id, time, stage, watchFor: "", settings: {}, ...(milestone === undefined ? {} : { milestone }) });
+  const sheet = [
+    at("charge", { kind: "CLOCK", seconds: 0 }),
+    at("dry", { kind: "CLOCK", seconds: 280 }),
+    at("fc", { kind: "CLOCK", seconds: 500 }, "First crack"),
+    at("drop", { kind: "FC", seconds: 90 }),
+  ];
+
+  it("puts a step after every step at or before its time", () => {
+    expect(insertIndex(sheet, { kind: "CLOCK", seconds: 390 })).toBe(2);
+    expect(insertIndex(sheet, { kind: "CLOCK", seconds: 280 })).toBe(2);
+    expect(insertIndex(sheet, { kind: "CLOCK", seconds: 0 })).toBe(1);
+  });
+
+  it("places FC+ times from the first crack step, and after every clock time when there is none", () => {
+    expect(insertIndex(sheet, { kind: "FC", seconds: 30 })).toBe(3);
+    expect(insertIndex(sheet, { kind: "CLOCK", seconds: 560 })).toBe(3);
+    expect(insertIndex(sheet, { kind: "CLOCK", seconds: 600 })).toBe(4);
+    const unmarked = sheet.map((row) => ({ ...row, milestone: null }));
+    expect(insertIndex(unmarked, { kind: "FC", seconds: 30 })).toBe(3);
+    expect(insertIndex(unmarked, { kind: "CLOCK", seconds: 9999 })).toBe(3);
   });
 });

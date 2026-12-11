@@ -1,4 +1,3 @@
-import type { MouseEvent } from "react";
 import type { RoasterControl, RunSheetRow } from "../../../shared/api/contracts";
 import { formatClock } from "../../../entities/run-sheet/run-sheet";
 import { settingAt, settingSteps, type Step } from "../lib/roast";
@@ -80,8 +79,6 @@ export function SettingsChart({
   compared,
   milestones,
   end,
-  picked,
-  onPick,
 }: {
   controls: readonly RoasterControl[];
   roast: ChartRoast;
@@ -89,8 +86,6 @@ export function SettingsChart({
   compared: readonly ChartRoast[];
   milestones: { dryEndSeconds: number | null; firstCrackSeconds: number | null; dropSeconds: number | null };
   end: number;
-  picked: number | null;
-  onPick: (seconds: number) => void;
 }) {
   const x = (seconds: number) => LEFT + (seconds / end) * (RIGHT - LEFT);
   const stepsOf = (rows: readonly RunSheetRow[], fc: number | null) => controls.map((c) => settingSteps(rows, c.id, fc));
@@ -100,13 +95,6 @@ export function SettingsChart({
   const height = (bands.at(-1)?.bottom ?? TOP) + 30;
   const stop = milestones.dropSeconds ?? end;
 
-  const pick = (event: MouseEvent<SVGSVGElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const at = ((event.clientX - box.left) / box.width) * 1000;
-    const seconds = Math.round((((at - LEFT) / (RIGHT - LEFT)) * end) / 10) * 10;
-    if (seconds >= 0 && seconds <= end) onPick(seconds);
-  };
-
   const markers = [
     milestones.dryEndSeconds === null ? null : { at: milestones.dryEndSeconds, label: `DRY END ${formatClock(milestones.dryEndSeconds)}`, after: true },
     milestones.firstCrackSeconds === null ? null : { at: milestones.firstCrackSeconds, label: `FC ${formatClock(milestones.firstCrackSeconds)}`, after: false },
@@ -115,7 +103,7 @@ export function SettingsChart({
 
   return (
     <svg viewBox={`0 0 1000 ${height}`} role="img" aria-label="Heat, air and drum settings from charge to drop"
-      onClick={pick} style={{ display: "block", width: "100%", height: "auto", cursor: "crosshair" }}>
+      style={{ display: "block", width: "100%", height: "auto" }}>
       <g fontFamily="Geist,sans-serif" fontSize="12" fill="#5E5C55">
         {bands.map((band) => (
           <text key={band.control.id} x="0" y={band.top + 14}>
@@ -164,13 +152,6 @@ export function SettingsChart({
           ))}
         </g>
       ))}
-      {picked === null || bands[0] === undefined ? null : (
-        <g>
-          <path d={`M${x(picked)} ${TOP}V${height - 28}`} stroke="#A6D9BC" strokeWidth="2" />
-          <circle cx={x(picked)} cy={y(bands[0], settingAt(actual[0]!, picked) ?? bands[0].min)} r="5" fill="#A6D9BC" />
-          <text x={x(picked) - 7} y={TOP + 14} textAnchor="end" fontFamily="Geist,sans-serif" fontSize="12" fontWeight="600" fill="#161512">{formatClock(picked)}</text>
-        </g>
-      )}
     </svg>
   );
 }

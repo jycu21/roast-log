@@ -76,7 +76,7 @@ function WaitingCard({ roast }: { roast: RoastSummary }) {
       </div>
       {next === "" ? null : (
         <div style={{ display: "flex", flexDirection: "column", gap: 4, borderTop: "1px solid var(--ink)", paddingTop: 10 }}>
-          <span className="lbl" style={{ color: "var(--ink)" }}>Next roast</span>
+          <span className="lbl" style={{ color: "var(--ink)" }}>Next roast notes / changes</span>
           <span style={{ fontSize: 14 }}>{next}</span>
         </div>
       )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AsRoastedRow, RunSheetRow } from "../../../shared/api/contracts";
-import { chartEnd, cuppedLine, deviations, nextTimeLine, phaseLabel, phases, settingAt, settingSteps, tastingChips } from "./roast";
+import { chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, settingAt, settingSteps, tastingChips } from "./roast";
 
 const row = (id: string, time: RunSheetRow["time"], stage: string, heat: number | null, air: number | null): RunSheetRow =>
   ({ id, time, stage, watchFor: "", settings: { heat, air } });
@@ -49,7 +49,19 @@ describe("roast page", () => {
 
   it("writes the fixed lines", () => {
     expect(cuppedLine("2026-12-10", 5)).toBe("Cupped 10 Dec · 5 days rest");
-    expect(nextTimeLine(560, [{ label: "Heat", value: 45 }, { label: "Air", value: null }])).toBe("9:20: Heat 45");
     expect(chartEnd([590, null])).toBe(600);
+  });
+});
+
+describe("a roast saved without its milestones", () => {
+  it("runs the chart past the last step it can place, so later steps are not cut off", () => {
+    expect(lastStepSeconds(plan, null)).toBe(520);
+    expect(lastStepSeconds(plan, 520)).toBe(560);
+    expect(chartEnd([null, lastStepSeconds(plan, null)! + 30])).toBe(600);
+  });
+
+  it("counts the FC+ steps that need a first crack time to be placed", () => {
+    expect(unplacedSteps(plan, null)).toBe(1);
+    expect(unplacedSteps(plan, 520)).toBe(0);
   });
 });

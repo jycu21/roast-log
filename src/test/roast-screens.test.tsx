@@ -68,9 +68,10 @@ describe("the roast page", () => {
     expect(screen.getByText("Heat: 65 → 60")).toBeInTheDocument();
     expect(screen.getByText("Why: Smelled bread early")).toBeInTheDocument();
     expect(screen.getByText("Showing Kaleido M10 · 1000 g roasts. Select roasts to compare.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add to next roast" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Add to next roast" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "As-roasted run sheet" })).toBeInTheDocument();
 
-    const next = screen.getByRole("textbox", { name: "Next roast" });
+    const next = screen.getByRole("textbox", { name: "Next roast notes / changes" });
     await user.type(next, "Drop 10 s later.");
     await user.tab();
     await waitFor(async () => expect((await call<RoastRecord>("GET", `/api/roast-records/${first.id}`)).nextRoast).toBe("Drop 10 s later."));
