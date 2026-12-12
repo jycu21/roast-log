@@ -27,29 +27,57 @@ export const planSources = (roaster: Roaster, grams: number, profiles: readonly 
   ];
 };
 
+/** A sheet a plan can start from, with the roaster and batch size it sets. */
+export interface PlanStart extends PlanSource {
+  roasterId: string;
+  grams: number;
+}
+
+/** Every saved profile of the lot, then every machine default, each on its own roaster and batch size. */
+export const planStarts = (roasters: readonly Roaster[], profiles: readonly LotProfile[]): PlanStart[] => {
+  const many = roasters.length > 1;
+  const name = (id: string) => roasters.find((r) => r.id === id)?.name ?? null;
+  return [
+    ...[...profiles].sort((a, b) => b.grams - a.grams).map((p) => ({
+      kind: "PROFILE" as const, label: `Lot profile · ${p.grams} g`,
+      detail: [`Saved from ${p.roastNumber}`, many ? name(p.roasterId) : null].filter(Boolean).join(" · "),
+      rows: p.rows, chargeC: p.chargeC, roastId: p.roastId, roasterId: p.roasterId, grams: p.grams,
+    })),
+    ...roasters.flatMap((r) => r.sizes.flatMap((size) => (size.rows
+      ? [{ kind: "DEFAULT" as const, label: `Machine default · ${size.grams} g`, detail: r.name, rows: size.rows, chargeC: size.chargeC, roastId: null, roasterId: r.id, grams: size.grams }]
+      : []))),
+  ];
+};
+
 /** The size to plan when none was asked for: a saved profile's, else the roaster's largest. */
 export const startingGrams = (roaster: Roaster, profiles: readonly LotProfile[]): number | null =>
   profiles.find((p) => p.roasterId === roaster.id)?.grams ?? roaster.sizes[0]?.grams ?? null;
 
-/** An earlier roast a plan can start from; its sheet is fetched when it is picked. */
+/** An earlier roast a plan can start from; its sheet, roaster and batch size are fetched when it is picked. */
 export interface RoastSource {
   roastId: string;
   number: string;
   label: string;
   detail: string;
+  /** A roast of the lot being planned, rather than of another coffee. */
+  thisLot: boolean;
 }
 
-/** This lot's finished roasts on this roaster, any batch size, newest first. */
-export const roastSources = (roasts: readonly RoastSummary[], roasterId: string): RoastSource[] =>
+/** Every finished roast, any roaster or batch size: this lot's first, then other coffees', each newest first. */
+export const roastSources = (roasts: readonly RoastSummary[], lotId: string): RoastSource[] =>
   roasts
-    .filter((r) => !r.draft && r.roasterId === roasterId)
-    .sort((a, b) => Date.parse(b.roastedAt) - Date.parse(a.roastedAt))
+    .filter((r) => !r.draft)
+    .sort((a, b) => Number(b.lotId === lotId) - Number(a.lotId === lotId) || Date.parse(b.roastedAt) - Date.parse(a.roastedAt))
     .map((r) => ({
       roastId: r.id,
       number: r.number,
       label: `${r.number} · ${shortDay(r.roastDate)}`,
-      detail: [r.chargeGrams === null ? null : `${r.chargeGrams} g`, r.score === null ? "Not cupped yet" : `SCA ${r.score.toFixed(2)}`]
-        .filter(Boolean).join(" · "),
+      detail: [
+        r.lotId === lotId ? null : r.lotTitle,
+        r.chargeGrams === null ? null : `${r.chargeGrams} g`,
+        r.score === null ? "Not cupped yet" : `SCA ${r.score.toFixed(2)}`,
+      ].filter(Boolean).join(" · "),
+      thisLot: r.lotId === lotId,
     }));
 
 /** The word the change templates use for where a sheet came from. Null when there is nothing to compare. */

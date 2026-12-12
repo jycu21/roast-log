@@ -4,14 +4,12 @@ import { api } from "../../../shared/api/client";
 import type { Lot, LotProfile, Plan, PlanFields, RoastSummary, Roaster, RunSheetRow } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
-import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
 import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
-import { MilestoneSteps } from "../../../entities/run-sheet/milestone-steps";
 import { changeCountLine, changeLines, diffRunSheet } from "../../../entities/run-sheet/run-sheet";
 import { formatDay, lotTitle, parseDay } from "../../../entities/roast-log/display";
-import { parseCharge, planSources, roastSources, sourceWord, startingGrams, type PlanSource, type PlanSourceKind, type RoastSource } from "../lib/plan";
+import { parseCharge, planSources, planStarts, roastSources, sourceWord, startingGrams, type PlanSource, type PlanSourceKind, type PlanStart, type RoastSource } from "../lib/plan";
 import { localDay } from "../../../shared/lib/local-day";
 
 export type PlanTarget =
@@ -27,7 +25,7 @@ const loadPlan = (target: PlanTarget) => async () => {
     api.greenLot(lotId),
     api.lotProfiles(lotId),
     plan === null ? api.greenLots().then((list) => list.lots) : [],
-    api.roastRecords({ lotId }),
+    api.roastRecords(),
   ]);
   return { plan, lot, profiles, lots, roasts };
 };
@@ -56,26 +54,22 @@ export function PlanPage({ target }: { target: PlanTarget }) {
   const spec = planResource(target);
   const { resource, reload } = useResource(spec.load, spec.key);
   const { roasters, current } = useCurrentRoaster();
-  const [picked, setPicked] = useState<string | null>(null);
   const navigate = useNavigate();
 
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   if (roasters.state === "failed") return null;
   const { plan, lot, profiles, lots, roasts } = resource.data;
-  const roasterId = plan?.roasterId ?? picked ?? (target.kind === "new" ? target.roasterId : undefined) ?? current?.id;
+  const roasterId = plan?.roasterId ?? (target.kind === "new" ? target.roasterId : undefined) ?? current?.id;
   const roaster = roasters.data.find((r) => r.id === roasterId);
   if (roaster === undefined) return null;
-  const asked = target.kind === "new" && picked === null ? target.grams : undefined;
+  const asked = target.kind === "new" ? target.grams : undefined;
   const grams = plan?.grams ?? asked ?? startingGrams(roaster, profiles);
   return (
-    <PlanEditor key={`${spec.key}:${roaster.id}`} lot={lot} profiles={profiles} roasts={roasts} roaster={roaster} plan={plan} grams={grams}
-      roasterPicker={plan === null ? (
-        <>
-          <ChipSelect label="Lot" value={lot.id} options={lots.map((l) => [l.id, lotTitle(l)] as const)} picked
-            onChange={(lotId) => void navigate({ to: "/plans/new", search: { lotId, roasterId: roaster.id }, replace: true })} />
-          <RoasterChip value={roaster.id} onPick={setPicked} />
-        </>
+    <PlanEditor key={spec.key} lot={lot} profiles={profiles} roasts={roasts} roasters={roasters.data} roaster={roaster} plan={plan} grams={grams}
+      lotPicker={plan === null ? (
+        <ChipSelect label="Lot" value={lot.id} options={lots.map((l) => [l.id, lotTitle(l)] as const)} picked
+          onChange={(lotId) => void navigate({ to: "/plans/new", search: { lotId }, replace: true })} />
       ) : null} />
   );
 }
@@ -88,33 +82,38 @@ interface SheetStart {
 
 const startOf = (source: PlanSource): SheetStart => ({ kind: source.kind, rows: source.rows, roastId: source.roastId });
 
-/** How many earlier roasts show before "Show older". */
+/** How many earlier roasts of other coffees show before "Show older"; this coffee's all show. */
 const RECENT_ROASTS = 3;
 
 function PlanEditor({
   lot,
   profiles,
   roasts,
-  roaster,
+  roasters,
+  roaster: initialRoaster,
   plan,
   grams: initialGrams,
-  roasterPicker,
+  lotPicker,
 }: {
   lot: Lot;
   profiles: readonly LotProfile[];
-  /** This lot's finished roasts, any roaster or size; the ones on this roaster are offered. */
+  /** Every finished roast, any lot, roaster or size: this lot's are offered first. */
   roasts: readonly RoastSummary[];
+  roasters: readonly Roaster[];
+  /** The roaster the plan starts on; a start picked later can move it to another. */
   roaster: Roaster;
   plan: Plan | null;
   grams: number | null;
-  /** Shown above the batch sizes while the plan is new. */
-  roasterPicker: ReactNode;
+  /** Shown above Start from while the plan is new. */
+  lotPicker: ReactNode;
 }) {
   const navigate = useNavigate();
-  const firstSource = (grams: number | null) => (grams === null ? null : planSources(roaster, grams, profiles)[0]!);
+  const firstSource = (grams: number | null) => (grams === null ? null : planSources(initialRoaster, grams, profiles)[0]!);
   const [grams, setGrams] = useState(initialGrams);
+  const [roasterId, setRoasterId] = useState(initialRoaster.id);
+  const roaster = roasters.find((r) => r.id === roasterId) ?? initialRoaster;
   const [start, setStart] = useState<SheetStart>(() =>
-    plan ? { kind: plan.sourceKind, rows: plan.sourceRows, roastId: plan.sourceRoastId } : startOf(firstSource(initialGrams) ?? planSources(roaster, 0, [])[0]!),
+    plan ? { kind: plan.sourceKind, rows: plan.sourceRows, roastId: plan.sourceRoastId } : startOf(firstSource(initialGrams) ?? planSources(initialRoaster, 0, [])[0]!),
   );
   const [rows, setRows] = useState<RunSheetRow[]>(() => plan?.rows ?? start.rows);
   const [chargeText, setChargeText] = useState(() => {
@@ -130,20 +129,29 @@ function PlanEditor({
 
   const locked = plan !== null && plan.roastId !== null;
   const columns = columnsOf(roaster.controls);
-  const sources = grams === null ? [] : planSources(roaster, grams, profiles);
-  const previous = roastSources(roasts, roaster.id);
-  const shownRoasts = allRoasts ? previous : previous.slice(0, RECENT_ROASTS);
+  const starts = planStarts(roasters, profiles);
+  const previous = roastSources(roasts, lot.id);
+  const ownRoasts = previous.filter((r) => r.thisLot);
+  const otherRoasts = previous.filter((r) => !r.thisLot);
+  const shownOthers = allRoasts ? otherRoasts : otherRoasts.slice(0, RECENT_ROASTS);
+  const blank = planSources(roaster, 0, [])[0]!;
+  const isStart = (source: PlanStart) => start.kind === source.kind && roasterId === source.roasterId && grams === source.grams;
   const word = sourceWord(start.kind, roasts.find((r) => r.id === start.roastId)?.number);
   const diff = word === null ? null : diffRunSheet(start.rows, rows, columns);
   const day = parseDay(dayText);
 
-  const pick = (source: PlanSource) => {
+  /** A profile, machine default or blank sheet: its steps and charge, and for the first two its roaster and batch size. */
+  const pick = (source: PlanSource | PlanStart) => {
     setStart(startOf(source));
     setRows(source.rows);
     setChargeText(source.chargeC === null ? "" : String(source.chargeC));
+    if ("roasterId" in source) {
+      setRoasterId(source.roasterId);
+      setGrams(source.grams);
+    }
   };
 
-  /** The roast's sheet as it was roasted, and its charge, fetched when picked. */
+  /** The roast as it was roasted, fetched when picked: its steps, charge, roaster and batch size. */
   const pickRoast = async (source: RoastSource) => {
     setFetching(source.roastId);
     try {
@@ -154,16 +162,13 @@ function PlanEditor({
       setStart({ kind: "ROAST", rows: sheet, roastId: source.roastId });
       setRows(sheet);
       setChargeText(record.chargeC === null ? "" : String(record.chargeC));
+      if (record.roasterId !== null && roasters.some((r) => r.id === record.roasterId)) setRoasterId(record.roasterId);
+      if (record.chargeGrams !== null) setGrams(record.chargeGrams);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       setFetching(null);
     }
-  };
-
-  const pickSize = (next: number) => {
-    setGrams(next);
-    pick(planSources(roaster, next, profiles)[0]!);
   };
 
   const save = async () => {
@@ -208,43 +213,32 @@ function PlanEditor({
             <span style={{ fontSize: 14, color: "var(--muted)" }}>Use FC+ times (e.g. FC+0:20) to follow the real first crack.</span>
           </div>
           <RunSheetTable columns={columns} rows={rows} onChange={locked ? undefined : setRows} diffs={diff?.rows} catalogue />
-          <MilestoneSteps rows={rows} onChange={locked ? undefined : setRows} />
         </div>
         {locked ? null : (
           <aside style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, position: "sticky", top: 24 }}>
             <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {roasterPicker}
-              {roaster.sizes.length > 1 ? (
-                <>
-                  <span className="lbl">Batch</span>
-                  <div role="radiogroup" aria-label="Batch" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {roaster.sizes.map((size) => (
-                      <button key={size.grams} type="button" role="radio" aria-checked={size.grams === grams} className="chip"
-                        onClick={() => pickSize(size.grams)}
-                        style={size.grams === grams ? { background: "var(--ink-text)", color: "var(--paper)" } : undefined}>
-                        {size.grams} g
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : null}
+              {lotPicker}
               <span className="lbl">Start from</span>
+              <p style={{ ...helperStyle, margin: 0 }}>Picking one fills in its steps, charge, machine and batch size.</p>
               <div role="radiogroup" aria-label="Start from" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {sources.filter((source) => source.kind === "PROFILE").map((source) => (
-                  <SourceButton key={source.kind} on={start.kind === source.kind} label={source.label} detail={source.detail} onPick={() => pick(source)} />
+                {starts.filter((source) => source.kind === "PROFILE").map((source) => (
+                  <SourceButton key={`${source.roasterId}:${source.grams}`} on={isStart(source)} label={source.label} detail={source.detail} onPick={() => pick(source)} />
                 ))}
-                {shownRoasts.map((source) => (
+                {ownRoasts.length + shownOthers.length > 0 ? <span className="lbl" style={{ marginTop: 6 }}>Earlier roasts</span> : null}
+                {[...ownRoasts, ...shownOthers].map((source) => (
                   <SourceButton key={source.roastId} on={start.kind === "ROAST" && start.roastId === source.roastId} label={source.label}
                     detail={fetching === source.roastId ? "Loading…" : source.detail} onPick={() => void pickRoast(source)} />
                 ))}
-                {previous.length > shownRoasts.length ? (
+                {otherRoasts.length > shownOthers.length ? (
                   <button type="button" className="chip" style={{ alignSelf: "flex-start" }} onClick={() => setAllRoasts(true)}>
-                    Show {previous.length - shownRoasts.length} older
+                    Show {otherRoasts.length - shownOthers.length} older
                   </button>
                 ) : null}
-                {sources.filter((source) => source.kind !== "PROFILE").map((source) => (
-                  <SourceButton key={source.kind} on={start.kind === source.kind} label={source.label} detail={source.detail} onPick={() => pick(source)} />
+                <span className="lbl" style={{ marginTop: 6 }}>Or start with</span>
+                {starts.filter((source) => source.kind === "DEFAULT").map((source) => (
+                  <SourceButton key={`${source.roasterId}:${source.grams}`} on={isStart(source)} label={source.label} detail={source.detail} onPick={() => pick(source)} />
                 ))}
+                <SourceButton on={start.kind === "BLANK"} label={blank.label} detail={blank.detail} onPick={() => pick(blank)} />
               </div>
               <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span className="lbl">Charge °C</span>

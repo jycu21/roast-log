@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LotProfile, RoastSummary, Roaster } from "../../../shared/api/contracts";
-import { parseCharge, planSources, roastSources, sourceWord, startingGrams } from "./plan";
+import { parseCharge, planSources, planStarts, roastSources, sourceWord, startingGrams } from "./plan";
 
 const sheet = [{ id: "a", time: { kind: "CLOCK" as const, seconds: 0 }, stage: "Charge", watchFor: "", settings: {} }];
 const roaster: Roaster = {
@@ -48,19 +48,29 @@ describe("roast sources", () => {
     verdict: null, notes: "", nextRoast: null, photoId: null, savedAsProfile: false, ...overrides,
   }) as RoastSummary;
 
-  it("offers this lot's roasts on this roaster at any size, newest first by the instant they came off", () => {
+  it("offers every finished roast, this lot's first, each newest first by the instant they came off", () => {
     const roasts = [
       roast("a", "R-001", "2026-11-14T10:00:00Z", { score: 86.25 }),
       // 09:30 UTC: earlier than R-001, though it reads later as text.
       roast("b", "R-002", "2026-11-14T17:30:00+08:00"),
-      roast("c", "R-003", "2026-11-15T10:00:00Z", { chargeGrams: 800 }),
-      roast("d", "R-004", "2026-11-16T10:00:00Z", { roasterId: "m2" }),
+      roast("c", "R-003", "2026-11-15T10:00:00Z", { chargeGrams: 800, roasterId: "m2" }),
+      roast("d", "R-004", "2026-11-16T10:00:00Z", { lotId: "other", lotTitle: "Guji Natural" }),
       roast("e", "R-005", "2026-11-17T10:00:00Z", { draft: true }),
     ];
-    expect(roastSources(roasts, "m10").map((s) => [s.roastId, s.label, s.detail])).toEqual([
-      ["c", "R-003 · 15 Nov", "800 g · Not cupped yet"],
-      ["a", "R-001 · 14 Nov", "1000 g · SCA 86.25"],
-      ["b", "R-002 · 14 Nov", "1000 g · Not cupped yet"],
+    expect(roastSources(roasts, "l").map((s) => [s.roastId, s.label, s.detail, s.thisLot])).toEqual([
+      ["c", "R-003 · 15 Nov", "800 g · Not cupped yet", true],
+      ["a", "R-001 · 14 Nov", "1000 g · SCA 86.25", true],
+      ["b", "R-002 · 14 Nov", "1000 g · Not cupped yet", true],
+      ["d", "R-004 · 16 Nov", "Guji Natural · 1000 g · Not cupped yet", false],
+    ]);
+  });
+
+  it("starts from any saved profile or machine default, with its roaster and batch size", () => {
+    const m2: Roaster = { ...roaster, id: "m2", name: "Kaleido M2", sizes: [{ grams: 200, chargeC: 190, rows: sheet }] };
+    expect(planStarts([roaster, m2], [profile]).map((s) => [s.kind, s.label, s.detail, s.roasterId, s.grams])).toEqual([
+      ["PROFILE", "Lot profile · 1000 g", "Saved from R-039 · Kaleido M10", "m10", 1000],
+      ["DEFAULT", "Machine default · 1000 g", "Kaleido M10", "m10", 1000],
+      ["DEFAULT", "Machine default · 200 g", "Kaleido M2", "m2", 200],
     ]);
   });
 

@@ -134,6 +134,19 @@ describe("plan, record, and the lot", () => {
     expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).stockGrams).toBe(10000);
   });
 
+  it("fills blank steps with the stage above once a later step gets a stage", async () => {
+    const user = userEvent.setup();
+    const { lot } = await setUp();
+    renderApp(`/plans/new?lotId=${lot.id}`);
+    const stages = async () => (await screen.findAllByRole("combobox", { name: "Stage" })) as HTMLInputElement[];
+    await user.clear((await stages())[1]!);
+    await user.clear((await stages())[2]!);
+    expect((await stages()).map((input) => input.value)).toEqual(["Charge", "", "", "First crack", "Drop"]);
+    await user.type((await stages())[2]!, "Maillard");
+    expect((await stages()).map((input) => input.value)).toEqual(["Charge", "Charge", "Maillard", "First crack", "Drop"]);
+    expect((await stages())[0]).toHaveAttribute("list");
+  });
+
   it("moves a step up or down the plan's run sheet", async () => {
     const user = userEvent.setup();
     const { lot } = await setUp();
@@ -142,7 +155,7 @@ describe("plan, record, and the lot", () => {
     expect(await screen.findByRole("button", { name: "Move Charge up" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Move Drop down" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Move Maillard up" }));
-    expect(screen.getAllByRole("textbox", { name: "Stage" }).map((input) => (input as HTMLInputElement).value))
+    expect(screen.getAllByRole("combobox", { name: "Stage" }).map((input) => (input as HTMLInputElement).value))
       .toEqual(["Charge", "Maillard", "Dry end", "First crack", "Drop"]);
     await user.click(screen.getByRole("button", { name: "Move Maillard down" }));
     await user.click(screen.getByRole("button", { name: "Move Charge down" }));
@@ -172,12 +185,16 @@ describe("plan, record, and the lot", () => {
     expect(maillard.queryByRole("button", { name: "Move Maillard up" })).not.toBeInTheDocument();
   });
 
-  it("starts a plan from an earlier roast of the lot on this roaster, at any batch size", async () => {
+  it("starts a plan from an earlier roast, taking its steps, charge, roaster and batch size", async () => {
     const user = userEvent.setup();
     const { lot, roaster } = await setUp();
-    const roastOn = async (roastDate: string, chargeC: number, maillardHeat: number, chargeGrams = 1000) => {
+    const other = await call<Lot>("POST", "/api/green-lots", {
+      name: "Guji Natural", origin: "Ethiopia", region: null, variety: null, altitudeMinM: null, altitudeMaxM: null, supplier: null,
+      cropYear: null, receivedDate: null, process: "Natural", receivedGrams: null, densityGramsPerLitre: null, moisturePct: null,
+    });
+    const roastOn = async (roastDate: string, chargeC: number, maillardHeat: number, chargeGrams = 1000, lotId = lot.id) => {
       const draft = await call<RoastRecord>("POST", "/api/roast-records", {
-        planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams, roastDate, roastedAt: `${roastDate}T10:00:00Z`,
+        planId: null, lotId, roasterId: roaster.id, chargeGrams, roastDate, roastedAt: `${roastDate}T10:00:00Z`,
       });
       const rows = sheet(roaster).map((row) => ({ ...row, why: "", ...(row.id === "maillard" ? { settings: { ...row.settings, [roaster.controls[0]!.id]: maillardHeat } } : {}) }));
       return call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
@@ -187,13 +204,21 @@ describe("plan, record, and the lot", () => {
     };
     await roastOn("2026-11-14", 210, 62, 800);
     const latest = await roastOn("2026-11-15", 212, 58);
+    await roastOn("2026-11-16", 205, 50, 500, other.id);
     const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
 
     const startFrom = within(await screen.findByRole("radiogroup", { name: "Start from" }));
+    expect(screen.queryByRole("radiogroup", { name: "Batch" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Roaster" })).not.toBeInTheDocument();
     expect(startFrom.getAllByRole("radio").map((r) => r.textContent)).toEqual([
-      "R-002 · 15 Nov1000 g · Not cupped yet", "R-001 · 14 Nov800 g · Not cupped yet", "Machine default · 1000 gKaleido M10", "Blank sheet",
+      "R-002 · 15 Nov1000 g · Not cupped yet", "R-001 · 14 Nov800 g · Not cupped yet", "R-003 · 16 NovGuji Natural · 500 g · Not cupped yet",
+      "Machine default · 1000 gKaleido M10", "Blank sheet",
     ]);
+    await user.click(startFrom.getByRole("radio", { name: /R-001/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Plan · 800 g" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Charge °C")).toHaveValue("210"));
     await user.click(startFrom.getByRole("radio", { name: /R-002/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Plan · 1000 g" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Charge °C")).toHaveValue("212"));
     expect(startFrom.getByRole("radio", { name: /R-002/ })).toHaveAttribute("aria-checked", "true");
     expect(screen.getAllByRole("textbox", { name: "Heat" })[2]).toHaveValue("58");
@@ -216,12 +241,14 @@ describe("plan, record, and the lot", () => {
     const { lot } = await setUp();
     const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
 
-    const steps = within(await screen.findByRole("group", { name: "Milestone steps" }));
-    expect(steps.getByRole("combobox", { name: "First crack" })).toHaveDisplayValue("8:36 · First crack");
-    await user.selectOptions(steps.getByRole("combobox", { name: "First crack" }), "6:30 · Maillard");
-    expect(steps.getByRole("combobox", { name: "First crack" })).toHaveDisplayValue("6:30 · Maillard");
-    expect(screen.getByText("◆ First crack")).toBeInTheDocument();
-    await user.selectOptions(steps.getByRole("combobox", { name: "Dry end" }), "No step");
+    expect(screen.queryByRole("group", { name: "Milestone steps" })).not.toBeInTheDocument();
+    const mark = (step: string) => screen.getByRole("combobox", { name: `Milestone for ${step}` });
+    expect(await screen.findByRole("combobox", { name: "Milestone for 8:36 · First crack" })).toHaveDisplayValue("First crack");
+    await user.selectOptions(mark("6:30 · Maillard"), "First crack");
+    expect(mark("6:30 · Maillard")).toHaveDisplayValue("First crack");
+    expect(mark("8:36 · First crack")).toHaveDisplayValue("No milestone");
+    expect(screen.getAllByText("◆ First crack")).toHaveLength(1);
+    await user.selectOptions(mark("4:45 · Dry end"), "No milestone");
 
     await user.click(screen.getByRole("button", { name: "Save plan" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));

@@ -24,7 +24,6 @@ import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { typedTime } from "../../../entities/run-sheet/typed-time";
 import { PHONE, useMediaQuery } from "../../../shared/ui/use-media-query";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
-import { MilestoneSteps } from "../../../entities/run-sheet/milestone-steps";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
 import { dtr, weightLoss } from "../../../entities/roast-log/maths";
 import { formatDay, lossText, lotTitle, percentText, shortDay } from "../../../entities/roast-log/display";
@@ -337,7 +336,6 @@ function RecordEditor({
                 ? <span className="lbl">{addedLine(word)}</span>
                 : null}
           />
-          <MilestoneSteps rows={rows} onChange={setRows} />
         </div>
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
