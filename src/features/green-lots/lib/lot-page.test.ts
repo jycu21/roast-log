@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LotProfile, RunSheetRow } from "../../../shared/api/contracts";
-import { altitudeText, dropTime, lotLine, planSourceLine, plannedLine, profileTiles } from "./lot-page";
+import { altitudeText, dropTime, lotLine, planSourceLine, plannedLine, savedProfiles } from "./lot-page";
 
 const row = (stage: string, time: RunSheetRow["time"]): RunSheetRow => ({ id: stage, time, stage, watchFor: "", settings: {} });
 
@@ -16,9 +16,10 @@ describe("lot page", () => {
     expect(altitudeText(null, null)).toBeNull();
   });
 
-  it("shows a tile for each roaster size and each saved size", () => {
-    const profile = { grams: 1200 } as LotProfile;
-    expect(profileTiles([1000, 800], [profile]).map((t) => [t.grams, t.profile !== null])).toEqual([[1200, true], [1000, false], [800, false]]);
+  it("shows only the profiles saved from roasts, largest batch first", () => {
+    const profile = (grams: number) => ({ roasterId: "r", grams }) as LotProfile;
+    expect(savedProfiles([profile(800), profile(1200)]).map((p) => p.grams)).toEqual([1200, 800]);
+    expect(savedProfiles([])).toEqual([]);
   });
 
   it("describes the plan from its charge and drop row", () => {

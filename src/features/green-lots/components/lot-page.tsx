@@ -4,7 +4,6 @@ import { api } from "../../../shared/api/client";
 import type { Lot } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
-import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { LoadFailed, PageBand, h2Style } from "../../../shared/ui/poster/page";
 import { dtr, restDays } from "../../../entities/roast-log/maths";
 import {
@@ -20,7 +19,7 @@ import {
   shortDay,
 } from "../../../entities/roast-log/display";
 import { displayTitle } from "../lib/lot-form";
-import { altitudeText, lotLine, planSourceLine, plannedLine, profileTiles } from "../lib/lot-page";
+import { altitudeText, lotLine, planSourceLine, plannedLine, savedProfiles } from "../lib/lot-page";
 
 const load = (lotId: string) => async () => {
   const [lot, profiles, plans, roasts] = await Promise.all([
@@ -48,13 +47,15 @@ export const lotResource = (lotId: string) =>
 export function LotPage({ lotId }: { lotId: string }) {
   const spec = lotResource(lotId);
   const { resource, reload } = useResource(spec.load, spec.key);
-  const { current } = useCurrentRoaster();
+  const { roasters } = useCurrentRoaster();
 
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   const { lot, profiles, plans, roasts } = resource.data;
   const title = displayTitle(lot);
-  const tiles = current === null ? [] : profileTiles(current.sizes.map((s) => s.grams), profiles.filter((p) => p.roasterId === current.id));
+  const saved = savedProfiles(profiles);
+  const manyRoasters = new Set(saved.map((p) => p.roasterId)).size > 1;
+  const roasterName = (id: string) => (roasters.state === "ready" ? roasters.data.find((r) => r.id === id)?.name : undefined) ?? id;
   const plan = plans[0];
 
   return (
@@ -62,12 +63,7 @@ export function LotPage({ lotId }: { lotId: string }) {
       <PageBand
         above={<Link to="/lots" className="lbl">Green lots /</Link>}
         title={
-          <span style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
-            {title}
-            <span aria-hidden="true" style={{ ...circle(52, "var(--ink-text)"), fontSize: 22, letterSpacing: 0, lineHeight: "normal" }}>
-              {lot.name.trim().charAt(0).toUpperCase()}
-            </span>
-          </span>
+          title
         }
         below={lotLine(lot)}
         actions={
@@ -102,22 +98,23 @@ export function LotPage({ lotId }: { lotId: string }) {
 
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "stretch" }}>
         <div className="card" style={{ flex: "3 1 520px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-            <h2 style={h2Style}>Saved profiles</h2>
-            <RoasterChip />
-          </div>
-          <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>One per batch size. Save a roast you want to repeat.</p>
+          <h2 style={h2Style}>Saved profiles</h2>
+          {saved.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>
+              None yet. When a roast of this coffee is worth repeating, open it and press Save as profile.
+            </p>
+          ) : (
+            <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>Saved from roasts of this coffee, one per batch size.</p>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12 }}>
-            {tiles.map(({ grams, profile }) =>
-              profile === null ? (
-                <div key={grams} style={{ border: "1.5px dashed #9A978D", padding: 18, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14, color: "var(--muted)" }}>
-                  <span style={{ fontSize: 32, fontWeight: 500 }}>{grams} g</span>
-                  <span style={{ fontSize: 14 }}>No saved profile yet. Save one from any {grams} g roast.</span>
-                </div>
-              ) : (
-                <div key={grams} className="grain" style={{ background: "var(--lime-soft)", color: "var(--ink)", padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
+            {saved.map((profile) => {
+              const grams = profile.grams;
+              return (
+                <div key={`${profile.roasterId}:${grams}`} className="grain" style={{ background: "var(--lime-soft)", color: "var(--ink)", padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                    <span style={{ fontSize: 32, fontWeight: 500, color: "var(--ink-text)" }}>{grams} g</span>
+                    <span style={{ fontSize: 32, fontWeight: 500, color: "var(--ink-text)" }}>
+                      {grams} g{manyRoasters ? <span style={{ fontSize: 14, marginLeft: 8 }}>{roasterName(profile.roasterId)}</span> : null}
+                    </span>
                     <span style={{ fontSize: 12, fontWeight: 500, letterSpacing: ".04em" }}>FROM {profile.roastNumber}</span>
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8, fontSize: 13 }}>
@@ -127,8 +124,8 @@ export function LotPage({ lotId }: { lotId: string }) {
                   </div>
                   <Link to="/plans/new" search={{ lotId, grams, roasterId: profile.roasterId }} className="btn" style={{ height: 44 }}>Use as plan</Link>
                 </div>
-              ),
-            )}
+              );
+            })}
           </div>
         </div>
         {plan === undefined ? null : (

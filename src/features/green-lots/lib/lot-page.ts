@@ -14,16 +14,12 @@ export const altitudeText = (min: number | null, max: number | null): string | n
   return `${min}–${max} m`;
 };
 
-export interface ProfileTile {
-  grams: number;
-  profile: LotProfile | null;
-}
-
-/** One tile per batch size the roaster has, and per size with a profile, largest first. */
-export const profileTiles = (sizes: readonly number[], profiles: readonly LotProfile[]): ProfileTile[] =>
-  [...new Set([...sizes, ...profiles.map((p) => p.grams)])]
-    .sort((a, b) => b - a)
-    .map((grams) => ({ grams, profile: profiles.find((p) => p.grams === grams) ?? null }));
+/**
+ * The profiles saved from this lot's own roasts, largest batch first. A batch size only shows once
+ * a roast of it has been saved; the roaster's setup never makes a tile on its own.
+ */
+export const savedProfiles = (profiles: readonly LotProfile[]): LotProfile[] =>
+  [...profiles].sort((a, b) => a.roasterId.localeCompare(b.roasterId) || b.grams - a.grams);
 
 /** The time of the step marked Drop (or on an older sheet, named Drop), as the plan writes it. */
 export const dropTime = (rows: readonly RunSheetRow[]): string | null => {

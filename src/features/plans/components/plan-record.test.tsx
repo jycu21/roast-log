@@ -248,7 +248,8 @@ describe("plan, record, and the lot", () => {
     expect(screen.getByText("14 Oct 2026")).toBeInTheDocument();
     expect(screen.getAllByText("Not recorded")).toHaveLength(4);
     expect(screen.getByText("FROM R-001")).toBeInTheDocument();
-    expect(screen.getByText("No saved profile yet. Save one from any 800 g roast.")).toBeInTheDocument();
+    expect(screen.queryByText(/No saved profile yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText("800 g")).not.toBeInTheDocument();
     expect(screen.getByText("12.12")).toBeInTheDocument();
     expect(screen.getByText("1000 G · FROM MACHINE DEFAULT")).toBeInTheDocument();
     expect(screen.getByText("Charge 214 °C · target drop FC+1:20")).toBeInTheDocument();
