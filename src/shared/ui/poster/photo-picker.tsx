@@ -26,7 +26,7 @@ function Thumb({ file, onRemove }: { file: File; onRemove: () => void }) {
   );
 }
 
-/** Photos of the roaster screen, taken with the camera or picked, before they upload. */
+/** Photos of the roaster screen, taken with the camera or picked from the library, before they upload. */
 export function PhotoPicker({ files, onChange }: { files: readonly File[]; onChange: (files: File[]) => void }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -34,7 +34,7 @@ export function PhotoPicker({ files, onChange }: { files: readonly File[]; onCha
       {files.map((file, index) => (
         <Thumb key={`${file.name}-${file.lastModified}-${index}`} file={file} onRemove={() => onChange(files.filter((_, i) => i !== index))} />
       ))}
-      <input ref={input} type="file" accept="image/*" capture="environment" multiple hidden aria-label="Take photo"
+      <input ref={input} type="file" accept="image/*" multiple hidden aria-label="Add photo"
         onChange={(event) => {
           const picked = [...(event.target.files ?? [])];
           event.target.value = "";
@@ -43,7 +43,7 @@ export function PhotoPicker({ files, onChange }: { files: readonly File[]; onCha
       <button type="button" onClick={() => input.current?.click()}
         style={{ width: 96, height: 72, border: "1px dashed #161512", background: "transparent", fontFamily: "inherit", fontSize: 13, fontWeight: 500, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, color: "var(--ink-text)" }}>
         <CameraIcon />
-        Take photo
+        Add photo
       </button>
     </div>
   );

@@ -47,7 +47,7 @@ export function PhotoStrip({ photos, onAdd, adding }: { photos: readonly StripPh
             <img src={photo.url} alt="" style={{ width: 56, height: 42, objectFit: "cover", display: "block" }} />
           </button>
         ))}
-        <input ref={input} type="file" accept="image/*" capture="environment" multiple hidden aria-label="Add photo"
+        <input ref={input} type="file" accept="image/*" multiple hidden aria-label="Add photo"
           onChange={(event) => {
             const picked = [...(event.target.files ?? [])];
             event.target.value = "";
