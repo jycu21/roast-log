@@ -325,6 +325,18 @@ describe("plan, record, and the lot", () => {
     expect(screen.getByText("Saving takes 1000 g off Rwanda Inzovu Peaberry.")).toBeInTheDocument();
   });
 
+  it("links to Batches pending info from the roast log, with how many are waiting", async () => {
+    const { lot, roaster } = await setUp();
+    const first = renderApp("/");
+    expect(await screen.findByRole("link", { name: "Batches pending info · none →" })).toHaveAttribute("href", "/pending");
+    first.unmount();
+    await call("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-05", roastedAt: "2026-12-05T10:00:00Z",
+    });
+    renderApp("/");
+    expect(await screen.findByRole("link", { name: /1 batch pending info/ })).toHaveAttribute("href", "/pending");
+  });
+
   it("lists the lots under Green lots, and opens the one you pick", async () => {
     const user = userEvent.setup();
     const { lot } = await setUp();

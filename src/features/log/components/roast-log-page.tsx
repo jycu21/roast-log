@@ -21,8 +21,8 @@ const WIDTH_KEY = "roast-log.panel-width";
 const NOT_RECORDED = "Not recorded";
 
 const load = async () => {
-  const [roasts, lots] = await Promise.all([api.roastRecords(), api.greenLots()]);
-  return { roasts, lots: lots.lots };
+  const [roasts, lots, drafts] = await Promise.all([api.roastRecords(), api.greenLots(), api.draftRoasts()]);
+  return { roasts, lots: lots.lots, drafts };
 };
 
 const storedWidth = () => {
@@ -40,10 +40,10 @@ export function RoastLogPage() {
   const { resource, reload } = useResource(roastLogResource.load, roastLogResource.key);
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
-  return <RoastLog roasts={resource.data.roasts} lots={resource.data.lots} />;
+  return <RoastLog roasts={resource.data.roasts} lots={resource.data.lots} drafts={resource.data.drafts} />;
 }
 
-function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: readonly Lot[] }) {
+function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; lots: readonly Lot[]; drafts: readonly RoastSummary[] }) {
   const { current } = useCurrentRoaster();
   const location = useLocation();
   const searchBox = useRef<HTMLInputElement>(null);
@@ -75,6 +75,7 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
   const lotsUsed = lots.filter((lot) => mine.some((r) => r.lotId === lot.id));
   const sizes = [...new Set(mine.flatMap((r) => (r.chargeGrams === null ? [] : [r.chargeGrams])))].sort((a, b) => b - a);
   const newestLot = lots[0] ?? null;
+  const pending = drafts.filter((r) => roasterId === null || r.roasterId === roasterId).length;
 
   const filter = (next: Partial<Omit<Filters, "roasterId">>) => {
     setFilters((now) => ({ ...now, ...next }));
@@ -102,6 +103,20 @@ function RoastLog({ roasts, lots }: { roasts: readonly RoastSummary[]; lots: rea
           </div>
         }
       />
+
+      {pending === 0 ? (
+        <Link to="/pending" className="lbl" style={{ alignSelf: "flex-start", minHeight: 44, display: "flex", alignItems: "center" }}>
+          Batches pending info · none →
+        </Link>
+      ) : (
+        <Link to="/pending" className="grain" style={{ background: "var(--lime)", color: "var(--ink)", padding: "14px 18px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, textDecoration: "none" }}>
+          <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <span style={{ fontSize: 17, fontWeight: 600 }}>{pending} {pending === 1 ? "batch" : "batches"} pending info</span>
+            <span style={{ fontSize: 13 }}>Weigh them and finish their details.</span>
+          </span>
+          <span aria-hidden="true" style={{ fontSize: 22 }}>→</span>
+        </Link>
+      )}
 
       <section aria-label="Totals" style={{ borderTop: "1.5px solid var(--ink)", padding: "14px 0 4px", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 28 }}>
         {totals(mine).map((total) => (
