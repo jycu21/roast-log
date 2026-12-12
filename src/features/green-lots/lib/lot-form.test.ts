@@ -3,7 +3,6 @@ import {
   canAddProcess,
   displayTitle,
   draftOf,
-  existingSpelling,
   suggestionsFor,
   fieldsOf,
   formatDay,
@@ -74,7 +73,7 @@ describe("process search", () => {
 });
 
 describe("fieldsOf", () => {
-  const draft = { ...draftOf(null, "2026-12-10"), name: "Rwanda Inzovu Peaberry", receivedGrams: "10 000", altitudeMin: "1700", altitudeMax: "1900" };
+  const draft = { ...draftOf(null), name: "Rwanda Inzovu Peaberry", received: "10 Dec 2026", receivedGrams: "10 000", altitudeMin: "1700", altitudeMax: "1900" };
 
   it("turns a draft into the fields to save", () => {
     const result = fieldsOf(draft);
@@ -116,12 +115,14 @@ describe("suggestionsFor", () => {
     expect(origins.filter((o) => o.toLowerCase() === "rwanda")).toEqual(["rwanda"]);
   });
 
-  it("sorts altitudes as numbers", () => {
-    expect(suggestionsFor([lot({ altitudeMinM: 1900 }), lot({ altitudeMinM: 800 })], "altitudeMin")).toEqual(["800", "1900"]);
+  it("offers the regions used with the picked origin", () => {
+    const lots = [lot({ origin: "Ethiopia", region: "Guji" }), lot({ origin: "ethiopia", region: "Yirgacheffe" }), lot({ origin: "Colombia", region: "Huila" })];
+    expect(suggestionsFor(lots, "region", "Ethiopia")).toEqual(["Guji", "Yirgacheffe"]);
+    expect(suggestionsFor(lots, "region", "Kenya")).toEqual([]);
+    expect(suggestionsFor(lots, "region")).toEqual(["Guji", "Huila", "Yirgacheffe"]);
   });
 
-  it("files a typed value under its existing spelling", () => {
-    expect(existingSpelling(["Rwanda"], " rwanda ")).toBe("Rwanda");
-    expect(existingSpelling(["Rwanda"], "Kenya")).toBe("Kenya");
+  it("starts a new lot with no received date", () => {
+    expect(draftOf(null).received).toBe("");
   });
 });

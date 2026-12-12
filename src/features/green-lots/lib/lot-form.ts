@@ -49,31 +49,25 @@ export const SEED_ORIGINS = [
   "Tanzania", "Thailand", "Uganda", "Vietnam", "Yemen", "Zambia",
 ];
 
-/** The lot fields that offer what earlier lots used. */
-export type SuggestedField = "origin" | "region" | "variety" | "supplier" | "cropYear" | "altitudeMin" | "altitudeMax";
+/** The lot fields picked from what earlier lots used. */
+export type SuggestedField = "origin" | "region" | "variety" | "supplier" | "cropYear";
 
-const valueOf = (lot: Lot, field: SuggestedField): string | null => {
-  if (field === "altitudeMin") return lot.altitudeMinM === null ? null : String(lot.altitudeMinM);
-  if (field === "altitudeMax") return lot.altitudeMaxM === null ? null : String(lot.altitudeMaxM);
-  return lot[field];
-};
+const same = (a: string | null, b: string) => a !== null && a.trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Every value earlier lots used for a field, one spelling each, in order. Origins start from the usual countries. */
-export const suggestionsFor = (lots: readonly Lot[], field: SuggestedField): string[] => {
+/**
+ * Every value earlier lots used for a field, one spelling each, sorted. Origins start from the
+ * usual countries. Regions are the ones used with the picked origin, so Ethiopia offers Guji,
+ * not Huila; with no origin picked, every region.
+ */
+export const suggestionsFor = (lots: readonly Lot[], field: SuggestedField, origin = ""): string[] => {
+  const from = field === "region" && origin.trim() !== "" ? lots.filter((lot) => same(lot.origin, origin)) : lots;
   const seen = new Map<string, string>();
-  for (const value of [...lots.map((lot) => valueOf(lot, field)), ...(field === "origin" ? SEED_ORIGINS : [])]) {
+  for (const value of [...from.map((lot) => lot[field]), ...(field === "origin" ? SEED_ORIGINS : [])]) {
     const trimmed = value?.trim();
     if (trimmed && !seen.has(trimmed.toLowerCase())) seen.set(trimmed.toLowerCase(), trimmed);
   }
-  const values = [...seen.values()];
-  return field === "altitudeMin" || field === "altitudeMax"
-    ? values.sort((a, b) => Number(a) - Number(b))
-    : values.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
 };
-
-/** The existing spelling of a typed value, so "rwanda" files under "Rwanda"; anything new stays as typed. */
-export const existingSpelling = (values: readonly string[], text: string): string =>
-  values.find((value) => value.toLowerCase() === text.trim().toLowerCase()) ?? text;
 
 export interface LotDraft {
   name: string;
@@ -92,7 +86,7 @@ export interface LotDraft {
   moisture: string;
 }
 
-export const draftOf = (lot: Lot | null, today: string): LotDraft => ({
+export const draftOf = (lot: Lot | null): LotDraft => ({
   name: lot?.name ?? "",
   origin: lot?.origin ?? "",
   region: lot?.region ?? "",
@@ -101,7 +95,7 @@ export const draftOf = (lot: Lot | null, today: string): LotDraft => ({
   altitudeMax: lot?.altitudeMaxM == null ? "" : String(lot.altitudeMaxM),
   supplier: lot?.supplier ?? "",
   cropYear: lot?.cropYear ?? "",
-  received: formatDay(lot?.receivedDate ?? today),
+  received: lot?.receivedDate == null ? "" : formatDay(lot.receivedDate),
   process: lot?.process ?? null,
   tracked: lot === null || lot.receivedGrams !== null,
   receivedGrams: lot?.receivedGrams == null ? "" : formatGrams(lot.receivedGrams),
