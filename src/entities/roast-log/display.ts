@@ -62,9 +62,8 @@ export const gramsText = (grams: number | null): string => (grams === null ? BLA
 
 export const celsiusText = (celsius: number | null): string => (celsius === null ? BLANK : `${celsius} °C`);
 
-/** A lot's display title: its short name when it has one. */
-export const lotTitle = (lot: { name: string; shortName: string | null }): string =>
-  lot.shortName?.trim() || lot.name.trim();
+/** A lot's display title: its name. */
+export const lotTitle = (lot: { name: string }): string => lot.name.trim();
 
 const isRealDay = (year: number, month: number, day: number) => {
   const date = new Date(Date.UTC(year, month - 1, day));

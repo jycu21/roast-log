@@ -28,7 +28,7 @@ import { ROASTER_SCHEMA, ROASTER_SEEDED_COLUMN, createRoasterRepository } from "
 import { createRoasterRestHandler } from "./roasters/rest";
 import { BACKFILL_RECEIVED, LOT_COLUMNS, createLotRepository } from "./green-lots/repository";
 import { createLotRestHandler } from "./green-lots/rest";
-import { addColumnIfMissing, createSqliteStore } from "./sqlite-store";
+import { addColumnIfMissing, createSqliteStore, dropColumnIfPresent } from "./sqlite-store";
 import { ROAST_BOOK_SCHEMA, ROAST_CORE_COLUMNS, createRoastBookRepository, upgradeRoastPlans } from "./roast-book/repository";
 import { createRoastBookRestHandler } from "./roast-book/rest";
 
@@ -115,6 +115,8 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     const added = addColumnIfMissing(database, "green_lots", column, `ALTER TABLE green_lots ADD COLUMN ${column} ${type}`);
     if (added && column === "received_grams") database.exec(BACKFILL_RECEIVED);
   }
+  // Lots no longer have a short name: migrations/0010_drop_lot_short_name.sql for the Worker.
+  dropColumnIfPresent(database, "green_lots", "short_name");
   const store = createSqliteStore(database);
 
   const empiricalService = createEmpiricalService(empiricalRepository);

@@ -2066,7 +2066,6 @@ const optionalText = z.string().trim().transform((value) => (value === "" ? null
 
 export const LotFieldsSchema = z.object({
   name: z.string().trim().min(1),
-  shortName: optionalText,
   origin: optionalText,
   region: optionalText,
   variety: optionalText,

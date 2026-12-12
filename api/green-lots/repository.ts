@@ -3,7 +3,6 @@ import { sql, type Store } from "../store";
 
 /** Node adds these; the Worker gets them from migrations/0006_lot_fields.sql. */
 export const LOT_COLUMNS: readonly [string, string][] = [
-  ["short_name", "TEXT"],
   ["region", "TEXT"],
   ["altitude_min_m", "INTEGER"],
   ["altitude_max_m", "INTEGER"],
@@ -30,7 +29,6 @@ export class LotError extends Error {
 interface LotRow {
   id: string;
   name: string;
-  short_name: string | null;
   origin: string | null;
   region: string | null;
   variety: string | null;
@@ -54,7 +52,6 @@ const SELECT = `
 const toLot = (row: LotRow): Lot => ({
   id: row.id,
   name: row.name,
-  shortName: row.short_name,
   origin: row.origin,
   region: row.region,
   variety: row.variety,
@@ -110,11 +107,11 @@ export const createLotRepository = (store: Store) => {
       sql(
         `INSERT INTO green_lots (id, name, slug, origin, process, process_slug, remaining_grams,
            density_grams_per_litre, moisture_pct, producer, variety, altitude, arrival_date,
-           short_name, region, altitude_min_m, altitude_max_m, supplier, crop_year, received_grams)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           region, altitude_min_m, altitude_max_m, supplier, crop_year, received_grams)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
         id, lot.name, slug, lot.origin, lot.process, processSlug(lot.process), lot.receivedGrams ?? 0,
         lot.densityGramsPerLitre, lot.moisturePct, lot.variety, lot.receivedDate,
-        lot.shortName, lot.region, lot.altitudeMinM, lot.altitudeMaxM, lot.supplier, lot.cropYear, lot.receivedGrams,
+        lot.region, lot.altitudeMinM, lot.altitudeMaxM, lot.supplier, lot.cropYear, lot.receivedGrams,
       ),
     ]);
     return get(id);
@@ -127,11 +124,11 @@ export const createLotRepository = (store: Store) => {
       sql(
         `UPDATE green_lots SET name = ?, origin = ?, process = ?, process_slug = ?,
            density_grams_per_litre = ?, moisture_pct = ?, variety = ?, arrival_date = ?,
-           short_name = ?, region = ?, altitude_min_m = ?, altitude_max_m = ?, supplier = ?,
+           region = ?, altitude_min_m = ?, altitude_max_m = ?, supplier = ?,
            crop_year = ?, received_grams = ?
          WHERE id = ?`,
         lot.name, lot.origin, lot.process, processSlug(lot.process), lot.densityGramsPerLitre, lot.moisturePct,
-        lot.variety, lot.receivedDate, lot.shortName, lot.region, lot.altitudeMinM, lot.altitudeMaxM,
+        lot.variety, lot.receivedDate, lot.region, lot.altitudeMinM, lot.altitudeMaxM,
         lot.supplier, lot.cropYear, lot.receivedGrams, id,
       ),
     ]);

@@ -29,7 +29,7 @@ const call = async (method: string, path: string, body?: unknown) => {
 
 const INZOVU: LotFields = {
   name: "Rwanda Inzovu Peaberry",
-  shortName: "Inzovu PB",
+ 
   origin: "Rwanda",
   region: null,
   variety: null,

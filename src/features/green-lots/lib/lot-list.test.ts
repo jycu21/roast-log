@@ -3,7 +3,7 @@ import type { Lot, RoastSummary } from "../../../shared/api/contracts";
 import { inTab, lotRows, lotsLabel, matches, noneText, sortLots, stockOf, stockText } from "./lot-list";
 
 const lot = (id: string, over: Partial<Lot> = {}) =>
-  ({ id, name: id, shortName: null, origin: "Rwanda", process: "Washed", cropYear: "2025", receivedGrams: 10000, stockGrams: 5000, ...over }) as Lot;
+  ({ id, name: id, origin: "Rwanda", process: "Washed", cropYear: "2025", receivedGrams: 10000, stockGrams: 5000, ...over }) as Lot;
 const roast = (lotId: string, roastDate: string, score: number | null = null) => ({ lotId, roastDate, score }) as RoastSummary;
 
 describe("stockOf", () => {

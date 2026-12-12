@@ -97,7 +97,7 @@ export function LotFormPage({ lot }: { lot: Lot | null }) {
   };
 
   const processes = [...(resource.state === "ready" ? resource.data.processes : []), ...added];
-  const preview = { name: draft.name, shortName: draft.shortName, origin: draft.origin, process: draft.process, cropYear: draft.cropYear || null };
+  const preview = { name: draft.name, origin: draft.origin, process: draft.process, cropYear: draft.cropYear || null };
 
   return (
     <>
@@ -119,7 +119,6 @@ export function LotFormPage({ lot }: { lot: Lot | null }) {
             <h2 style={cardTitle}>The coffee</h2>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 16 }}>
               {input("name", "Name", { span: true })}
-              {input("shortName", "Short name · used as display title")}
               {combo("origin", "Origin")}
               {combo("region", "Region")}
               {combo("variety", "Variety")}

@@ -34,7 +34,7 @@ const cupping = (overall = 6) => ({
 
 const setUp = async () => {
   const lot = await call<Lot>("POST", "/api/green-lots", {
-    name: "Rwanda Inzovu Peaberry", shortName: "Inzovu PB", origin: "Rwanda", region: null, variety: "Red Bourbon",
+    name: "Rwanda Inzovu Peaberry", origin: "Rwanda", region: null, variety: "Red Bourbon",
     altitudeMinM: null, altitudeMaxM: null, supplier: null, cropYear: null, receivedDate: null,
     process: "Washed", receivedGrams: 10000, densityGramsPerLitre: null, moisturePct: null,
   });
@@ -61,7 +61,7 @@ describe("the roast page", () => {
     renderApp(`/roasts/${first.id}`);
 
     expect(await screen.findByRole("heading", { level: 1, name: "R-001" })).toBeInTheDocument();
-    expect(screen.getByText("Inzovu PB · Kaleido M10 · 1000 g · 05 Dec 2026")).toBeInTheDocument();
+    expect(screen.getByText("Rwanda Inzovu Peaberry · Kaleido M10 · 1000 g · 05 Dec 2026")).toBeInTheDocument();
     expect(screen.getByText("NOT CUPPED YET")).toBeInTheDocument();
     expect(screen.getByText("1000 → 862 g")).toBeInTheDocument();
     expect(screen.getByText("68 / 74")).toBeInTheDocument();
@@ -87,7 +87,7 @@ describe("the roast page", () => {
     const { router } = renderApp(`/roasts/${first.id}`);
 
     await user.click(await screen.findByRole("button", { name: "Delete roast" }));
-    expect(screen.getByText("Delete R-001? Its 1000 g go back to Inzovu PB. Its photos, cupping and notes go too. This can't be undone.")).toBeInTheDocument();
+    expect(screen.getByText("Delete R-001? Its 1000 g go back to Rwanda Inzovu Peaberry. Its photos, cupping and notes go too. This can't be undone.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
 

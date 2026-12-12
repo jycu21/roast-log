@@ -54,8 +54,7 @@ describe("title preview", () => {
   });
 
   it("uses the short name when there is one", () => {
-    expect(displayTitle({ name: "Rwanda Inzovu Peaberry", shortName: "Inzovu PB" })).toBe("Inzovu PB");
-    expect(displayTitle({ name: "Rwanda Inzovu Peaberry", shortName: " " })).toBe("Rwanda Inzovu Peaberry");
+    expect(displayTitle({ name: " Rwanda Inzovu Peaberry " })).toBe("Rwanda Inzovu Peaberry");
   });
 });
 
@@ -82,7 +81,7 @@ describe("fieldsOf", () => {
     expect(result).toEqual({
       ok: true,
       fields: expect.objectContaining({
-        name: "Rwanda Inzovu Peaberry", shortName: null, receivedDate: "2026-12-10", receivedGrams: 10000,
+        name: "Rwanda Inzovu Peaberry", receivedDate: "2026-12-10", receivedGrams: 10000,
         altitudeMinM: 1700, altitudeMaxM: 1900, densityGramsPerLitre: null,
       }),
     });
@@ -101,7 +100,7 @@ describe("fieldsOf", () => {
 
 describe("suggestionsFor", () => {
   const lot = (fields: Partial<Lot>): Lot => ({
-    id: "x", name: "x", shortName: null, origin: null, region: null, variety: null, altitudeMinM: null, altitudeMaxM: null,
+    id: "x", name: "x", origin: null, region: null, variety: null, altitudeMinM: null, altitudeMaxM: null,
     supplier: null, cropYear: null, receivedDate: null, process: null, receivedGrams: null, stockGrams: null,
     densityGramsPerLitre: null, moisturePct: null, ...fields,
   });

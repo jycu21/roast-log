@@ -75,7 +75,7 @@ describe("Cloudflare runtime roasters", () => {
 describe("Cloudflare runtime green lots", () => {
   it("creates, reads and edits a lot through the shared D1 store", async () => {
     const lot = {
-      name: "Rwanda Inzovu Peaberry", shortName: "Inzovu PB", origin: "Rwanda", region: null, variety: null,
+      name: "Rwanda Inzovu Peaberry", origin: "Rwanda", region: null, variety: null,
       altitudeMinM: 1700, altitudeMaxM: 1900, supplier: null, cropYear: "2025/26", receivedDate: "2026-12-02",
       process: "Washed", receivedGrams: 10000, densityGramsPerLitre: null, moisturePct: null,
     };
@@ -93,7 +93,7 @@ describe("Cloudflare runtime green lots", () => {
 describe("Cloudflare runtime roast book", () => {
   it("records a planned roast, locks the plan and scores a cupping on D1", async () => {
     const lot = (await call("POST", "/api/green-lots", {
-      name: "D1 book lot", shortName: null, origin: null, region: null, variety: null, altitudeMinM: null,
+      name: "D1 book lot", origin: null, region: null, variety: null, altitudeMinM: null,
       altitudeMaxM: null, supplier: null, cropYear: null, receivedDate: null, process: null, receivedGrams: 5000,
       densityGramsPerLitre: null, moisturePct: null,
     })).body as { id: string };
@@ -137,7 +137,7 @@ describe("Cloudflare runtime roast book", () => {
 
   it("deletes a draft and its photo on D1, putting its weight back", async () => {
     const lot = (await call("POST", "/api/green-lots", {
-      name: "D1 draft lot", shortName: null, origin: null, region: null, variety: null, altitudeMinM: null,
+      name: "D1 draft lot", origin: null, region: null, variety: null, altitudeMinM: null,
       altitudeMaxM: null, supplier: null, cropYear: null, receivedDate: null, process: null, receivedGrams: 5000,
       densityGramsPerLitre: null, moisturePct: null,
     })).body as { id: string };

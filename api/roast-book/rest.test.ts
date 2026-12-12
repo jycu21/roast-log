@@ -42,7 +42,7 @@ const row = (id: string, seconds: number, stage: string, heat: number | null): R
 
 const setUp = async () => {
   const lot = (await call<Lot>("POST", "/api/green-lots", {
-    name: "Rwanda Inzovu Peaberry", shortName: "Inzovu PB", origin: "Rwanda", region: null, variety: null,
+    name: "Rwanda Inzovu Peaberry", origin: "Rwanda", region: null, variety: null,
     altitudeMinM: null, altitudeMaxM: null, supplier: null, cropYear: null, receivedDate: null, process: "Washed",
     receivedGrams: 10000, densityGramsPerLitre: null, moisturePct: null,
   })).body;
@@ -124,7 +124,7 @@ describe("roast records", () => {
     const { lot, roaster } = await setUp();
     const roast = await record(lot, roaster, null);
     expect(roast).toMatchObject({
-      number: "R-001", lotTitle: "Inzovu PB", roasterName: roaster.name, chargeGrams: 1000, roastedGrams: 862,
+      number: "R-001", lotTitle: "Rwanda Inzovu Peaberry", roasterName: roaster.name, chargeGrams: 1000, roastedGrams: 862,
       dryEndSeconds: 292, firstCrackSeconds: 514, dropSeconds: 596, colour: { bean: 69, ground: 75 }, dropTempC: 201,
       notes: "Crack was loud and even.", score: null, savedAsProfile: false,
     });

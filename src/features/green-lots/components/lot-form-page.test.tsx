@@ -16,7 +16,6 @@ describe("Add green lot", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/green-lots/new");
     await user.type(await screen.findByLabelText("Name"), "Rwanda Inzovu Peaberry");
-    await user.type(screen.getByLabelText("Short name · used as display title"), "Inzovu PB");
     await user.type(screen.getByLabelText("Origin"), "Rwanda");
     await user.type(screen.getByLabelText("Lowest altitude"), "1700");
     await user.type(screen.getByLabelText("Highest altitude"), "1900");
@@ -27,14 +26,15 @@ describe("Add green lot", () => {
     await user.type(screen.getByLabelText("Received weight · g"), "10 000");
     await user.type(screen.getByLabelText("Density · g/L"), "780");
 
-    expect(screen.getByText("Inzovu PB")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Short name/)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Rwanda Inzovu Peaberry").length).toBeGreaterThan(0);
     expect(screen.getByText("RWANDA · WASHED · 2025/26 CROP")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Save lot" }));
     await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/green-lots\/lot-/));
     const [lot] = (await lots()).lots;
     expect(lot).toMatchObject({
-      name: "Rwanda Inzovu Peaberry", shortName: "Inzovu PB", origin: "Rwanda", altitudeMinM: 1700, altitudeMaxM: 1900,
+      name: "Rwanda Inzovu Peaberry", origin: "Rwanda", altitudeMinM: 1700, altitudeMaxM: 1900,
       cropYear: "2025/26", receivedDate: "2026-12-02", process: "Washed", receivedGrams: 10000, stockGrams: 10000,
       densityGramsPerLitre: 780,
     });
@@ -56,7 +56,7 @@ describe("Add green lot", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        name: "Earlier", shortName: null, origin: "Rwanda", region: "Nyamasheke", variety: null, altitudeMinM: 1700,
+        name: "Earlier", origin: "Rwanda", region: "Nyamasheke", variety: null, altitudeMinM: 1700,
         altitudeMaxM: null, supplier: "Sucafina", cropYear: null, receivedDate: null, process: null, receivedGrams: null,
         densityGramsPerLitre: null, moisturePct: null,
       }),

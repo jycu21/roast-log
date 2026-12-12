@@ -128,7 +128,6 @@ interface RoastRow {
   status: string;
   green_lot_id: string;
   lot_name: string;
-  lot_short_name: string | null;
   roaster_id: string | null;
   roaster_name: string | null;
   green_in_grams: number | null;
@@ -161,7 +160,7 @@ const colour = (form: string) => `(SELECT value FROM roast_colour_measurements c
   ORDER BY c.measured_at DESC, c.id DESC LIMIT 1)`;
 
 const SELECT_ROAST = `
-  SELECT rc.roast_id, rc.batch, rc.roast_date, COALESCE(rc.roasted_at, rc.created_at) AS roasted_at, r.status, rc.green_lot_id, gl.name AS lot_name, gl.short_name AS lot_short_name,
+  SELECT rc.roast_id, rc.batch, rc.roast_date, COALESCE(rc.roasted_at, rc.created_at) AS roasted_at, r.status, rc.green_lot_id, gl.name AS lot_name,
     rc.roaster_id, m.name AS roaster_name, rc.green_in_grams, rc.roasted_out_grams, rc.charge_temp_c, rc.drop_temp_c,
     COALESCE(rc.dry_end_seconds, ${milestone("DRY_END")}) AS dry_end_seconds,
     ${milestone("FIRST_CRACK_START")} AS first_crack_seconds,
@@ -206,7 +205,7 @@ const toSummary = (row: RoastRow): RoastSummary => {
     roastedAt: row.roasted_at,
     draft: row.status === "DRAFT",
     lotId: row.green_lot_id,
-    lotTitle: row.lot_short_name ?? row.lot_name,
+    lotTitle: row.lot_name,
     roasterId: row.roaster_id,
     roasterName: row.roaster_name,
     chargeGrams: row.green_in_grams,

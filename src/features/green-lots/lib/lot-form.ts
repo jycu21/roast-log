@@ -30,7 +30,7 @@ export const titleLine = (lot: Pick<LotFields, "origin" | "process" | "cropYear"
     .join(" · ")
     .toUpperCase();
 
-export const displayTitle = (lot: Pick<LotFields, "name" | "shortName">): string => lotTitle(lot);
+export const displayTitle = (lot: Pick<LotFields, "name">): string => lotTitle(lot);
 
 export const matchingProcesses = (processes: readonly string[], query: string): string[] => {
   const needle = query.trim().toLowerCase();
@@ -77,7 +77,6 @@ export const existingSpelling = (values: readonly string[], text: string): strin
 
 export interface LotDraft {
   name: string;
-  shortName: string;
   origin: string;
   region: string;
   variety: string;
@@ -95,7 +94,6 @@ export interface LotDraft {
 
 export const draftOf = (lot: Lot | null, today: string): LotDraft => ({
   name: lot?.name ?? "",
-  shortName: lot?.shortName ?? "",
   origin: lot?.origin ?? "",
   region: lot?.region ?? "",
   variety: lot?.variety ?? "",
@@ -137,7 +135,6 @@ export const fieldsOf = (draft: LotDraft): { ok: true; fields: LotFields } | { o
     ok: true,
     fields: {
       name: draft.name.trim(),
-      shortName: text(draft.shortName),
       origin: text(draft.origin),
       region: text(draft.region),
       variety: text(draft.variety),
