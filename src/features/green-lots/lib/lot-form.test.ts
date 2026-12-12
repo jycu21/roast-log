@@ -3,6 +3,8 @@ import {
   canAddProcess,
   displayTitle,
   draftOf,
+  existingSpelling,
+  suggestionsFor,
   fieldsOf,
   formatDay,
   formatGrams,
@@ -11,6 +13,7 @@ import {
   parseGrams,
   titleLine,
 } from "./lot-form";
+import type { Lot } from "../../../shared/api/contracts";
 
 describe("days", () => {
   it("shows a day as the design writes it", () => {
@@ -93,5 +96,33 @@ describe("fieldsOf", () => {
   it("names every field it cannot read", () => {
     const result = fieldsOf({ ...draft, name: " ", received: "soon", altitudeMin: "2000", density: "x" });
     expect(result).toEqual({ ok: false, invalid: ["name", "altitudeMax", "received", "density"] });
+  });
+});
+
+describe("suggestionsFor", () => {
+  const lot = (fields: Partial<Lot>): Lot => ({
+    id: "x", name: "x", shortName: null, origin: null, region: null, variety: null, altitudeMinM: null, altitudeMaxM: null,
+    supplier: null, cropYear: null, receivedDate: null, process: null, receivedGrams: null, stockGrams: null,
+    densityGramsPerLitre: null, moisturePct: null, ...fields,
+  });
+
+  it("keeps one spelling of each value, sorted", () => {
+    expect(suggestionsFor([lot({ variety: "SL28" }), lot({ variety: "sl28" }), lot({ variety: "Bourbon" })], "variety")).toEqual(["Bourbon", "SL28"]);
+  });
+
+  it("starts origins from the usual countries and adds new ones", () => {
+    const origins = suggestionsFor([lot({ origin: "Atlantis" }), lot({ origin: "rwanda" })], "origin");
+    expect(origins).toContain("Atlantis");
+    expect(origins).toContain("Ethiopia");
+    expect(origins.filter((o) => o.toLowerCase() === "rwanda")).toEqual(["rwanda"]);
+  });
+
+  it("sorts altitudes as numbers", () => {
+    expect(suggestionsFor([lot({ altitudeMinM: 1900 }), lot({ altitudeMinM: 800 })], "altitudeMin")).toEqual(["800", "1900"]);
+  });
+
+  it("files a typed value under its existing spelling", () => {
+    expect(existingSpelling(["Rwanda"], " rwanda ")).toBe("Rwanda");
+    expect(existingSpelling(["Rwanda"], "Kenya")).toBe("Kenya");
   });
 });

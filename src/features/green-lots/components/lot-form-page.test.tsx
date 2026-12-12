@@ -50,6 +50,37 @@ describe("Add green lot", () => {
     expect(list.getByRole("option", { name: "was" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("offers values from earlier lots and keeps a new one as typed", async () => {
+    const user = userEvent.setup();
+    await app().handle(new Request("http://local/api/green-lots", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Earlier", shortName: null, origin: "Rwanda", region: "Nyamasheke", variety: null, altitudeMinM: 1700,
+        altitudeMaxM: null, supplier: "Sucafina", cropYear: null, receivedDate: null, process: null, receivedGrams: null,
+        densityGramsPerLitre: null, moisturePct: null,
+      }),
+    }));
+    renderApp("/green-lots/new");
+    await user.type(await screen.findByLabelText("Name"), "Next");
+
+    await user.type(screen.getByRole("combobox", { name: "Origin" }), "rwa");
+    await user.click(within(screen.getByRole("listbox", { name: "Origin" })).getByRole("option", { name: "Rwanda" }));
+    expect(screen.getByRole("combobox", { name: "Origin" })).toHaveValue("Rwanda");
+
+    await user.type(screen.getByRole("combobox", { name: "Region" }), "nyamasheke");
+    await user.tab();
+    expect(screen.getByRole("combobox", { name: "Region" })).toHaveValue("Nyamasheke");
+
+    await user.type(screen.getByRole("combobox", { name: "Supplier" }), "Osito");
+    expect(screen.getByRole("option", { name: "+ Add “Osito”" })).toBeInTheDocument();
+    await user.tab();
+    expect(screen.getByRole("combobox", { name: "Supplier" })).toHaveValue("Osito");
+
+    await user.click(screen.getByRole("combobox", { name: "Lowest altitude" }));
+    expect(within(screen.getByRole("listbox", { name: "Lowest altitude" })).getAllByRole("option").map((o) => o.textContent)).toEqual(["1700"]);
+  });
+
   it("marks what it cannot read and saves nothing", async () => {
     const user = userEvent.setup();
     renderApp("/green-lots/new");

@@ -41,6 +41,40 @@ export const matchingProcesses = (processes: readonly string[], query: string): 
 export const canAddProcess = (processes: readonly string[], query: string): boolean =>
   query.trim() !== "" && !processes.some((p) => p.toLowerCase() === query.trim().toLowerCase());
 
+/** Where green coffee usually comes from, so the first lot already has a list to pick from. */
+export const SEED_ORIGINS = [
+  "Bolivia", "Brazil", "Burundi", "China", "Colombia", "Costa Rica", "DR Congo", "Ecuador", "El Salvador",
+  "Ethiopia", "Guatemala", "Honduras", "India", "Indonesia", "Jamaica", "Kenya", "Laos", "Malawi", "Malaysia",
+  "Mexico", "Myanmar", "Nicaragua", "Panama", "Papua New Guinea", "Peru", "Philippines", "Rwanda", "Taiwan",
+  "Tanzania", "Thailand", "Uganda", "Vietnam", "Yemen", "Zambia",
+];
+
+/** The lot fields that offer what earlier lots used. */
+export type SuggestedField = "origin" | "region" | "variety" | "supplier" | "cropYear" | "altitudeMin" | "altitudeMax";
+
+const valueOf = (lot: Lot, field: SuggestedField): string | null => {
+  if (field === "altitudeMin") return lot.altitudeMinM === null ? null : String(lot.altitudeMinM);
+  if (field === "altitudeMax") return lot.altitudeMaxM === null ? null : String(lot.altitudeMaxM);
+  return lot[field];
+};
+
+/** Every value earlier lots used for a field, one spelling each, in order. Origins start from the usual countries. */
+export const suggestionsFor = (lots: readonly Lot[], field: SuggestedField): string[] => {
+  const seen = new Map<string, string>();
+  for (const value of [...lots.map((lot) => valueOf(lot, field)), ...(field === "origin" ? SEED_ORIGINS : [])]) {
+    const trimmed = value?.trim();
+    if (trimmed && !seen.has(trimmed.toLowerCase())) seen.set(trimmed.toLowerCase(), trimmed);
+  }
+  const values = [...seen.values()];
+  return field === "altitudeMin" || field === "altitudeMax"
+    ? values.sort((a, b) => Number(a) - Number(b))
+    : values.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
+};
+
+/** The existing spelling of a typed value, so "rwanda" files under "Rwanda"; anything new stays as typed. */
+export const existingSpelling = (values: readonly string[], text: string): string =>
+  values.find((value) => value.toLowerCase() === text.trim().toLowerCase()) ?? text;
+
 export interface LotDraft {
   name: string;
   shortName: string;

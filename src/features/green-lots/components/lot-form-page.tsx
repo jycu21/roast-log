@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { Lot } from "../../../shared/api/contracts";
@@ -8,11 +8,14 @@ import {
   canAddProcess,
   displayTitle,
   draftOf,
+  existingSpelling,
   fieldsOf,
   matchingProcesses,
+  suggestionsFor,
   titleLine,
   type DraftField,
   type LotDraft,
+  type SuggestedField,
 } from "../lib/lot-form";
 import { localDay } from "../../../shared/lib/local-day";
 
@@ -66,6 +69,20 @@ export function LotFormPage({ lot }: { lot: Lot | null }) {
     </label>
   );
 
+  const lots = resource.state === "ready" ? resource.data.lots : [];
+  const combo = (field: SuggestedField, label: string, extra: { ariaLabel?: string; placeholder?: string; inputMode?: "numeric" } = {}) => (
+    <Combo
+      label={label}
+      ariaLabel={extra.ariaLabel}
+      placeholder={extra.placeholder}
+      inputMode={extra.inputMode}
+      value={draft[field]}
+      options={suggestionsFor(lots, field)}
+      invalid={invalid.includes(field)}
+      onChange={(value) => set(field, value)}
+    />
+  );
+
   const save = async () => {
     const result = fieldsOf(draft);
     if (!result.ok) return setInvalid(result.invalid);
@@ -103,27 +120,22 @@ export function LotFormPage({ lot }: { lot: Lot | null }) {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 16 }}>
               {input("name", "Name", { span: true })}
               {input("shortName", "Short name · used as display title")}
-              {input("origin", "Origin")}
-              {input("region", "Region", { placeholder: "Region" })}
-              {input("variety", "Variety", { placeholder: "Variety" })}
+              {combo("origin", "Origin")}
+              {combo("region", "Region")}
+              {combo("variety", "Variety")}
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span className="lbl">Altitude · m</span>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <input className="in" aria-label="Lowest altitude" placeholder="From" inputMode="numeric" value={draft.altitudeMin}
-                    aria-invalid={invalid.includes("altitudeMin") || undefined}
-                    style={invalid.includes("altitudeMin") ? invalidStyle : undefined}
-                    onChange={(event) => set("altitudeMin", event.target.value)} />
+                  {combo("altitudeMin", "", { ariaLabel: "Lowest altitude", placeholder: "From", inputMode: "numeric" })}
                   <span style={{ color: "var(--muted)" }}>to</span>
-                  <input className="in" aria-label="Highest altitude" placeholder="To" inputMode="numeric" value={draft.altitudeMax}
-                    aria-invalid={invalid.includes("altitudeMax") || undefined}
-                    style={invalid.includes("altitudeMax") ? invalidStyle : undefined}
-                    onChange={(event) => set("altitudeMax", event.target.value)} />
+                  {combo("altitudeMax", "", { ariaLabel: "Highest altitude", placeholder: "To", inputMode: "numeric" })}
                 </div>
               </div>
-              {input("supplier", "Supplier", { placeholder: "Supplier" })}
-              {input("cropYear", "Crop year")}
+              {combo("supplier", "Supplier")}
+              {combo("cropYear", "Crop year")}
               {input("received", "Received")}
             </div>
+            <p style={{ margin: 0, fontSize: 13, color: "var(--muted)" }}>Only the name is required.</p>
           </div>
           <ProcessCard
             processes={processes}
@@ -157,13 +169,8 @@ export function LotFormPage({ lot }: { lot: Lot | null }) {
           </div>
         </div>
         <aside style={{ flex: "2 1 340px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, position: "sticky", top: 24 }}>
-          <div className="grain" style={{ background: "var(--lime)", color: "var(--ink)", borderRadius: 0, padding: 22, minHeight: 260, display: "flex", flexDirection: "column", justifyContent: "space-between", boxSizing: "border-box" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-              <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: ".05em" }}>TITLE PREVIEW</span>
-              <span aria-hidden="true" style={{ width: 48, height: 48, border: "1.5px solid rgba(22,21,18,.45)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, fontWeight: 500 }}>
-                {draft.name.trim().charAt(0).toUpperCase()}
-              </span>
-            </div>
+          <div className="grain title-preview" style={{ background: "var(--lime)", color: "var(--ink)", borderRadius: 0, padding: 22, minHeight: 260, display: "flex", flexDirection: "column", justifyContent: "space-between", boxSizing: "border-box" }}>
+            <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: ".05em" }}>TITLE PREVIEW</span>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <span style={{ fontSize: 64, lineHeight: 0.9, fontWeight: 500, letterSpacing: "-.04em", overflowWrap: "anywhere" }}>{displayTitle(preview)}</span>
               <span style={{ fontSize: 13, fontWeight: 500, letterSpacing: ".04em" }}>{titleLine(preview)}</span>
@@ -201,6 +208,110 @@ export function LotFormPage({ lot }: { lot: Lot | null }) {
         </aside>
       </section>
     </>
+  );
+}
+
+/**
+ * A text field that offers what earlier lots used. Typing filters the list; picking one uses
+ * that spelling, and anything new is kept as typed and joins the list once the lot is saved.
+ */
+function Combo({ label, ariaLabel, placeholder, inputMode, value, options, invalid, onChange }: {
+  label: string;
+  ariaLabel?: string;
+  placeholder?: string;
+  inputMode?: "numeric";
+  value: string;
+  options: readonly string[];
+  invalid: boolean;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const shown = matchingProcesses(options, value);
+  const isNew = canAddProcess(options, value);
+  const rows = [...shown, ...(isNew ? [value.trim()] : [])];
+  const pick = (picked: string) => {
+    onChange(picked);
+    setOpen(false);
+    setActive(-1);
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, position: "relative", minWidth: 0, flex: 1 }}>
+      {label ? <span className="lbl" id={`${id}-label`}>{label}</span> : null}
+      <input
+        className="in"
+        role="combobox"
+        aria-labelledby={label ? `${id}-label` : undefined}
+        aria-label={ariaLabel}
+        aria-expanded={open && rows.length > 0}
+        aria-controls={`${id}-list`}
+        aria-autocomplete="list"
+        aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined}
+        aria-invalid={invalid || undefined}
+        autoComplete="off"
+        placeholder={placeholder}
+        inputMode={inputMode}
+        value={value}
+        style={invalid ? invalidStyle : undefined}
+        onFocus={() => setOpen(true)}
+        onBlur={() => {
+          setOpen(false);
+          setActive(-1);
+          const spelled = existingSpelling(options, value).trim();
+          if (spelled !== value) onChange(spelled);
+        }}
+        onChange={(event) => {
+          onChange(event.target.value);
+          setOpen(true);
+          setActive(-1);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            setActive((index) => (rows.length === 0 ? -1 : (index + step + rows.length) % rows.length));
+          } else if (event.key === "Enter" && open && active >= 0 && rows[active] !== undefined) {
+            event.preventDefault();
+            pick(rows[active]);
+          } else if (event.key === "Escape") {
+            setOpen(false);
+          }
+        }}
+      />
+      {open && rows.length > 0 ? (
+        <div
+          id={`${id}-list`}
+          role="listbox"
+          aria-label={label || ariaLabel}
+          style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 30, marginTop: 4, maxHeight: 240, overflowY: "auto", background: "var(--card)", border: "1px solid #CFCCC2", borderRadius: 3, boxShadow: "0 6px 18px rgba(22,21,18,.12)", fontSize: 15 }}
+        >
+          {rows.map((row, index) => {
+            const adding = isNew && index === rows.length - 1;
+            return (
+              <div
+                key={adding ? "+new" : row}
+                id={`${id}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => pick(row)}
+                style={{
+                  minHeight: 44, display: "flex", alignItems: "center", padding: "0 12px", cursor: "pointer",
+                  ...(index > 0 ? { borderTop: "1px solid var(--line-soft)" } : {}),
+                  ...(adding ? { background: "#F1F0EA" } : {}),
+                  ...(index === active ? { background: "var(--ink-text)", color: "var(--paper)" } : {}),
+                }}
+              >
+                {adding ? `+ Add “${row}”` : row}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

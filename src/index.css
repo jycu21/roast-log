@@ -574,6 +574,8 @@ body {
   }
   /* Green lots and Cupping lists on a phone. */
   @media (max-width: 767px) {
+    /* The big title preview sits below the whole form on a phone, too far from the fields to help. */
+    .title-preview { display: none !important; }
     .list-scroll th:first-child, .list-scroll td:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); }
     .wait-grid { grid-template-columns: minmax(0, 1fr) !important; }
     .chip-row .search-pill { flex: 1 1 100%; margin-left: 0 !important; min-width: 0 !important; }
@@ -603,6 +605,8 @@ body {
   .graphd { background-image: linear-gradient(rgba(22, 21, 18, .09) 1px, transparent 1px), linear-gradient(90deg, rgba(22, 21, 18, .09) 1px, transparent 1px); background-size: 16px 16px; }
   .chk { background-color: var(--card); background-image: linear-gradient(45deg, rgba(22, 21, 18, .16) 25%, transparent 25%, transparent 75%, rgba(22, 21, 18, .16) 75%), linear-gradient(45deg, rgba(22, 21, 18, .16) 25%, transparent 25%, transparent 75%, rgba(22, 21, 18, .16) 75%); background-size: 10px 10px; background-position: 0 0, 5px 5px; }
   .in { box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid #cfccc2; border-radius: 3px; background: var(--card); font-size: 15px; color: var(--ink-text); width: 100%; }
+  /* Placeholders are hints, not values: pale enough that an empty field never reads as filled in. */
+  .in::placeholder { color: #cdc8bd; opacity: 1; }
   .btn, .btn2 { height: 48px; padding: 0 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 3px; border: 0; font-size: 15px; font-weight: 500; cursor: pointer; }
   .btn { background: var(--ink); color: var(--paper); }
   .btn2 { background: var(--line-soft); color: var(--ink-text); }
