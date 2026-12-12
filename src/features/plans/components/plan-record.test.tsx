@@ -56,9 +56,15 @@ describe("plan, record, and the lot", () => {
 
     await user.click(screen.getByRole("button", { name: "Save plan" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
-    await user.click((await screen.findAllByRole("link", { name: "Record roast" }))[0]!);
+    const fromLot = await waitFor(() => {
+      const link = screen.getAllByRole("link", { name: "Record roast" }).find((l) => l.getAttribute("href") === `/record?lotId=${lot.id}`);
+      expect(link).toBeDefined();
+      return link!;
+    });
+    await user.click(fromLot);
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/record"));
+    expect(router.state.location.search).toEqual({ lotId: lot.id });
     expect(await screen.findByRole("heading", { level: 1, name: "Record roast" })).toBeInTheDocument();
     expect(screen.getByText("R-001 · 1st roast today")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Rwanda Inzovu Peaberry/ })).toHaveAttribute("aria-checked", "true");
@@ -276,6 +282,20 @@ describe("plan, record, and the lot", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/plans/new"));
     expect(router.state.location.search).toMatchObject({ lotId: lot.id });
     expect(await screen.findByRole("combobox", { name: "Lot" })).toHaveValue(lot.id);
+  });
+
+  it("records a roast from the tab bar with no lot picked until you pick one", async () => {
+    const user = userEvent.setup();
+    await setUp();
+    renderApp("/record");
+    expect(await screen.findByRole("heading", { level: 1, name: "Record roast" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Rwanda Inzovu Peaberry/ })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText("Pick the lot this roast came from.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save roast" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Pick the green lot this roast came from.");
+    expect((await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records?drafts=1")).roasts).toEqual([]);
+    await user.click(screen.getByRole("radio", { name: /Rwanda Inzovu Peaberry/ }));
+    expect(screen.getByText("Saving takes 1000 g off Rwanda Inzovu Peaberry.")).toBeInTheDocument();
   });
 
   it("lists the lots under Green lots, and opens the one you pick", async () => {

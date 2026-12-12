@@ -61,9 +61,10 @@ function QuickRecord({
   const navigate = useNavigate();
   const offered = quickLots(lots, plans, roasts, roaster.id);
   const sizes = roaster.sizes.map((s) => s.grams).sort((a, b) => a - b);
-  const first = offered.find((q) => q.lot.id === lotId) ?? offered[0];
-  const [picked, setPicked] = useState(first?.lot.id ?? null);
-  const choice = offered.find((q) => q.lot.id === picked) ?? first;
+  // Only a lot the page was opened from starts picked; otherwise the roaster picks.
+  const first = offered.find((q) => q.lot.id === lotId);
+  const [picked, setPicked] = useState<string | null>(null);
+  const choice = offered.find((q) => q.lot.id === (picked ?? lotId));
   const [green, setGreen] = useState(() => {
     const grams = startingGrams(sizes, first?.plan ?? null);
     return grams === null ? "" : String(grams);
@@ -73,7 +74,7 @@ function QuickRecord({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  if (choice === undefined)
+  if (offered.length === 0)
     return (
       <>
         <Band roaster={roaster} roasts={roasts} />
@@ -88,10 +89,11 @@ function QuickRecord({
     const plan = offered.find((q) => q.lot.id === id)?.plan ?? null;
     if (plan !== null) setGreen(String(plan.grams));
   };
-  const after = valid === null ? null : stockAfterText(choice.lot.stockGrams, valid);
-  const name = lotTitle(choice.lot);
+  const after = valid === null || choice === undefined ? null : stockAfterText(choice.lot.stockGrams, valid);
+  const name = choice === undefined ? null : lotTitle(choice.lot);
 
   const save = async () => {
+    if (choice === undefined) return setError("Pick the green lot this roast came from.");
     if (valid === null) return setError("Enter a batch weight in grams.");
     setSaving(true);
     setError(null);
@@ -125,7 +127,7 @@ function QuickRecord({
       <section style={sectionStyle} role="radiogroup" aria-label="Green lot">
         <span className="lbl" style={labelStyle}>Green lot</span>
         {offered.map(({ lot, plan }) => {
-          const on = lot.id === choice.lot.id;
+          const on = lot.id === choice?.lot.id;
           return (
             <button key={lot.id} type="button" role="radio" aria-checked={on} onClick={() => pick(lot.id)} disabled={savedId !== null}
               style={{ minHeight: 56, padding: "8px 14px", border: `1px solid ${on ? "var(--ink)" : "var(--line)"}`, background: on ? "var(--green-light)" : "var(--card)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left", fontFamily: "inherit", color: "var(--ink)", cursor: "pointer" }}>
@@ -138,7 +140,7 @@ function QuickRecord({
           );
         })}
         <span style={helperStyle}>
-          {choice.plan === null ? "No plan for this lot. You can still record." : `Uses the saved plan for this lot (${choice.plan.grams} g).`}
+          {choice === undefined ? "Pick the lot this roast came from." : choice.plan === null ? "No plan for this lot. You can still record." : `Uses the saved plan for this lot (${choice.plan.grams} g).`}
         </span>
       </section>
 
@@ -176,7 +178,7 @@ function QuickRecord({
         {error === null ? null : <p role="alert" style={{ ...errorStyle, textAlign: "center" }}>{error}</p>}
         <button type="button" className="btn" style={{ width: "100%", boxSizing: "border-box" }} disabled={saving} onClick={() => void save()}>Save roast</button>
         <span style={{ fontSize: 12, color: "var(--muted)", textAlign: "center" }}>
-          {choice.plan === null ? `Saving takes ${green} g off ${name}.` : `Saving takes ${green} g off ${name} and locks its plan.`}
+          {choice === undefined ? "Pick a green lot to save." : choice.plan === null ? `Saving takes ${green} g off ${name}.` : `Saving takes ${green} g off ${name} and locks its plan.`}
         </span>
       </div>
     </div>
