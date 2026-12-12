@@ -6,16 +6,23 @@ import {
   formatClock,
   formatSheetTime,
   dropRow,
+  fillStagesBefore,
   heldSettings,
   insertIndex,
-  milestoneTag,
+  markStep,
+  MILESTONE_LABEL,
+  milestoneOf,
   moveRow,
   parseSheetTime,
+  stageOptions,
   type RowDiff,
   type RunSheetControl,
   type RunSheetRow,
+  type SheetMilestone,
   type SheetTime,
 } from "./run-sheet";
+
+const MILESTONES: SheetMilestone[] = ["DRY_END", "FIRST_CRACK", "DROP"];
 
 /** A control as a run sheet column: the unit shows unless it is a bare level. */
 export interface RunSheetColumn extends RunSheetControl {
@@ -183,7 +190,8 @@ export function RunSheetTable<T extends RunSheetRow>({
   const NEW = -1;
   const update = (index: number, patch: Partial<T>) => {
     if (index === NEW) return setDraft((was) => (was === null ? null : { ...was, ...patch }));
-    onChange?.(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+    const next = rows.map((row, at) => (at === index ? { ...row, ...patch } : row));
+    onChange?.("stage" in patch ? fillStagesBefore(next, index) : next);
   };
   const addStep = () => {
     const start: SheetTime = { kind: "CLOCK", seconds: 0 };
@@ -198,14 +206,28 @@ export function RunSheetTable<T extends RunSheetRow>({
   const place = (time: SheetTime) => {
     if (draft === null || !onChange) return;
     const at = insertIndex(rows, time);
-    onChange([...rows.slice(0, at), { ...draft, time }, ...rows.slice(at)]);
+    onChange(fillStagesBefore([...rows.slice(0, at), { ...draft, time }, ...rows.slice(at)], at));
     setDraft(null);
   };
 
-  const tag = (row: T) => {
-    const text = milestoneTag(row);
-    return text === null ? null : <span className="lbl" style={{ display: "block", fontSize: 9, lineHeight: 1.2, color: "var(--ink)" }}>◆ {text}</span>;
+  /** The step's milestone as a pill; on an editable sheet it opens a picker, and picking one moves that mark here. */
+  const milestone = (row: T, index: number) => {
+    const kind = index === NEW ? null : milestoneOf(row);
+    const pill = <span className={kind === null ? "ms-pill" : "ms-pill on"}>{kind === null ? "◆" : `◆ ${MILESTONE_LABEL[kind]}`}</span>;
+    if (!onChange || index === NEW) return kind === null ? null : pill;
+    return (
+      <span style={{ position: "relative", display: "inline-flex" }}>
+        {pill}
+        <select aria-label={`Milestone for ${[formatSheetTime(row.time), row.stage.trim() || "step"].join(" · ")}`} value={kind ?? ""}
+          onChange={(event) => onChange(markStep(rows, row.id, (event.target.value || null) as SheetMilestone | null))}
+          style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%", fontSize: 16 }}>
+          <option value="">No milestone</option>
+          {MILESTONES.map((m) => <option key={m} value={m}>{MILESTONE_LABEL[m]}</option>)}
+        </select>
+      </span>
+    );
   };
+  const stages = stageOptions(rows);
 
   const time = (row: T, index: number) => {
     if (index === NEW) return <TimeInput value={null} label="Time" onCommit={place} style={{ ...inputStyle("edit"), fontWeight: 600 }} autoFocus />;
@@ -227,7 +249,7 @@ export function RunSheetTable<T extends RunSheetRow>({
 
   const stage = (row: T, index: number) =>
     onChange ? (
-      <input aria-label="Stage" className={inputClass} value={row.stage}
+      <input aria-label="Stage" className={inputClass} value={row.stage} list={`${sheet}-stages`} autoComplete="off"
         style={phone && catalogue ? { ...style, fontWeight: 600 } : style}
         onChange={(event) => update(index, { stage: event.target.value } as Partial<T>)} />
     ) : (
@@ -305,8 +327,11 @@ export function RunSheetTable<T extends RunSheetRow>({
   };
 
   const listed: [T, number][] = [...rows.map((row, index) => [row, index] as [T, number]), ...(draft === null ? [] : [[draft, NEW] as [T, number]])];
+  const stageList = onChange ? <datalist id={`${sheet}-stages`}>{stages.map((s) => <option key={s} value={s} />)}</datalist> : null;
+  const tint = (row: T, index: number): CSSProperties => (index !== NEW && milestoneOf(row) !== null ? { background: "var(--lime-soft)" } : {});
   const footer = onChange ? (
     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      {stageList}
       <button type="button" className="btn2" style={{ height: 44 }} disabled={draft !== null} onClick={addStep}>Add step</button>
       <span style={{ fontSize: 13, color: draft === null ? "var(--muted)" : "var(--ink)" }}>
         {draft === null ? "Leave a setting blank to hold the one above it, shown in grey." : "Type the new step's time to put it on the sheet."}
@@ -324,12 +349,12 @@ export function RunSheetTable<T extends RunSheetRow>({
         <div>
         <ol aria-label="Run sheet" style={{ listStyle: "none", margin: 0, padding: 0, borderTop: rule, borderBottom: listed.length > 0 ? rule : undefined }}>
           {listed.map(([row, index], at) =>
-            step("li", row, index, { padding: "2px 0 8px", borderTop: at === 0 ? undefined : "1px solid var(--line)" }, (grip) => (<>
-              {tag(row) === null ? null : <div style={{ paddingLeft: indent, paddingTop: 6 }}>{tag(row)}</div>}
+            step("li", row, index, { padding: "2px 0 8px", borderTop: at === 0 ? undefined : "1px solid var(--line)", ...tint(row, index) }, (grip) => (<>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 {grip}
                 <div style={{ flex: onChange ? "0 0 96px" : "0 0 64px", minWidth: 0 }}>{time(row, index)}</div>
                 <div style={{ flex: "1 1 auto", minWidth: 0 }}>{stage(row, index)}{stageNote?.(row)}</div>
+                {milestone(row, index)}
                 {actions(row, index, 34, false)}
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px", paddingLeft: indent, marginTop: 6 }}>
@@ -353,12 +378,13 @@ export function RunSheetTable<T extends RunSheetRow>({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
     <div style={{ overflowX: "auto" }}>
-      <table className={catalogue ? "cat" : undefined} style={{ width: "100%", minWidth: 760, borderCollapse: "collapse" }}>
+      <table className={catalogue ? "cat" : undefined} style={{ width: "100%", minWidth: 860, borderCollapse: "collapse" }}>
         <thead>
           <tr>
             {onChange ? <th className="th" style={{ width: 28, padding: 0 }}><span className="vh">Drag</span></th> : null}
             <th className="th" style={{ width: timeWidth }}>Time</th>
             <th className="th" style={stageWidth === "auto" ? undefined : { width: stageWidth }}>Stage</th>
+            <th className="th" style={{ width: 124 }}>Milestone</th>
             {watchFor ? <th className="th">Watch for</th> : null}
             {columns.map((column) => (
               <th key={column.id} className="th" style={{ width: settingWidth, textAlign: "center" }}>
@@ -370,10 +396,11 @@ export function RunSheetTable<T extends RunSheetRow>({
         </thead>
         <tbody>
           {listed.map(([row, index], at) => (
-            step("tr", row, index, at === listed.length - 1 ? {} : { borderBottom: "1px solid var(--line)" }, (grip) => (<>
+            step("tr", row, index, { ...(at === listed.length - 1 ? {} : { borderBottom: "1px solid var(--line)" }), ...tint(row, index) }, (grip) => (<>
               {grip === null ? null : <td className="td" style={{ height: rowHeight, padding: 0 }}>{grip}</td>}
-              <td className="td" style={{ height: rowHeight }}>{time(row, index)}{tag(row)}</td>
+              <td className="td" style={{ height: rowHeight }}>{time(row, index)}</td>
               <td className="td stage" style={{ height: rowHeight }}>{stage(row, index)}{stageNote?.(row)}</td>
+              <td className="td" style={{ height: rowHeight }}>{milestone(row, index)}</td>
               {watchFor ? <td className="td" style={{ height: rowHeight }}>{watch(row, index)}</td> : null}
               {columns.map((column) => (
                 <td key={column.id} className="td" style={{ height: rowHeight, textAlign: "center" }}>{setting(row, index, column)}</td>
@@ -428,7 +455,7 @@ function TimeInput({ value, label, onCommit, style, className, autoFocus = false
 
   return (
     <span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
-      <button type="button" aria-label={`${label}: from first crack`} aria-pressed={fc} title="Count this time from first crack"
+      <button type="button" className="fc-toggle" aria-label={`${label}: from first crack`} aria-pressed={fc} title="Count this time from first crack"
         onMouseDown={(event) => event.preventDefault()} onClick={toggle}
         style={{ flex: "0 0 auto", height: 22, padding: "0 4px", borderRadius: 3, cursor: "pointer",
           border: `1px solid ${fc ? "var(--ink)" : "var(--line)"}`, background: fc ? "var(--ink)" : "transparent", color: fc ? "var(--card)" : "var(--muted)",

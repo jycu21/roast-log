@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  fillStagesBefore,
+  markStep,
+  stageOptions,
   changeCountLine,
   changeLines,
   diffRunSheet,
@@ -11,7 +14,6 @@ import {
   insertIndex,
   markMilestone,
   milestoneOf,
-  milestoneTag,
   moveRow,
   parseSheetTime,
   typeTime,
@@ -278,12 +280,6 @@ describe("milestones", () => {
     expect(milestoneOf(row("b", "First crack", null))).toBeNull();
   });
 
-  it("tags a marked step, naming the milestone when the stage does not", () => {
-    expect(milestoneTag(row("a", "First crack"))).toBe("Milestone");
-    expect(milestoneTag(row("b", "FC", "FIRST_CRACK"))).toBe("First crack");
-    expect(milestoneTag(row("c", "Maillard"))).toBeNull();
-  });
-
   it("moves a mark to the step picked, and takes it off every other step", () => {
     const rows = [row("a", "Dry end"), row("b", "First crack"), row("c", "FC")];
     const marked = markMilestone(rows, "FIRST_CRACK", "c");
@@ -349,5 +345,31 @@ describe("typeTime", () => {
 
   it("only ever produces text the time parser reads, once it is a whole time", () => {
     for (const text of ["520", "1230", "040", "0000"]) expect(parseSheetTime(typed(text))).not.toBeNull();
+  });
+});
+
+describe("stages", () => {
+  const step = (id: string, stage: string): RunSheetRow => ({ id, time: { kind: "CLOCK", seconds: 0 }, stage, watchFor: "", settings: {} });
+
+  it("fills the blank steps before a new stage with the stage above them", () => {
+    const rows = [step("a", "Drying"), step("b", ""), step("c", " "), step("d", "Maillard"), step("e", "")];
+    expect(fillStagesBefore(rows, 3).map((r) => r.stage)).toEqual(["Drying", "Drying", "Drying", "Maillard", ""]);
+  });
+
+  it("leaves the sheet alone when nothing above has a stage, or the step has none", () => {
+    expect(fillStagesBefore([step("a", ""), step("b", "Maillard")], 1).map((r) => r.stage)).toEqual(["", "Maillard"]);
+    expect(fillStagesBefore([step("a", "Drying"), step("b", ""), step("c", "")], 2).map((r) => r.stage)).toEqual(["Drying", "", ""]);
+  });
+
+  it("offers the sheet's stages first, then the common ones, each once", () => {
+    const options = stageOptions([step("a", "Preheat"), step("b", "drying"), step("c", "")]);
+    expect(options.slice(0, 3)).toEqual(["Preheat", "drying", "Charge"]);
+    expect(options.filter((o) => o.toLowerCase() === "drying")).toEqual(["drying"]);
+  });
+
+  it("marks or clears one step's milestone", () => {
+    const rows = [step("a", "Dry end"), step("b", "Maillard")];
+    expect(markStep(rows, "b", "DRY_END").map((r) => r.milestone)).toEqual([null, "DRY_END"]);
+    expect(markStep(rows, "a", null).map((r) => r.milestone)).toEqual([null, null]);
   });
 });

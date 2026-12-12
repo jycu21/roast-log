@@ -137,11 +137,36 @@ export const markMilestone = <T extends RunSheetRow>(rows: readonly T[], kind: S
     return { ...row, milestone: row.id === rowId ? kind : was === kind ? null : was };
   });
 
-/** The tag under a marked step's time: which milestone, or just "Milestone" when the stage already says which. */
-export const milestoneTag = (row: Pick<RunSheetRow, "stage" | "milestone">): string | null => {
-  const kind = milestoneOf(row);
-  if (kind === null) return null;
-  return row.stage.trim().toLowerCase() === MILESTONE_LABEL[kind].toLowerCase() ? "Milestone" : MILESTONE_LABEL[kind];
+/** Marks one step as a milestone, or with null clears its mark; every other step keeps the one it stands for. */
+export const markStep = <T extends RunSheetRow>(rows: readonly T[], rowId: string, kind: SheetMilestone | null): T[] =>
+  kind !== null
+    ? markMilestone(rows, kind, rowId)
+    : rows.map((row) => ({ ...row, milestone: row.id === rowId ? null : milestoneOf(row) }));
+
+/** The stages a roast usually moves through, offered in the stage dropdown after the sheet's own. */
+export const COMMON_STAGES = ["Charge", "Turning point", "Drying", "Dry end", "Maillard", "Pre-FC", "First crack", "Development", "Drop"];
+
+/** The stage dropdown: the sheet's own stages in the order they come, then the common ones it does not use yet. */
+export const stageOptions = (rows: readonly Pick<RunSheetRow, "stage">[]): string[] => {
+  const seen = new Map<string, string>();
+  for (const stage of [...rows.map((row) => row.stage), ...COMMON_STAGES]) {
+    const trimmed = stage.trim();
+    if (trimmed !== "" && !seen.has(trimmed.toLowerCase())) seen.set(trimmed.toLowerCase(), trimmed);
+  }
+  return [...seen.values()];
+};
+
+/**
+ * Once a step gets a stage, the blank steps between it and the last step with a stage take that
+ * earlier stage: they are still in it. Steps that already have a stage are left alone.
+ */
+export const fillStagesBefore = <T extends RunSheetRow>(rows: readonly T[], index: number): T[] => {
+  if ((rows[index]?.stage.trim() ?? "") === "") return [...rows];
+  let from = index - 1;
+  while (from >= 0 && rows[from]!.stage.trim() === "") from -= 1;
+  if (from < 0 || from === index - 1) return [...rows];
+  const stage = rows[from]!.stage;
+  return rows.map((row, at) => (at > from && at < index && row.stage.trim() === "" ? { ...row, stage } : row));
 };
 
 /**

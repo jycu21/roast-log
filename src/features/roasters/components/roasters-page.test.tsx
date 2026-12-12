@@ -54,7 +54,7 @@ describe("Roasters", () => {
     await user.click(screen.getByRole("button", { name: "Add step" }));
     expect(screen.getAllByRole("textbox", { name: "Time" }).at(-1)).toHaveValue("");
     await user.type(screen.getAllByRole("textbox", { name: "Time" }).at(-1)!, "0:00{Enter}");
-    const stages = screen.getAllByRole("textbox", { name: "Stage" });
+    const stages = screen.getAllByRole("combobox", { name: "Stage" });
     await user.type(stages[0]!, "Charge");
     await user.type(stages[1]!, "Development");
     const heat = screen.getAllByRole("textbox", { name: "Heat" });

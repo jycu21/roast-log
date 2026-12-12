@@ -5,7 +5,6 @@ import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { PlusIcon } from "../../../shared/ui/poster/icons";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
 import { RunSheetTable } from "../../../entities/run-sheet/run-sheet-table";
-import { MilestoneSteps } from "../../../entities/run-sheet/milestone-steps";
 import type { RunSheetRow } from "../../../entities/run-sheet/run-sheet";
 import {
   cardInitial,
@@ -471,7 +470,6 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
       </div>
       <RunSheetTable columns={columns} rows={rows} onChange={setRows} variant="plain" timeWidth={114} stageWidth="auto" settingWidth={90} />
       {error ? <p style={errorStyle}>{error}</p> : null}
-      <MilestoneSteps rows={rows} onChange={setRows} />
     </section>
   );
 }
