@@ -404,10 +404,10 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       throw new RoastBookError("INVALID_ACTION", "This roast changed. Reload before saving.");
     const statements = changes.length ? [
       sql(`INSERT INTO roast_record_history (roast_id, revision, recorded_at, previous_json)
-        VALUES (?, ?, ?, json_set(?, '$.rawColours', (
+        VALUES (?, ?, ?, json_set(?, '$.rawColours', json((
           SELECT json_group_array(json_object('id', id, 'value', value, 'scale', scale, 'device', device,
             'form', sample_form, 'measuredAt', measured_at, 'source', source_classification))
-          FROM roast_colour_measurements WHERE roast_id = ?)))`,
+          FROM roast_colour_measurements WHERE roast_id = ?))))`,
         was.id, revision, at, JSON.stringify(was), was.id),
       ...changes,
       sql("UPDATE roast_core SET record_revision = record_revision + 1 WHERE roast_id = ? AND record_revision = ?", was.id, revision),
