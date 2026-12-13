@@ -12,6 +12,7 @@ import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
 import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lossText, lotTitle, percentText, scoreText, shortDay } from "../../../entities/roast-log/display";
+import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import {
   COLUMNS, SCORE_FILTERS, filterRoasts, nextSort, sortRoasts, totals,
   type Filters, type ScoreFilter, type Sort,
@@ -244,15 +245,11 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
   const roaster = roast.roasterName ?? "Roaster";
   return (
     <aside aria-label="Selected roast" style={{ flex: `0 1 ${width}px`, maxWidth: "100%", position: "sticky", top: 24, boxSizing: "border-box", background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 18 }}>
-      <div style={{ position: "relative" }}>
-        {roast.photoId === null ? (
-          <div role="img" aria-label={`${roaster} screen at drop`} style={{ aspectRatio: "4 / 3", background: "var(--line-soft)" }} />
-        ) : (
-          <img src={`/api/attachments/${encodeURIComponent(roast.photoId)}/content`} alt={`${roaster} screen at drop`}
-            style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover" }} />
-        )}
-        <span style={{ position: "absolute", left: 12, bottom: 12, padding: "4px 10px", borderRadius: 999, background: "rgba(14,19,17,.8)", color: "var(--paper)", fontSize: 11, fontWeight: 500, letterSpacing: ".04em" }}>DROP PHOTO</span>
-      </div>
+      {roast.photoId === null ? (
+        <div role="img" aria-label={`${roaster} screen at drop`} style={{ aspectRatio: "4 / 3", background: "var(--line-soft)" }} />
+      ) : (
+        <ExpandablePhoto key={roast.photoId} url={`/api/attachments/${encodeURIComponent(roast.photoId)}/content`} alt={`${roaster} screen at drop`} />
+      )}
       <div style={{ display: "flex", justifyContent: "space-between", gap: 16, padding: "0 6px" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
           <span style={{ fontSize: 40, lineHeight: 1, fontWeight: 500, letterSpacing: "-.03em" }}>{roast.number}</span>

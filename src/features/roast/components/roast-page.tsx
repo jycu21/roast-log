@@ -12,6 +12,7 @@ import { dtrFraction, restDays, weightLossFraction } from "../../../entities/roa
 import { BLANK, clockText, formatDay, lossText, percentText, scoreText } from "../../../entities/roast-log/display";
 import { chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
+import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import { useCanEdit } from "../../../shared/session/can-edit";
 import { SettingsChart } from "./settings-chart";
 
@@ -149,8 +150,7 @@ function RoastView({
               <Link to="/roasts/$roastId/record" params={{ roastId: roast.id }}>Photo of the Kaleido screen at drop</Link>
             </div>
           ) : (
-            <img src={`/api/attachments/${encodeURIComponent(roast.photoId)}/content`} alt="Photo of the Kaleido screen at drop"
-              style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover" }} />
+            <ExpandablePhoto url={`/api/attachments/${encodeURIComponent(roast.photoId)}/content`} alt="Photo of the Kaleido screen at drop" />
           )}
         </div>
         <div style={{ flex: "2 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
