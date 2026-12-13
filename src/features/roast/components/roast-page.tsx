@@ -12,6 +12,7 @@ import { dtrFraction, restDays, weightLossFraction } from "../../../entities/roa
 import { BLANK, clockText, formatDay, lossText, percentText, scoreText } from "../../../entities/roast-log/display";
 import { chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
+import { useCanEdit } from "../../../shared/session/can-edit";
 import { SettingsChart } from "./settings-chart";
 
 const load = (roastId: string) => async () => {
@@ -59,6 +60,7 @@ function RoastView({
   const controls = roast.sheet?.machine?.controls ?? roaster?.controls ?? [];
   const columns = columnsOf(controls);
   const [nextRoast, setNextRoast] = useState(roast.nextRoast ?? "");
+  const canEdit = useCanEdit();
   const [compared, setCompared] = useState<Record<string, RoastRecord>>({});
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -131,7 +133,7 @@ function RoastView({
         actions={
           <>
             <Link to="/roasts/$roastId/record" params={{ roastId: roast.id }} className="btn2">Edit roast</Link>
-            {profileButton(false)}
+            {canEdit && profileButton(false)}
             <Link to="/plans/new" search={planSearch} className="btn">Plan next roast</Link>
           </>
         }
@@ -284,11 +286,11 @@ function RoastView({
         <div className="grain" style={{ flex: "2 1 320px", minWidth: 0, background: "var(--lime-soft)", padding: 22, display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box" }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <span style={{ fontSize: 22, fontWeight: 500 }}>Next roast notes / changes</span>
-            <textarea className="in" value={nextRoast} onChange={(event) => setNextRoast(event.target.value)}
-              onBlur={() => { if (nextRoast !== (roast.nextRoast ?? "")) saveNext(nextRoast); }}
+            <textarea className="in" value={nextRoast} readOnly={!canEdit} onChange={(event) => setNextRoast(event.target.value)}
+              onBlur={() => { if (canEdit && nextRoast !== (roast.nextRoast ?? "")) saveNext(nextRoast); }}
               style={{ height: 96, padding: 12, resize: "vertical", lineHeight: 1.5, background: "#F3F5DE" }} />
           </label>
-          {profileButton(true)}
+          {canEdit && profileButton(true)}
         </div>
       </section>
 
@@ -337,7 +339,7 @@ function RoastView({
         <p style={{ margin: 0, ...muted }}>One cupping per roast. Scores can move 1–2 points between sessions, so treat small gaps as noise.</p>
       </section>
 
-      <DeleteRoast roast={roast} lotTitle={roast.lotTitle} onDeleted={() => void navigate({ to: "/" })} />
+      {canEdit && <DeleteRoast roast={roast} lotTitle={roast.lotTitle} onDeleted={() => void navigate({ to: "/" })} />}
     </>
   );
 }

@@ -535,6 +535,8 @@ body {
   .shell-header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 40px; }
   .shell-icons { margin-left: auto; display: flex; gap: 6px; }
   .view-only { align-self: center; padding: 6px 12px; border: 1px solid currentColor; border-radius: 999px; font-size: 13px; white-space: nowrap; }
+  /* View only: links into pages that create or change things. Buttons are hidden by the screens themselves. */
+  .view-only-mode :is(a[href^="/record"], a[href^="/pending"], a[href^="/plans/"], a[href^="/cupping/new"], a[href^="/green-lots/new"], a[href^="/green-lots/"][href$="/edit"], a[href^="/roasts/"][href*="/record"], a[href^="/roasts/"][href*="/cupping"]) { display: none !important; }
   .shell-nav { flex: 1 1 200px; max-width: 232px; display: flex; flex-direction: column; gap: 4px; }
   .nav-add { margin-top: 20px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 3px; border: 1px solid var(--ink-text); font-size: 14px; font-weight: 500; }
   .tab-bar { display: none; }
@@ -557,6 +559,7 @@ body {
     .tab[aria-current="page"] { color: var(--ink) !important; }
     .tab-icon { width: 44px; height: 28px; display: flex; align-items: center; justify-content: center; }
     .tab[aria-current="page"] .tab-icon { background: var(--green-light); }
+    .view-only-mode .tab-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .tab-record { justify-self: center; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: var(--ink); color: var(--paper) !important; font-size: 26px; font-weight: 400; }
     .band h1 { font-size: 36px !important; line-height: .95 !important; letter-spacing: -.04em !important; }
     /* Form pages: no tab bar or wordmark; the parent page is the way back, and the page's own buttons pin to the bottom. */

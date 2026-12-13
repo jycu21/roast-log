@@ -9,7 +9,8 @@ import type { ReactNode } from "react";
 import { AccountIcon, BeanIcon, CupIcon, LogIcon, RoasterIcon, SearchIcon } from "../shared/ui/poster/icons";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
 import { RouteNotFound } from "../shared/ui/route-states";
-import { useCanEdit } from "../shared/session/can-edit";
+import { CanEditProvider, useSessionCanEdit } from "../shared/session/can-edit";
+import { PageBand, helperStyle } from "../shared/ui/poster/page";
 
 /**
  * The poster shell: wordmark and icon buttons across the top; four sections and
@@ -27,6 +28,9 @@ const SECTIONS = [
 
 /** Pages that are a form: on a phone they drop the tab bar and pin their own buttons to the bottom. */
 const FORM_PAGE = /^\/(record|plans\/|roasts\/[^/]+\/record|cupping\/new|green-lots\/new|green-lots\/[^/]+\/edit)/;
+
+/** Pages that only create or change things. A visitor (view only) gets a sign-in note instead. */
+const EDIT_ONLY = /^\/(record|pending|plans\/new|plans\/[^/]+\/record|roasts\/[^/]+\/(record|cupping)|cupping\/new|green-lots\/new|green-lots\/[^/]+\/edit)/;
 
 export const Route = createRootRoute({
   component: RootShell,
@@ -52,11 +56,12 @@ function RootShell() {
 function ApplicationShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const active = (match: RegExp) => match.test(pathname);
-  const canEdit = useCanEdit();
+  const canEdit = useSessionCanEdit();
+  const viewOnly = canEdit === false;
 
   return (
     <div
-      className={`poster shell${FORM_PAGE.test(pathname) ? " form-page" : ""}`}
+      className={`poster shell${FORM_PAGE.test(pathname) && !viewOnly ? " form-page" : ""}${viewOnly ? " view-only-mode" : ""}`}
       style={{ boxSizing: "border-box", maxWidth: 1440, margin: "0 auto", display: "flex", flexDirection: "column", gap: 28 }}
     >
       <header className="shell-header">
@@ -67,7 +72,7 @@ function ApplicationShell() {
           <Link to="/" hash="search" aria-label="Search" style={iconButton}>
             <SearchIcon />
           </Link>
-          {canEdit === false && (
+          {viewOnly && (
             <a href="/api/login" className="view-only" title="Anyone can look. Sign in to make changes.">
               View only · Sign in
             </a>
@@ -93,23 +98,39 @@ function ApplicationShell() {
               <span className="nav-label">{label}</span>
             </Link>
           ))}
-          <Link to="/plans/new" search={{}} className="nav-add">
-            Plan a roast
-          </Link>
+          {viewOnly ? null : (
+            <Link to="/plans/new" search={{}} className="nav-add">
+              Plan a roast
+            </Link>
+          )}
         </nav>
         <main
           className="route-transition-surface"
           style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 28 }}
         >
-          <Outlet />
+          <CanEditProvider value={!viewOnly}>
+            {viewOnly && EDIT_ONLY.test(pathname) ? <ViewOnlyNote /> : <Outlet />}
+          </CanEditProvider>
         </main>
       </div>
       <nav aria-label="Sections" className="tab-bar">
         {SECTIONS.slice(0, 2).map((section) => <Tab key={section.label} {...section} on={active(section.match)} />)}
-        <Link to="/record" search={{}} aria-label="Record roast" className="tab-record">+</Link>
+        {viewOnly ? null : <Link to="/record" search={{}} aria-label="Record roast" className="tab-record">+</Link>}
         {SECTIONS.slice(2).map((section) => <Tab key={section.label} {...section} on={active(section.match)} />)}
       </nav>
     </div>
+  );
+}
+
+function ViewOnlyNote() {
+  return (
+    <>
+      <PageBand title="View only" />
+      <p style={helperStyle}>
+        This page is for recording and editing. <a href="/api/login" style={{ textDecoration: "underline" }}>Sign in</a> to use it,
+        or <Link to="/" style={{ textDecoration: "underline" }}>go back to the roast log</Link>.
+      </p>
+    </>
   );
 }
 

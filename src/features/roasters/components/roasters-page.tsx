@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../../shared/api/client";
 import type { Roaster, RoasterControl, RoasterSize } from "../../../shared/api/contracts";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
+import { useCanEdit } from "../../../shared/session/can-edit";
 import { PlusIcon } from "../../../shared/ui/poster/icons";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
 import { RunSheetTable } from "../../../entities/run-sheet/run-sheet-table";
@@ -22,6 +23,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 export function RoastersPage() {
   const { roasters, current, select, put, reload } = useCurrentRoaster();
   const [adding, setAdding] = useState(false);
+  const canEdit = useCanEdit();
 
   if (roasters.state === "loading") return <PageBand title="Roasters" />;
   if (roasters.state === "failed")
@@ -37,13 +39,13 @@ export function RoastersPage() {
       <PageBand
         title="Roasters"
         note={`${roasters.data.length} machines`}
-        actions={<button type="button" className="btn2" onClick={() => setAdding(true)}>Add roaster</button>}
+        actions={canEdit ? <button type="button" className="btn2" onClick={() => setAdding(true)}>Add roaster</button> : undefined}
       />
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(280px,1fr))", gap: 16 }}>
         {roasters.data.map((roaster) => (
           <RoasterCard key={roaster.id} roaster={roaster} selected={roaster.id === current?.id} onSelect={() => select(roaster.id)} />
         ))}
-        <AddRoasterCard
+        {canEdit && <AddRoasterCard
           open={adding}
           onOpen={() => setAdding(true)}
           onAdded={(roaster) => {
@@ -51,7 +53,7 @@ export function RoastersPage() {
             select(roaster.id);
             setAdding(false);
           }}
-        />
+        />}
       </section>
       {current ? <RoasterDetail key={current.id} roaster={current} onSaved={put} /> : null}
     </>
@@ -240,6 +242,7 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
     }
   };
 
+  const canEdit = useCanEdit();
   const edit = (key: string, patch: Partial<ControlDraft>) =>
     setDrafts((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)));
 
@@ -276,15 +279,16 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
                       aria-label={label}
                       inputMode={at >= 2 && field !== "choices" ? "decimal" : undefined}
                       value={draft[field]}
+                      readOnly={!canEdit}
                       onChange={(event) => edit(draft.key, { [field]: event.target.value })}
                       onBlur={event => {
-                        if (!event.relatedTarget?.closest("[data-save-controls]")) void save(drafts);
+                        if (canEdit && !event.relatedTarget?.closest("[data-save-controls]")) void save(drafts);
                       }}
                     />
                   </td>
                 ))}
                 <td className="td">
-                  <button
+                  {canEdit && <button
                     type="button"
                     aria-label={`Remove ${draft.name}`}
                     onClick={() => {
@@ -295,7 +299,7 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
                     style={{ width: 44, height: 44, border: 0, background: "transparent", cursor: "pointer", fontSize: 20, color: "var(--muted)" }}
                   >
                     ×
-                  </button>
+                  </button>}
                 </td>
               </tr>
             ))}
@@ -303,7 +307,7 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
         </table>
       </div>
       {error ? <p style={errorStyle}>{error}</p> : null}
-      <button
+      {canEdit && <button
         type="button"
         className="btn2"
         style={{ alignSelf: "flex-start" }}
@@ -311,14 +315,14 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
           setDrafts((list) => [...list, { key: crypto.randomUUID(), id: null, name: "", unit: "", min: "", max: "", step: "1", choices: "" }])}
       >
         Add control
-      </button>
+      </button>}
       <small>Optional allowed values further restrict the step. Separate numbers with commas. Check the drum display and units on the controller.</small>
-      <label>BT probe ID · optional<input className="in" value={probe} placeholder="As shown on the controller"
+      <label>BT probe ID · optional<input className="in" value={probe} readOnly={!canEdit} placeholder="As shown on the controller"
         onChange={e => setProbe(e.target.value)} /></label>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {canEdit && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, false)}>Save as unverified</button>
         <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, true)}>Confirm controller settings</button>
-      </div>
+      </div>}
       <small>{roaster.verified ? "Operator confirmed" : "Controller unverified"} · Revision {roaster.configRevision ?? 0}</small>
     </div>
   );
@@ -337,6 +341,7 @@ function SizesCard({
 }) {
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const canEdit = useCanEdit();
 
   const add = async () => {
     const checked = checkNewSize(draft, roaster.sizes);
@@ -390,19 +395,19 @@ function SizesCard({
                 <span style={{ fontSize: 26, fontWeight: 500 }}>{size.grams} g</span>
                 <span style={{ fontSize: 13 }}>{sizeLine(size)}</span>
               </button>
-              <button
+              {canEdit && <button
                 type="button"
                 aria-label={`Remove ${size.grams} g`}
                 onClick={() => void remove(size.grams)}
                 style={{ position: "absolute", top: 6, right: 6, width: 32, height: 32, border: 0, borderRadius: "50%", background: "transparent", color: "inherit", fontSize: 18, cursor: "pointer", opacity: 0.7 }}
               >
                 ×
-              </button>
+              </button>}
             </div>
           );
         })}
       </div>
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 8, borderTop: "1px solid var(--line-soft)", paddingTop: 14 }}>
+      {canEdit && <div style={{ display: "flex", alignItems: "flex-end", gap: 8, borderTop: "1px solid var(--line-soft)", paddingTop: 14 }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1 }}>
           <span className="lbl">New batch size · g</span>
           <input
@@ -423,9 +428,9 @@ function SizesCard({
           />
         </label>
         <button type="button" className="btn" style={{ height: 44 }} onClick={() => void add()}>Add size</button>
-      </div>
+      </div>}
       {error ? <p style={errorStyle}>{error}</p> : null}
-      <p style={helperStyle}>New sizes start blank. Copy from the closest batch size or build from scratch.</p>
+      {canEdit && <p style={helperStyle}>New sizes start blank. Copy from the closest batch size or build from scratch.</p>}
     </div>
   );
 }
@@ -438,6 +443,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
   const [saving, setSaving] = useState(false);
   const [manual, setManual] = useState(false);
   const nearest = nearestSheetSize(roaster.sizes, size.grams);
+  const canEdit = useCanEdit();
 
   useEffect(() => {
     setRows((size.rows ?? []) as RunSheetRow[]);
@@ -468,9 +474,9 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
         <div style={{ display: "flex", alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 6, width: 140 }}>
             <span className="lbl">Charge °C</span>
-            <input className="in" inputMode="decimal" value={charge} onChange={(event) => setCharge(event.target.value)} />
+            <input className="in" inputMode="decimal" value={charge} readOnly={!canEdit} onChange={(event) => setCharge(event.target.value)} />
           </label>
-          {nearest ? (
+          {canEdit && nearest ? (
             <button
               type="button"
               className="btn2"
@@ -482,11 +488,11 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
               Copy from {nearest.grams} g
             </button>
           ) : null}
-          <button type="button" className="btn" disabled={saving} onClick={() => void save()}>Save sheet</button>
+          {canEdit && <button type="button" className="btn" disabled={saving} onClick={() => void save()}>Save sheet</button>}
         </div>
       </div>
-      {!manual && <button className="btn2" type="button" onClick={() => setManual(true)}>Edit BT and event triggers</button>}
-      <RunSheetTable manual={manual} probe={roaster.btProbe} columns={columns} rows={rows} onChange={setRows} variant="plain" timeWidth={114} stageWidth="auto" settingWidth={90} />
+      {canEdit && !manual && <button className="btn2" type="button" onClick={() => setManual(true)}>Edit BT and event triggers</button>}
+      <RunSheetTable manual={manual} probe={roaster.btProbe} columns={columns} rows={rows} onChange={canEdit ? setRows : undefined} variant="plain" timeWidth={114} stageWidth="auto" settingWidth={90} />
       {error ? <p style={errorStyle}>{error}</p> : null}
     </section>
   );

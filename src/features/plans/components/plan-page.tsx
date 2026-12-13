@@ -8,6 +8,7 @@ import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
+import { useCanEdit } from "../../../shared/session/can-edit";
 import { reviewedSheet } from "../../../entities/run-sheet/execution";
 import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { changeCountLine, changeLines, diffRunSheet } from "../../../entities/run-sheet/run-sheet";
@@ -153,7 +154,9 @@ function PlanEditor({
   const [reviewed, setReviewed] = useState(false);
   const stale = plan?.sheet && plan.sheet.configRevision !== roaster.configRevision;
   const validation = validateManualSheet(roaster, rows, parseCharge(chargeText) ?? null, parseCharge(limit) ?? null);
-  const locked = plan !== null && plan.roastId !== null;
+  const recorded = plan !== null && plan.roastId !== null;
+  const canEdit = useCanEdit();
+  const locked = recorded || !canEdit;
   const columns = columnsOf(roaster.controls);
   const starts = planStarts(roasters, profiles);
   const previous = roastSources(roasts, lot.id);
@@ -249,7 +252,7 @@ function PlanEditor({
       </div>}
       {view && plan && <CompactSheet plan={plan} lot={lotTitle(lot)} roaster={roaster} close={() => setView(false)} />}
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
-      {locked ? <p style={helperStyle}>This plan is locked. Its roast is recorded.</p> : null}
+      {recorded ? <p style={helperStyle}>This plan is locked. Its roast is recorded.</p> : null}
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <div className="card" style={{ flex: "999 1 620px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>

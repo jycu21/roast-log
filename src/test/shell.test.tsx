@@ -73,6 +73,25 @@ describe("the shell", () => {
     expect(screen.queryByRole("link", { name: "Sign out" })).not.toBeInTheDocument();
   });
 
+  it("shows a visitor a sign-in note instead of a recording page", async () => {
+    server.use(http.get("*/api/session", () => HttpResponse.json({ canEdit: false })));
+    renderApp("/record");
+    expect(await screen.findByRole("heading", { name: "View only" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/api/login");
+    expect(screen.queryByRole("button", { name: "Save roast" })).not.toBeInTheDocument();
+  });
+
+  it("hides Plan a roast, Record roast and the roaster editing buttons from a visitor", async () => {
+    server.use(http.get("*/api/session", () => HttpResponse.json({ canEdit: false })));
+    renderApp("/roasters");
+    await screen.findByRole("link", { name: "View only · Sign in" });
+    expect(await screen.findByRole("button", { name: "Kaleido M10" })).toBeInTheDocument();
+    for (const name of ["Add roaster", "Add size", "Save sheet", "Add control", "Save as unverified"])
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Plan a roast" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Record roast" })).not.toBeInTheDocument();
+  });
+
   it("puts Record roast in the middle of the phone tab bar", async () => {
     renderApp("/roasters");
     const tabs = within(await screen.findByRole("navigation", { name: "Sections" }));
