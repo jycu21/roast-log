@@ -12,7 +12,7 @@
   // OWNER_EMAIL, if wanted, is a secret (`wrangler secret put OWNER_EMAIL`).
   "vars": {
     "ACCESS_TEAM_DOMAIN": "little-darkness-39b2.cloudflareaccess.com",
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "4ffe8f433331132901110998f15c44a0713c2e3774945302a6ef317e7e8637a2"
   },
   "assets": {
     "directory": "./dist/client",
