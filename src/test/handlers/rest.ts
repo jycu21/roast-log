@@ -64,8 +64,6 @@ import {
   RoastContextSchema,
   WorklistProjectionSchema,
   RoastDetailRestSchema,
-  RoastListRequestSchema,
-  RoastListResponseSchema,
   CreateRoastRequestSchema,
   CreateRoastResponseSchema,
   PatchRoastRequestSchema,
@@ -91,7 +89,6 @@ import {
   restPatchRoast,
   restRoastContext,
   restRoastDetail,
-  restRoastList,
   updateRoaster,
   queryAttention,
   queryWorkItems,
@@ -292,29 +289,6 @@ export const restHandlers = [
   http.get("/api/roasts/context", () =>
     HttpResponse.json(RoastContextSchema.parse(restRoastContext())),
   ),
-
-  http.get("/api/roasts", ({ request }) => {
-    const url = new URL(request.url);
-    try {
-      const parsed = RoastListRequestSchema.parse({
-        ...(url.searchParams.has("filter")
-          ? { filter: JSON.parse(url.searchParams.get("filter")!) as unknown }
-          : {}),
-        ...(url.searchParams.has("sort")
-          ? { sort: JSON.parse(url.searchParams.get("sort")!) as unknown }
-          : {}),
-        ...(url.searchParams.has("first")
-          ? { first: Number(url.searchParams.get("first")) }
-          : {}),
-        ...(url.searchParams.has("after")
-          ? { after: url.searchParams.get("after")! }
-          : {}),
-      });
-      return HttpResponse.json(RoastListResponseSchema.parse(restRoastList(parsed)));
-    } catch (error) {
-      return fail(400, "INVALID_REQUEST", error instanceof Error ? error.message : "Malformed query.");
-    }
-  }),
 
   http.post("/api/roasts", async ({ request }) => {
     const parsed = CreateRoastRequestSchema.safeParse(await request.json());

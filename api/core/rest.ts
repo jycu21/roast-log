@@ -4,8 +4,6 @@ import {
   PatchRoastRequestSchema,
   RoastContextSchema,
   RoastDetailRestSchema,
-  RoastListRequestSchema,
-  RoastListResponseSchema,
 } from "../../src/shared/api/contracts";
 import type { SqliteCoreRoastRepository } from "./sqlite-roast-repository";
 import type { AwaitableMethods } from "../awaitable";
@@ -24,35 +22,15 @@ const body = async (request: Request): Promise<unknown> => {
   }
 };
 
-/** Framework-neutral core-roast REST boundary. Event and review routes stay separate. */
+/**
+ * Framework-neutral core-roast REST boundary. Event and review routes stay separate.
+ * No screen reads these; they remain for the event, review and cupping tests.
+ */
 export const createCoreRoastRestHandler = (repository: AwaitableMethods<SqliteCoreRoastRepository>) =>
   async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (url.pathname === "/api/roasts/context" && request.method === "GET")
       return json(RoastContextSchema.parse(await repository.context()));
-
-    if (url.pathname === "/api/roasts" && request.method === "GET") {
-      let filter: unknown;
-      let sort: unknown;
-      try {
-        filter = url.searchParams.has("filter")
-          ? JSON.parse(url.searchParams.get("filter")!) : undefined;
-        sort = url.searchParams.has("sort")
-          ? JSON.parse(url.searchParams.get("sort")!) : undefined;
-      } catch {
-        return refuse(400, "INVALID_REQUEST", "Malformed list filter or sort.");
-      }
-      const parsed = RoastListRequestSchema.safeParse({
-        filter,
-        sort,
-        first: url.searchParams.has("first")
-          ? Number(url.searchParams.get("first")) : undefined,
-        after: url.searchParams.get("after") ?? undefined,
-      });
-      if (!parsed.success)
-        return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
-      return json(RoastListResponseSchema.parse(await repository.list(parsed.data)));
-    }
 
     if (url.pathname === "/api/roasts" && request.method === "POST") {
       const parsed = CreateRoastRequestSchema.safeParse(await body(request));

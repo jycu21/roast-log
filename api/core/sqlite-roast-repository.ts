@@ -11,8 +11,6 @@ import {
   RoastContextSchema,
   RoastDetailRestSchema,
   RoastEventSchema,
-  RoastListRequestSchema,
-  RoastListResponseSchema,
   WorklistProjectionSchema,
   type CreateRoastRequest,
   type CreateRoastResponse,
@@ -20,8 +18,6 @@ import {
   type RoastContext,
   type RoastDetailRest,
   type RoastEvent,
-  type RoastListRequest,
-  type RoastListResponse,
   type RoastListRow,
   type WorklistProjection,
 } from "../../src/shared/api/contracts";
@@ -236,12 +232,6 @@ export interface CoreMachineRow {
 }
 
 export type CreateFailpoint = "AFTER_ROAST" | "AFTER_PLAN" | "AFTER_SIDE_EFFECT";
-
-const decodeCursor = (cursor: string | undefined): number => {
-  if (!cursor) return 0;
-  const parsed = Number.parseInt(cursor, 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-};
 
 /**
  * Durable core-roast repository. Creation is the transaction boundary for the
@@ -593,52 +583,6 @@ export class SqliteCoreRoastRepository {
       tastingNotes: JSON.parse(row.tasting_notes_json) as unknown,
       cupping: row.cupping_json === null ? null : JSON.parse(row.cupping_json),
       siblings,
-    });
-  }
-
-  list(raw: RoastListRequest = {}): RoastListResponse {
-    const input = RoastListRequestSchema.parse(raw);
-    const all = this.#allCoreRows();
-    const events = this.#eventsForAll();
-    const filter = input.filter;
-    let selected = all.filter((row) => {
-      const query = filter?.query?.trim().toLowerCase();
-      return (!query || `${row.batch} ${row.lot_name} ${row.roaster_name ?? ""}`.toLowerCase().includes(query)) &&
-        (!filter?.status?.length || filter.status.includes(row.status)) &&
-        (!filter?.lotSlugs?.length || filter.lotSlugs.includes(row.lot_slug)) &&
-        (!filter?.processSlugs?.length || (row.process_slug !== null && filter.processSlugs.includes(row.process_slug))) &&
-        (!filter?.roasterIds?.length || (row.roaster_id !== null && filter.roasterIds.includes(row.roaster_id))) &&
-        (!filter?.origins?.length || (row.origin !== null && filter.origins.includes(slugify(row.origin)))) &&
-        (!filter?.batchSizeGrams?.length || (row.green_in_grams !== null && filter.batchSizeGrams.includes(row.green_in_grams))) &&
-        (!filter?.roastedFrom || row.roast_date >= filter.roastedFrom) &&
-        (!filter?.roastedTo || row.roast_date <= filter.roastedTo);
-    });
-    const rows = this.#rows(selected, events);
-    const direction = input.sort?.direction === "ASC" ? 1 : -1;
-    const field = input.sort?.field ?? "ROAST_DATE";
-    const value = (row: RoastListRow): string | number => {
-      if (field === "BEAN") return row.greenLot.name;
-      if (field === "DTR") return row.metrics.dtrPct ?? Number.NEGATIVE_INFINITY;
-      if (field === "WEIGHT_LOSS") return row.metrics.weightLossPct ?? Number.NEGATIVE_INFINITY;
-      if (field === "SCORE") return row.cupping?.total ?? Number.NEGATIVE_INFINITY;
-      return row.roastDate;
-    };
-    rows.sort((a, b) => {
-      const av = value(a); const bv = value(b);
-      return (typeof av === "number" && typeof bv === "number" ? av - bv : String(av).localeCompare(String(bv))) * direction;
-    });
-    const offset = decodeCursor(input.after);
-    const first = input.first ?? 25;
-    const page = rows.slice(offset, offset + first);
-    return RoastListResponseSchema.parse({
-      totalCount: rows.length,
-      unfilteredCount: all.length,
-      pageInfo: {
-        hasNextPage: offset + first < rows.length,
-        endCursor: offset + first < rows.length ? String(offset + first) : null,
-      },
-      rows: page,
-      facets: this.#facets(all),
     });
   }
 
@@ -1063,27 +1007,5 @@ export class SqliteCoreRoastRepository {
     return rows.map((row) => this.#row(row, events.get(row.roast_id) ?? []));
   }
 
-  #facets(rows: readonly CoreRow[]): RoastListResponse["facets"] {
-    const facet = (values: readonly { value: string; label: string }[]) => {
-      const counts = new Map<string, { label: string; count: number }>();
-      for (const item of values) {
-        const prior = counts.get(item.value);
-        counts.set(item.value, { label: item.label, count: (prior?.count ?? 0) + 1 });
-      }
-      return [...counts].map(([value, item]) => ({ value, ...item }))
-        .sort((a, b) => a.label.localeCompare(b.label));
-    };
-    return {
-      lots: facet(rows.map((row) => ({ value: row.lot_slug, label: row.lot_name }))),
-      processes: facet(rows.flatMap((row) => row.process_slug && row.process
-        ? [{ value: row.process_slug, label: row.process }] : [])),
-      roasters: facet(rows.flatMap((row) => row.roaster_id && row.roaster_name
-        ? [{ value: row.roaster_id, label: row.roaster_name }] : [])),
-      origins: facet(rows.flatMap((row) => row.origin
-        ? [{ value: slugify(row.origin), label: row.origin }] : [])),
-      batchSizes: facet(rows.flatMap((row) => row.green_in_grams === null
-        ? [] : [{ value: String(row.green_in_grams), label: `${row.green_in_grams} g` }])),
-      statuses: facet(rows.map((row) => ({ value: row.status, label: row.status }))),
-    };
-  }
+
 }

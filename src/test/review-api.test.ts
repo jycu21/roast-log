@@ -244,38 +244,3 @@ describe("concluding an experiment", () => {
   });
 });
 
-/**
- * The dev-server gap.
- *
- * `seedEmpirical()` was wired only into `resetDb()`, which every test calls in
- * `beforeEach` — so the suite was green while the running app served an empty
- * store: every `/review` answered 404 ("Could not load this roast's record")
- * and the list's source badge fell back to UNVERIFIED_HISTORICAL for records
- * that are demo fixtures.
- *
- * These assert the two surfaces AGREE, which is what actually broke. A list row
- * claiming one classification while its detail 404s is the shape of the bug.
- */
-describe("the list and the review agree about every roast", () => {
-  it("gives every listed roast a review that resolves", async () => {
-    const list = await api.roasts({});
-    expect(list.rows.length).toBeGreaterThan(5);
-
-    for (const row of list.rows) {
-      const review = await api.review(row.id);
-      expect(review.outcome.roastId).toBe(row.id);
-    }
-  });
-
-  it("classifies a roast the same way in both places", async () => {
-    const list = await api.roasts({});
-    for (const row of list.rows) {
-      const review = await api.review(row.id);
-      expect(row.sourceClassification).toBe(
-        review.outcome.sourceClassification,
-      );
-      // And the seeded demo data says what it is rather than falling back.
-      expect(row.sourceClassification).toBe("DEMO_FIXTURE");
-    }
-  });
-});

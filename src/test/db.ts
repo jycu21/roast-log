@@ -65,7 +65,6 @@ import type {
   RecordCuppingRequest,
   RoastContext,
   RoastDetailRest,
-  RoastListResponse,
   RoastListRow,
   RecordRoastEventRequest,
   RoastEvent,
@@ -1605,36 +1604,6 @@ export function restRoastDetail(id: string): RoastDetailRest | null {
     siblings: data.roasts
       .filter((roast) => roast.greenLotId === record.greenLotId && roast.id !== id)
       .map(restRow),
-  };
-}
-
-export function restRoastList(args: {
-  filter?: RoastFilterArgs | null;
-  sort?: RoastSortArgs | null;
-  first?: number | null;
-  after?: string | null;
-}): RoastListResponse {
-  const result = queryRoasts(args);
-  const facets = queryRoastFilterFacets();
-  return {
-    totalCount: result.totalCount,
-    unfilteredCount: result.unfilteredCount,
-    pageInfo: {
-      hasNextPage: result.pageInfo.hasNextPage,
-      endCursor: result.pageInfo.endCursor,
-    },
-    rows: result.edges.map((edge) => {
-      const record = data.roasts.find((roast) => roast.id === edge.node.id)!;
-      return restRow(record);
-    }),
-    facets: {
-      lots: facets.lots,
-      processes: facets.processes,
-      roasters: facets.roasters,
-      origins: facets.origins,
-      batchSizes: facets.batchSizes,
-      statuses: facets.statuses,
-    },
   };
 }
 

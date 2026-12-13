@@ -42,8 +42,6 @@ import {
   SetRoastExecutionRequestSchema,
   RoastContextSchema,
   RoastDetailRestSchema,
-  RoastListRequestSchema,
-  RoastListResponseSchema,
   WorklistProjectionSchema,
   CreateRoastRequestSchema,
   CreateRoastResponseSchema,
@@ -70,7 +68,6 @@ import {
   type StartingPointsRequest,
   type CreateRoastRequest,
   type PatchRoastRequest,
-  type RoastListRequest,
   type SetRoastExecutionRequest,
   CreateRoasterRequestSchema,
   LotListSchema,
@@ -160,16 +157,6 @@ const request = async <T>(
 };
 
 export const api = {
-  roasts: async (input: RoastListRequest = {}) => {
-    const validated = parseOrThrow(RoastListRequestSchema, input, "roasts query");
-    const params = new URLSearchParams();
-    if (validated.filter) params.set("filter", JSON.stringify(validated.filter));
-    if (validated.sort) params.set("sort", JSON.stringify(validated.sort));
-    if (validated.first !== undefined) params.set("first", String(validated.first));
-    if (validated.after !== undefined) params.set("after", validated.after);
-    const query = params.size > 0 ? `?${params.toString()}` : "";
-    return request(`/roasts${query}`, RoastListResponseSchema);
-  },
 
   roast: (roastId: string) =>
     request(`/roasts/${encodeURIComponent(roastId)}`, RoastDetailRestSchema),

@@ -17,7 +17,6 @@ import type {
   ResolvePlanResponse,
   RoastContext,
   RoastDetailRest,
-  RoastListResponse,
   StartingPointsResponse,
   WorklistProjection,
 } from "../src/shared/api/contracts";
@@ -302,9 +301,7 @@ describe("the local service", () => {
     expect(afterRestart.status).toBe(200);
     expect([...new Uint8Array(await afterRestart.arrayBuffer())]).toEqual([...image]);
 
-    // Both roasts are in the list the log reads.
-    const list = (await app.call("GET", "/roasts")).body as never as RoastListResponse;
-    expect(list.totalCount).toBe(2);
+    // Both roasts are still there.
     expect((await app.call("GET", "/health")).body).toMatchObject({ roasts: 2 });
   });
 

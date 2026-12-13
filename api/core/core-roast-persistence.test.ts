@@ -18,7 +18,6 @@ import {
   type AcceptedRoastPlanSnapshot,
   type CreateRoastRequest,
   type RoastDetailRest,
-  type RoastListResponse,
 } from "../../src/shared/api/contracts";
 import { createRoastEventRestHandler } from "../roast-events/rest";
 import { SqliteRoastEventRepository } from "../roast-events/sqlite-repository";
@@ -300,46 +299,6 @@ describe("durable core roast REST cutover", () => {
     expect(eventService.list(roastId)).toEqual(before);
 
     eventRepository.close();
-    core.close();
-  });
-
-  it("returns list rows, metrics, source and facets without subresource requests", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "core-roast-list-"));
-    directories.push(directory);
-    const path = join(directory, "roast-log.sqlite");
-    const core = new SqliteCoreRoastRepository(path);
-    core.putLot({ ...lot, remainingGrams: 5000 });
-    core.putMachine(machine);
-    const roastId = core.create(createInput()).roast.id;
-    const events = new SqliteRoastEventRepository(path);
-    const service = createRoastEventService(events);
-    service.record(roastId, {
-      milestone: "CHARGE", occurredAt: "2026-08-28T10:00:00.000Z",
-      captureSource: "CAPTURED_LIVE", observations: [], abortReason: null, note: null,
-    });
-    service.record(roastId, {
-      milestone: "FIRST_CRACK_START", occurredAt: "2026-08-28T10:08:30.000Z",
-      captureSource: "CAPTURED_LIVE", observations: [], abortReason: null, note: null,
-    });
-    service.record(roastId, {
-      milestone: "DROP", occurredAt: "2026-08-28T10:09:50.000Z",
-      captureSource: "CAPTURED_LIVE", observations: [], abortReason: null, note: null,
-    });
-    const handledPaths: string[] = [];
-    const handler = createCoreRoastRestHandler(core);
-    const response = await handler(new Request("http://local.test/api/roasts?first=25"));
-    handledPaths.push(new URL(response.url || "http://local.test/api/roasts").pathname);
-    const payload = await response.json() as RoastListResponse;
-    expect(response.status).toBe(200);
-    expect(payload.rows[0]).toMatchObject({
-      id: roastId,
-      sourceClassification: "REAL_ARTIFACT",
-      timing: { firstCrackSeconds: 510, dropSeconds: 590 },
-      metrics: { developmentSeconds: 80 },
-    });
-    expect(payload.facets.lots[0]).toMatchObject({ count: 1 });
-    expect(handledPaths).toHaveLength(1);
-    events.close();
     core.close();
   });
 });
