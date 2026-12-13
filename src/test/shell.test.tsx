@@ -2,7 +2,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { renderApp } from "./render";
+import { http, HttpResponse } from "msw";
 import { withRealApi } from "./real-api";
+import { server } from "./server";
 
 withRealApi();
 
@@ -61,7 +63,14 @@ describe("the shell", () => {
   it("labels the icon buttons", async () => {
     renderApp("/roasters");
     expect(await screen.findByRole("link", { name: "Search" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Account" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Sign out" })).toHaveAttribute("href", "/cdn-cgi/access/logout");
+  });
+
+  it("tells a visitor the log is view only and offers sign-in", async () => {
+    server.use(http.get("*/api/session", () => HttpResponse.json({ canEdit: false })));
+    renderApp("/roasters");
+    expect(await screen.findByRole("link", { name: "View only · Sign in" })).toHaveAttribute("href", "/api/login");
+    expect(screen.queryByRole("link", { name: "Sign out" })).not.toBeInTheDocument();
   });
 
   it("puts Record roast in the middle of the phone tab bar", async () => {

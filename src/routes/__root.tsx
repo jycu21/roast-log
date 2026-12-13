@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { AccountIcon, BeanIcon, CupIcon, LogIcon, RoasterIcon, SearchIcon } from "../shared/ui/poster/icons";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
 import { RouteNotFound } from "../shared/ui/route-states";
+import { useCanEdit } from "../shared/session/can-edit";
 
 /**
  * The poster shell: wordmark and icon buttons across the top; four sections and
@@ -51,6 +52,7 @@ function RootShell() {
 function ApplicationShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const active = (match: RegExp) => match.test(pathname);
+  const canEdit = useCanEdit();
 
   return (
     <div
@@ -65,9 +67,16 @@ function ApplicationShell() {
           <Link to="/" hash="search" aria-label="Search" style={iconButton}>
             <SearchIcon />
           </Link>
-          <a href="/cdn-cgi/access/logout" aria-label="Account" style={iconButton}>
-            <AccountIcon />
-          </a>
+          {canEdit === false && (
+            <a href="/api/login" className="view-only" title="Anyone can look. Sign in to make changes.">
+              View only · Sign in
+            </a>
+          )}
+          {canEdit === true && (
+            <a href="/cdn-cgi/access/logout" aria-label="Sign out" title="Sign out" style={iconButton}>
+              <AccountIcon />
+            </a>
+          )}
         </div>
       </header>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 32, alignItems: "flex-start" }}>

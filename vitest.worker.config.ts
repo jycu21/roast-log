@@ -7,7 +7,7 @@ export default defineConfig(async () => {
     plugins: [
       cloudflareTest({
         main: "./worker/index.ts",
-        miniflare: { d1Databases: ["DB"], r2Buckets: ["ARTIFACTS"] },
+        miniflare: { d1Databases: ["DB"], r2Buckets: ["ARTIFACTS"], bindings: { ACCESS_GUARD: "off" } },
       }),
     ],
     test: {

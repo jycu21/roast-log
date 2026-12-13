@@ -3,6 +3,17 @@
   "name": "roast-log",
   "main": "worker/index.ts",
   "compatibility_date": "2026-08-29",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "roastlog.junyuchoo.com", "custom_domain": true }],
+  // Anyone can read; writes need the owner signed in through Cloudflare Access,
+  // whose application covers roastlog.junyuchoo.com/api/login only.
+  // ACCESS_AUD is that application's audience tag: while it is empty nobody can write.
+  // OWNER_EMAIL, if wanted, is a secret (`wrangler secret put OWNER_EMAIL`).
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "little-darkness-39b2.cloudflareaccess.com",
+    "ACCESS_AUD": ""
+  },
   "assets": {
     "directory": "./dist/client",
     "binding": "ASSETS",

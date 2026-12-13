@@ -279,6 +279,7 @@ const planningRepository: PlanningRepository = {
 };
 
 export const restHandlers = [
+  http.get("/api/session", () => HttpResponse.json({ canEdit: true })),
   http.get("/api/worklist", () =>
     HttpResponse.json(
       WorklistProjectionSchema.parse({

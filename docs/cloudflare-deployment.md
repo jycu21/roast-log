@@ -90,6 +90,27 @@ The migration must succeed before a new Worker/static-assets version is
 deployed. Both remote commands explicitly disable Wrangler's automatic resource
 provisioning.
 
+## Address and view-only access
+
+The Worker serves `https://roastlog.junyuchoo.com` (a custom domain in
+`wrangler.jsonc`; the workers.dev address is off).
+
+Anyone can open every page. Changing anything needs the owner signed in
+through Cloudflare Access; `worker/access.ts` checks every write.
+
+1. In Zero Trust → Access → Applications, add a self-hosted application for
+   `roastlog.junyuchoo.com` with path `api/login`, and a policy that allows
+   only the owner's email. Leave "Cookie path attribute" and "Binding cookie"
+   off: the sign-in cookie must reach the whole site.
+2. Copy the application's audience (AUD) tag into `ACCESS_AUD` in
+   `wrangler.jsonc`. While it is empty, nobody can write.
+3. Optionally, `wrangler secret put OWNER_EMAIL` so only that email may write
+   even if the Access policy is widened.
+
+"View only · Sign in" in the header goes to `/api/login`; after Access lets
+the owner in, the Worker sends them back to `/`. The account icon signs out.
+For `pnpm dev:worker`, put `ACCESS_GUARD=off` in `.dev.vars` to allow writes.
+
 ## Local Worker and D1 development
 
 These commands operate on local Wrangler state only and do not contact the
