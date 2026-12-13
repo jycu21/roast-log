@@ -58,6 +58,9 @@ export const createCoreRoastRestHandler = (repository: AwaitableMethods<SqliteCo
       const parsed = CreateRoastRequestSchema.safeParse(await body(request));
       if (!parsed.success)
         return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
+      const basis = parsed.data.plan?.resolution.basis.kind;
+      if (basis === "GREEN_RULE_ONLY" || basis === "GREEN_RULE_WITH_HISTORY")
+        return refuse(422, "INVALID_REQUEST", "Unsupported policy. Use Plan to choose a reference or write a manual sheet.");
       try {
         return json(await repository.create(parsed.data), 201);
       } catch (error) {

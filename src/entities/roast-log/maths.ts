@@ -3,24 +3,7 @@
  * in comes from one of these.
  */
 
-/** Development time ratio, as a fraction: (drop - FC) / drop. Times in seconds. */
-export const dtr = (
-  firstCrackSeconds: number | null,
-  dropSeconds: number | null,
-): number | null => {
-  if (firstCrackSeconds === null || dropSeconds === null) return null;
-  if (dropSeconds <= 0 || dropSeconds <= firstCrackSeconds) return null;
-  return (dropSeconds - firstCrackSeconds) / dropSeconds;
-};
-
-/** Weight loss, as a fraction: (charge - roasted) / charge. Weights in grams. */
-export const weightLoss = (
-  chargeGrams: number | null,
-  roastedGrams: number | null,
-): number | null => {
-  if (chargeGrams === null || roastedGrams === null || chargeGrams <= 0) return null;
-  return (chargeGrams - roastedGrams) / chargeGrams;
-};
+export { dtrFraction, weightLossFraction } from "../../shared/lib/roast-ratios";
 
 const DAY_MS = 86_400_000;
 

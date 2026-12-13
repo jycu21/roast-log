@@ -92,7 +92,7 @@ describe("/api/roasters", () => {
     const added = (await call("PUT", `/api/roasters/${roaster.id}/sizes/750`, { chargeC: null, rows: null })).body as Roaster;
     expect(added.sizes.map((s) => s.grams)).toContain(750);
     const saved = (await call("PUT", `/api/roasters/${roaster.id}/sizes/750`, { chargeC: 210, rows: [ROW] })).body as Roaster;
-    expect(saved.sizes.find((s) => s.grams === 750)).toEqual({ grams: 750, chargeC: 210, rows: [ROW] });
+    expect(saved.sizes.find((s) => s.grams === 750)).toEqual({ slotId: expect.any(String), grams: 750, chargeC: 210, rows: [ROW] });
     const removed = (await call("DELETE", `/api/roasters/${roaster.id}/sizes/750`)).body as Roaster;
     expect(removed.sizes.map((s) => s.grams)).not.toContain(750);
   });
@@ -100,7 +100,7 @@ describe("/api/roasters", () => {
   it("takes a size to the hundredth of a gram", async () => {
     const roaster = await m10();
     const saved = (await call("PUT", `/api/roasters/${roaster.id}/sizes/833.33`, { chargeC: 205, rows: [ROW] })).body as Roaster;
-    expect(saved.sizes.find((s) => s.grams === 833.33)).toEqual({ grams: 833.33, chargeC: 205, rows: [ROW] });
+    expect(saved.sizes.find((s) => s.grams === 833.33)).toEqual({ slotId: expect.any(String), grams: 833.33, chargeC: 205, rows: [ROW] });
     const removed = (await call("DELETE", `/api/roasters/${roaster.id}/sizes/833.33`)).body as Roaster;
     expect(removed.sizes.map((s) => s.grams)).not.toContain(833.33);
   });

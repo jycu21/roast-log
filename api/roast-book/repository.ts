@@ -1,9 +1,16 @@
+import { createRoasterRepository } from "../roasters/repository";
+import { needsTypedSheet, validateManualSheet, snapshotMachine } from "../../src/entities/run-sheet/manual-sheet";
+import { changedInstructions, conflictsWithSheet } from "../../src/entities/run-sheet/execution";
+import { percentage, weightLossFraction } from "../../src/shared/lib/roast-ratios";
 import { sca104Score, restDays } from "../../src/entities/roast-log/maths";
 import {
+  SheetContextSchema,
+  type SheetContext,
   CuppingSchema,
   RunSheetRowSchema,
   AsRoastedRowSchema,
   type AsRoastedRow,
+  ExecutionEvidenceSchema,
   type CreateRoastRecordRequest,
   type Cupping,
   type LotProfile,
@@ -19,7 +26,7 @@ import {
 } from "../../src/shared/api/contracts";
 import { sql, type Statement, type Store } from "../store";
 
-/** Node creates these; the Worker gets them from migrations/0007_roast_book.sql and 0009_plan_from_roast.sql. */
+/** Node creates these; the Worker gets them from migrations 0007, 0009 and 0011. */
 export const ROAST_BOOK_SCHEMA = `
 CREATE TABLE IF NOT EXISTS roast_plans (
   id TEXT PRIMARY KEY,
@@ -46,6 +53,20 @@ CREATE TABLE IF NOT EXISTS lot_profiles (
   grams INTEGER NOT NULL,
   roast_id TEXT NOT NULL REFERENCES roasts(id) ON DELETE CASCADE,
   PRIMARY KEY (lot_id, roaster_id, grams)
+);
+CREATE TABLE IF NOT EXISTS roast_record_history (
+  roast_id TEXT NOT NULL REFERENCES roasts(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  recorded_at TEXT NOT NULL,
+  previous_json TEXT NOT NULL,
+  PRIMARY KEY (roast_id, revision)
+);
+
+CREATE TABLE IF NOT EXISTS roast_save_requests (
+  request_id TEXT PRIMARY KEY,
+  roast_id TEXT REFERENCES roasts(id) ON DELETE SET NULL,
+  input_json TEXT NOT NULL,
+  valid INTEGER NOT NULL CONSTRAINT roast_save_current CHECK (valid = 1)
 );`;
 
 /**
@@ -72,6 +93,8 @@ export const ROAST_CORE_COLUMNS: readonly [string, string][] = [
   ["as_roasted_rows_json", "TEXT"],
   ["next_roast", "TEXT"],
   ["roasted_at", "TEXT"],
+  ["record_revision", "INTEGER NOT NULL DEFAULT 0"],
+  ["execution_json", "TEXT"],
 ];
 
 export class RoastBookError extends Error {
@@ -91,6 +114,8 @@ const withoutWhy = (sheet: readonly AsRoastedRow[]) => sheet.map(({ why: _why, .
 export const roastNumber = (batch: string) => `R-${batch.padStart(3, "0")}`;
 
 interface PlanRow {
+  sheet_json: string | null;
+  revision: number;
   id: string;
   lot_id: string;
   roaster_id: string;
@@ -106,6 +131,8 @@ interface PlanRow {
 }
 
 const toPlan = (row: PlanRow): Plan => ({
+  sheet: row.sheet_json ? SheetContextSchema.parse(JSON.parse(row.sheet_json)) : undefined,
+  revision: row.revision,
   id: row.id,
   lotId: row.lot_id,
   roasterId: row.roaster_id,
@@ -121,6 +148,16 @@ const toPlan = (row: PlanRow): Plan => ({
 });
 
 interface RoastRow {
+  sheet_json: string | null;
+  intended_grams: number | null;
+  dry_conflict: number | null;
+  real_source: number | null;
+  record_revision: number;
+  execution_json: string | null;
+  dry_end_temp_c: number | null;
+  first_crack_temp_c: number | null;
+  turning_point_temp_c: number | null;
+  turning_point_seconds: number | null;
   roast_id: string;
   batch: string;
   roast_date: string;
@@ -153,16 +190,23 @@ interface RoastRow {
 /** The latest entry that has not been taken back. */
 const milestone = (name: string) => `(SELECT at_seconds FROM roast_events e
   WHERE e.roast_id = rc.roast_id AND e.milestone = '${name}' AND e.retracted_at IS NULL
-  ORDER BY e.recorded_at DESC, e.id DESC LIMIT 1)`;
+  ORDER BY CASE e.capture_source WHEN 'ENTERED_AFTERWARD' THEN 3 WHEN 'CAPTURED_LIVE' THEN 2
+    WHEN 'IMPORTED_ARTIFACT' THEN 1 ELSE 0 END DESC, COALESCE(e.corrected_at, e.recorded_at) DESC, e.id DESC LIMIT 1)`;
 
 const colour = (form: string) => `(SELECT value FROM roast_colour_measurements c
   WHERE c.roast_id = rc.roast_id AND c.sample_form = '${form}'
   ORDER BY c.measured_at DESC, c.id DESC LIMIT 1)`;
 
 const SELECT_ROAST = `
-  SELECT rc.roast_id, rc.batch, rc.roast_date, COALESCE(rc.roasted_at, rc.created_at) AS roasted_at, r.status, rc.green_lot_id, gl.name AS lot_name,
+  SELECT rc.roast_id, rc.sheet_json, rc.intended_grams, rc.batch, rc.roast_date, COALESCE(rc.roasted_at, rc.created_at) AS roasted_at, r.status, rc.green_lot_id, gl.name AS lot_name,
     rc.roaster_id, m.name AS roaster_name, rc.green_in_grams, rc.roasted_out_grams, rc.charge_temp_c, rc.drop_temp_c,
-    COALESCE(rc.dry_end_seconds, ${milestone("DRY_END")}) AS dry_end_seconds,
+    (SELECT e.source_classification IN ('REAL_ARTIFACT','MANUALLY_ATTESTED_REAL')
+      FROM empirical_roasts e WHERE e.roast_id = rc.roast_id) AS real_source,
+    rc.dry_end_seconds <> ${milestone("DRY_END")} AS dry_conflict,
+    rc.record_revision, rc.execution_json, rc.first_crack_temp_c, rc.dry_end_temp_c,
+    rc.turning_point_seconds, rc.turning_point_temp_c,
+    CASE WHEN json_extract(rc.execution_json, '$.dryEndCleared') = 1 THEN NULL
+      ELSE COALESCE(rc.dry_end_seconds, ${milestone("DRY_END")}) END AS dry_end_seconds,
     ${milestone("FIRST_CRACK_START")} AS first_crack_seconds,
     ${milestone("DROP")} AS drop_seconds,
     ${colour("WHOLE_BEAN")} AS bean,
@@ -198,8 +242,20 @@ const distinctNotes = (notes: readonly TastingNote[]): TastingNote[] => {
 
 const toSummary = (row: RoastRow): RoastSummary => {
   const cupping = cuppingOf(row.cupping_json);
+  const evidence = row.execution_json === null ? null : ExecutionEvidenceSchema.parse(JSON.parse(row.execution_json));
+  const measured = row.real_source === 1 && ["RESTING", "READY", "CUPPED"].includes(row.status) &&
+    evidence?.states.chargeGrams === "CONFIRMED" && evidence.states.roastedGrams === "CONFIRMED";
   return {
     id: row.roast_id,
+    sheet: row.sheet_json ? SheetContextSchema.parse(JSON.parse(row.sheet_json)) : undefined,
+    intendedGrams: row.intended_grams,
+    revision: row.record_revision,
+    evidence, dryEndConflict: row.dry_conflict === 1,
+    measuredWeightLossPct: measured ? percentage(weightLossFraction(row.green_in_grams, row.roasted_out_grams)) : null,
+    dryEndTempC: row.dry_end_temp_c,
+    firstCrackTempC: row.first_crack_temp_c,
+    turningPointSeconds: row.turning_point_seconds,
+    turningPointTempC: row.turning_point_temp_c,
     number: roastNumber(row.batch),
     roastDate: row.roast_date,
     roastedAt: row.roasted_at,
@@ -302,8 +358,92 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       ];
     });
 
-  const coreValues = (fields: RoastRecordFields) => [
-    fields.chargeGrams, fields.roastedGrams, fields.chargeC, fields.dropTempC, fields.dryEndSeconds,
+  // Insert the receipt and assert the revision in the same transaction as
+  // the data. A failed CHECK rolls back the whole batch on SQLite and D1.
+  const write = async (
+    requestId: string | undefined, input: unknown,
+    prepare: () => Promise<{ id: string; guard: Statement; statements: Statement[] }>,
+  ): Promise<RoastRecord> => {
+    const key = requestId ?? newId("legacy-save");
+    const payload = JSON.stringify(input);
+    const replay = async () => {
+      const prior = await store.first<{ roast_id: string | null; input_json: string }>(
+        sql("SELECT roast_id, input_json FROM roast_save_requests WHERE request_id = ?", key));
+      if (!prior) return null;
+      if (!prior.roast_id || prior.input_json !== payload)
+        throw new RoastBookError("INVALID_ACTION", "This save ID has already been used.");
+      return roast(prior.roast_id);
+    };
+    const previous = await replay();
+    if (previous) return previous;
+    try {
+      const { id, guard, statements } = await prepare();
+      await store.batch([
+        ...statements,
+        sql(`INSERT INTO roast_save_requests (request_id, roast_id, input_json, valid)
+             VALUES (?, ?, ?, ${guard.sql})`, key, id, payload, ...guard.values),
+      ]);
+      return roast(id);
+    } catch (error) {
+      const concurrent = await replay();
+      if (concurrent) return concurrent;
+      if (String(error).includes("roast_save_current") || String(error).includes("roast_record_history.roast_id"))
+        throw new RoastBookError("INVALID_ACTION", "The plan or roast changed. Reload before saving.");
+      throw error;
+    }
+  };
+
+  const checkWeight = (green: number | null, roasted: number | null) => {
+    if (roasted !== null && green !== null && roasted >= green)
+      throw new RoastBookError("INVALID_ACTION", `Roasted weight must be less than ${green} g.`);
+  };
+
+  const correction = (was: RoastRecord, expected: number | undefined, at: string, changes: Statement[]) => {
+    const revision = was.revision ?? 0;
+    if (expected !== undefined && expected !== revision)
+      throw new RoastBookError("INVALID_ACTION", "This roast changed. Reload before saving.");
+    const statements = changes.length ? [
+      sql(`INSERT INTO roast_record_history (roast_id, revision, recorded_at, previous_json)
+        VALUES (?, ?, ?, json_set(?, '$.rawColours', (
+          SELECT json_group_array(json_object('id', id, 'value', value, 'scale', scale, 'device', device,
+            'form', sample_form, 'measuredAt', measured_at, 'source', source_classification))
+          FROM roast_colour_measurements WHERE roast_id = ?)))`,
+        was.id, revision, at, JSON.stringify(was), was.id),
+      ...changes,
+      sql("UPDATE roast_core SET record_revision = record_revision + 1 WHERE roast_id = ? AND record_revision = ?", was.id, revision),
+    ] : [];
+    return {
+      id: was.id, statements,
+      guard: sql("EXISTS (SELECT 1 FROM roast_core WHERE roast_id = ? AND record_revision = ?)",
+        was.id, revision + Number(changes.length > 0)),
+    };
+  };
+
+  const roasters = createRoasterRepository(store);
+  const context = async (roasterId: string, input: SheetContext) => {
+    const machine = (await roasters.list()).find(m => m.id === roasterId);
+    if (!machine || machine.configRevision !== input.configRevision)
+      throw new RoastBookError("INVALID_ACTION", "Controller settings changed. Review the current configuration.");
+    const slot = machine.sizes.find(s => s.slotId === input.slotId);
+    if (input.slotId !== null && !slot)
+      throw new RoastBookError("INVALID_ACTION", "Select a current slot for this roaster or leave the batch unassigned.");
+    return { ...input, nominalGrams: slot?.grams ?? null, machine: snapshotMachine(machine) };
+  };
+
+  const planSheet = async (fields: PlanFields) => {
+    if (!fields.sheet) {
+      if (needsTypedSheet(fields.rows)) throw new RoastBookError("INVALID_ACTION", "Include the manual sheet and controller revision.");
+      return null;
+    }
+    const sheet = await context(fields.roasterId, fields.sheet);
+    const { errors } = validateManualSheet(sheet.machine, fields.rows, fields.chargeC, sheet.maxDropC);
+    if (errors.length) throw new RoastBookError("INVALID_ACTION", errors.join(" "));
+    return JSON.stringify(sheet);
+  };
+
+  const coreValues = (fields: RoastRecordFields, was: RoastRecord) => [
+    fields.chargeGrams, fields.roastedGrams, fields.chargeC, fields.dropTempC,
+    Number(was.dryEndSeconds !== fields.dryEndSeconds), fields.dryEndSeconds,
     fields.notes, fields.sourceKind, JSON.stringify(fields.sourceRows), JSON.stringify(fields.rows),
   ] as const;
 
@@ -322,32 +462,40 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       const id = newId("plan");
       await store.batch([sql(
         `INSERT INTO roast_plans (id, lot_id, roaster_id, grams, planned_for, source_kind, source_roast_id,
-          source_rows_json, charge_c, rows_json, roast_id, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          source_rows_json, charge_c, rows_json, roast_id, updated_at, sheet_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
         id, fields.lotId, fields.roasterId, fields.grams, fields.plannedFor, fields.sourceKind, fields.sourceRoastId,
-        JSON.stringify(fields.sourceRows), fields.chargeC, JSON.stringify(fields.rows), now(),
+        JSON.stringify(fields.sourceRows), fields.chargeC, JSON.stringify(fields.rows), now(), await planSheet(fields),
       )]);
       return plan(id);
     },
 
     savePlan: async (id: string, fields: PlanFields): Promise<Plan> => {
       const was = await plan(id);
+      if (was.sheet && (!fields.sheet || fields.revision === undefined))
+        throw new RoastBookError("INVALID_ACTION", "Reload to preserve the manual sheet.");
+      if (fields.revision !== undefined && fields.revision !== was.revision)
+        throw new RoastBookError("INVALID_ACTION", "This plan changed. Reload before editing.");
       if (was.roastId !== null) throw new RoastBookError("INVALID_ACTION", "This plan is locked. Its roast is recorded.");
       await requireLotAndRoaster(fields.lotId, fields.roasterId);
       await store.batch([sql(
         `UPDATE roast_plans SET lot_id = ?, roaster_id = ?, grams = ?, planned_for = ?, source_kind = ?, source_roast_id = ?,
-          source_rows_json = ?, charge_c = ?, rows_json = ?, updated_at = ? WHERE id = ?`,
+          source_rows_json = ?, charge_c = ?, rows_json = ?, updated_at = ?, sheet_json = ?, revision = revision + 1 WHERE id = ? AND roast_id IS NULL AND revision = ?`,
         fields.lotId, fields.roasterId, fields.grams, fields.plannedFor, fields.sourceKind, fields.sourceRoastId,
-        JSON.stringify(fields.sourceRows), fields.chargeC, JSON.stringify(fields.rows), now(), id,
+        JSON.stringify(fields.sourceRows), fields.chargeC, JSON.stringify(fields.rows), now(), await planSheet(fields), id, was.revision!,
       )]);
-      return plan(id);
+      const saved = await plan(id);
+      if (saved.roastId !== null || saved.revision !== was.revision! + 1 || saved.chargeC !== fields.chargeC ||
+          JSON.stringify(saved.rows) !== JSON.stringify(fields.rows))
+        throw new RoastBookError("INVALID_ACTION", "This plan changed. Reload before editing.");
+      return saved;
     },
 
     roast,
 
     /** Recorded roasts, or with `drafts` the quick-recorded ones still pending. */
     roasts: async (filter: { lotId?: string; drafts?: boolean } = {}): Promise<RoastSummary[]> => {
-      const status = filter.drafts === true ? "r.status = 'DRAFT'" : "r.status != 'DRAFT'";
+      const status = filter.drafts === true ? "r.status = 'DRAFT'" : "r.status NOT IN ('DRAFT', 'ABORTED')";
       return (filter.lotId === undefined
         ? await store.all<RoastRow>(sql(`${SELECT_ROAST} WHERE ${status} ${ORDER}`))
         : await store.all<RoastRow>(sql(`${SELECT_ROAST} WHERE ${status} AND rc.green_lot_id = ? ${ORDER}`, filter.lotId))
@@ -357,61 +505,170 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
     /**
      * Quick record: a draft with its lot, green weight and time. The charge comes
      * off the lot's stock, and the plan, if there is one, is locked in the same
-     * write. The as-roasted sheet starts from the plan.
+     * write. Keep the source separate until execution has been reviewed.
      */
-    createRoast: async (request: CreateRoastRecordRequest): Promise<RoastRecord> => {
+    createRoast: (request: CreateRoastRecordRequest) => write(request.requestId, ["create", request], async () => {
       await requireLotAndRoaster(request.lotId, request.roasterId);
       const from = request.planId === null ? null : await plan(request.planId);
-      if (from?.roastId) throw new RoastBookError("INVALID_ACTION", "This plan is locked. Its roast is recorded.");
-      const last = await store.first<{ n: number | null }>(sql("SELECT MAX(CAST(batch AS INTEGER)) AS n FROM roast_core"));
-      const batch = String((last?.n ?? 0) + 1).padStart(2, "0");
+      if (from) {
+        if (from.roastId || from.lotId !== request.lotId || from.roasterId !== request.roasterId ||
+            request.planRevision !== from.revision)
+          throw new RoastBookError("INVALID_ACTION", "This plan is locked, changed or for another roast. Reload or record without a plan.");
+        if (from.grams !== request.chargeGrams && !request.confirmWeightDifference)
+          throw new RoastBookError("INVALID_ACTION", "Confirm the different weight or record without a plan.");
+      }
+      let sheet = from?.sheet;
+      if (sheet) {
+        await context(request.roasterId, sheet);
+        if (request.slotId !== undefined && request.slotId !== sheet.slotId)
+          throw new RoastBookError("INVALID_ACTION", "The slot differs from the selected plan.");
+      } else if (request.slotId || request.objective) {
+        const machine = await roasters.get(request.roasterId);
+        sheet = await context(request.roasterId, {
+          version: 2, slotId: request.slotId ?? null, notes: "", experimental: false, maxDropC: null,
+          objective: request.objective ?? null, configRevision: machine.configRevision!,
+        });
+      }
       const id = newId("roast");
       const at = now();
-      await store.batch([
-        sql("INSERT INTO roasts (id, status) VALUES (?, 'DRAFT')", id),
-        sql(
-          `INSERT INTO roast_core (roast_id, batch, roast_date, roasted_at, green_lot_id, roaster_id, green_in_grams,
-            charge_temp_c, notes, sheet_source_kind, sheet_source_rows_json, as_roasted_rows_json, plan_id,
-            source_classification, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, 'MANUALLY_ATTESTED_REAL', ?)`,
-          id, batch, request.roastDate, request.roastedAt, request.lotId, request.roasterId, request.chargeGrams,
-          from?.chargeC ?? null, from === null ? null : "PLAN", from === null ? null : JSON.stringify(from.rows),
-          from === null ? null : JSON.stringify(from.rows.map((row) => ({ ...row, why: "" }))), from?.id ?? null, at,
-        ),
-        sql("INSERT INTO empirical_roasts (roast_id, source_classification, execution, corrections_json) VALUES (?, 'MANUALLY_ATTESTED_REAL', NULL, '[]')", id),
-        ...(from === null
-          ? []
-          : [sql("UPDATE roast_plans SET roast_id = ?, updated_at = ? WHERE id = ? AND roast_id IS NULL", id, at, from.id)]),
-        sql("UPDATE machines SET last_used_at = ? WHERE id = ?", at, request.roasterId),
-      ]);
-      return roast(id);
-    },
+      const evidence = ExecutionEvidenceSchema.parse({
+        version: 1, mode: "UNKNOWN", states: { chargeGrams: "CONFIRMED" }, observations: [],
+        plannedChargeC: from?.chargeC ?? null, planRevision: from?.revision ?? null,
+        reviewedAt: null, weightReview: false, dryEndCleared: false,
+      });
+      return {
+        id,
+        guard: from ? sql("EXISTS (SELECT 1 FROM roast_plans WHERE id = ? AND roast_id = ? AND revision = ?)",
+          from.id, id, from.revision!) : sql("1"),
+        statements: [
+          sql("INSERT INTO roasts (id, status) VALUES (?, 'DRAFT')", id),
+          sql(
+            `INSERT INTO roast_core (roast_id, batch, roast_date, roasted_at, green_lot_id, roaster_id, green_in_grams,
+              notes, sheet_source_kind, sheet_source_rows_json, as_roasted_rows_json, plan_id, execution_json, sheet_json, intended_grams,
+              source_classification, created_at)
+             VALUES (?, (SELECT printf('%02d', COALESCE(MAX(CAST(batch AS INTEGER)), 0)+1) FROM roast_core),
+               ?, ?, ?, ?, ?, '', ?, ?, '[]', ?, ?, ?, ?, 'MANUALLY_ATTESTED_REAL', ?)`,
+            id, request.roastDate, request.roastedAt, request.lotId, request.roasterId, request.chargeGrams,
+            from ? "PLAN" : null, from ? JSON.stringify(from.rows) : null, from?.id ?? null, JSON.stringify(evidence),
+            sheet ? JSON.stringify(sheet) : null, from?.grams ?? sheet?.nominalGrams ?? null, at,
+          ),
+          sql("INSERT INTO empirical_roasts (roast_id, source_classification, execution, corrections_json) VALUES (?, 'MANUALLY_ATTESTED_REAL', NULL, '[]')", id),
+          ...(from ? [sql("UPDATE roast_plans SET roast_id = ?, updated_at = ? WHERE id = ? AND roast_id IS NULL AND revision = ?",
+            id, at, from.id, from.revision!)] : []),
+          sql("UPDATE machines SET last_used_at = ? WHERE id = ?", at, request.roasterId),
+        ],
+      };
+    }),
 
-    saveRoast: async (id: string, { finish, ...fields }: SaveRoastRecordRequest): Promise<RoastRecord> => {
+    saveRoast: (id: string, request: SaveRoastRecordRequest) => write(request.requestId, ["record", id, request], async () => {
       const was = await roast(id);
       const at = now();
-      await store.batch([
-        sql(
-          `UPDATE roast_core SET green_in_grams = ?, roasted_out_grams = ?, charge_temp_c = ?, drop_temp_c = ?,
-            dry_end_seconds = ?, notes = ?, sheet_source_kind = ?, sheet_source_rows_json = ?, as_roasted_rows_json = ?
-           WHERE roast_id = ?`,
-          ...coreValues(fields), id,
-        ),
-        ...milestoneStatements(id, was, fields, at),
-        ...colourStatements(id, was, fields, at),
+      const linked = was.planId ? await plan(was.planId) : null;
+      const { finish, review, revision, confirmWeightDifference, ...fields } = request;
+      checkWeight(fields.chargeGrams, fields.roastedGrams);
+      const previous = was.evidence;
+      if (review && revision === undefined && was.revision !== 0)
+        throw new RoastBookError("INVALID_ACTION", "Reload this roast to review the current revision.");
+      if (previous?.reviewedAt && (!review || revision === undefined))
+        throw new RoastBookError("INVALID_ACTION", "Reload to preserve the reviewed execution.");
+      const mode = review?.mode ?? "UNKNOWN";
+      if ((mode === "FOLLOWED" || mode === "CHANGED") && (!linked || linked.roastId !== id))
+        throw new RoastBookError("INVALID_ACTION", "Confirm only the linked plan.");
+      if (linked) {
+        fields.sourceKind = "PLAN";
+        fields.sourceRows = linked.rows;
+      }
+      const exceptions = conflictsWithSheet(fields.sourceRows, review?.observations ?? []);
+      const edited = fields.rows.length > 0 && changedInstructions(fields.sourceRows, fields.rows);
+      if (review?.observations.some(o => o.stepId && !fields.sourceRows.some(row => row.id === o.stepId)))
+        throw new RoastBookError("INVALID_ACTION", "Choose an instruction on the saved sheet.");
+      if (mode === "FOLLOWED") {
+        if (exceptions) throw new RoastBookError("INVALID_ACTION", "Confirm the remaining instructions using Followed with changes.");
+        if (edited)
+          throw new RoastBookError("INVALID_ACTION", "Review the recorded changes before confirming the plan.");
+        // Cues belong to the sheet. Only observations carry actual intervention times.
+        if (!fields.rows.length) fields.rows = fields.sourceRows.map(row => ({ ...row, why: "" }));
+      }
+      if (mode === "CHANGED") {
+        if (!edited && !exceptions)
+          throw new RoastBookError("INVALID_ACTION", "Record the changed settings or select partial coverage.");
+        if (edited && conflictsWithSheet(fields.rows, review?.observations ?? []))
+          throw new RoastBookError("INVALID_ACTION", "Check the conflicting observation and edited setting.");
+        if (!edited && exceptions) {
+          // Sparse observations stay separate. Never persist a merged plan as actual readings.
+          fields.rows = [];
+        }
+      }
+      if (review?.completeManualSheet && (!fields.rows.length || linked || mode !== "PARTIAL"))
+        throw new RoastBookError("INVALID_ACTION", "Confirm only a manually entered sheet.");
+      const evidence = ExecutionEvidenceSchema.parse({
+        method: review?.method, program: review?.method === "PROGRAM" ? review.program : undefined,
+        version: 1, mode, states: { ...previous?.states, ...review?.states },
+        observations: review?.observations ?? previous?.observations ?? [],
+        completeManualSheet: !linked && mode === "PARTIAL" && review?.completeManualSheet === true,
+        sourceRefs: review?.sourceRefs ?? previous?.sourceRefs,
+        plannedChargeC: previous?.plannedChargeC ?? linked?.chargeC ?? null,
+        planRevision: previous?.planRevision ?? linked?.revision ?? null,
+        reviewedAt: previous?.reviewedAt ?? null,
+        dryEndCleared: fields.dryEndSeconds === null && (was.dryEndSeconds !== null || previous?.dryEndCleared === true),
+        weightReview: !!linked && fields.chargeGrams !== linked.grams && !confirmWeightDifference &&
+          (was.chargeGrams !== fields.chargeGrams || previous?.weightReview === true),
+      });
+      const extra = {
+        dryEndTempC: fields.dryEndTempC === undefined ? was.dryEndTempC : fields.dryEndTempC,
+        firstCrackTempC: fields.firstCrackTempC === undefined ? was.firstCrackTempC : fields.firstCrackTempC,
+        turningPointSeconds: fields.turningPointSeconds === undefined ? was.turningPointSeconds : fields.turningPointSeconds,
+        turningPointTempC: fields.turningPointTempC === undefined ? was.turningPointTempC : fields.turningPointTempC,
+      };
+      const measured = { ...fields, ...extra };
+      for (const key of ["chargeC","chargeGrams","roastedGrams","dropTempC","firstCrackSeconds","dryEndSeconds",
+        "dropSeconds","dryEndTempC","firstCrackTempC","turningPointTempC","turningPointSeconds"] as const) {
+        if (measured[key] == null) delete evidence.states[key];
+        else if (evidence.states[key] === "COPIED")
+          throw new RoastBookError("INVALID_ACTION", "Keep copied values in the plan until confirmed or estimated.");
+        else if (measured[key] !== was[key] && !review?.states[key]) evidence.states[key] = "UNKNOWN";
+      }
+      for (const key of ["bean", "ground"] as const) {
+        if (fields.colour[key] === null) delete evidence.states[key];
+        else if (evidence.states[key] === "COPIED")
+          throw new RoastBookError("INVALID_ACTION", "Confirm or estimate the colour measurement.");
+        else if (fields.colour[key] !== was.colour[key] && !review?.states[key]) evidence.states[key] = "UNKNOWN";
+      }
+      const changed = JSON.stringify(evidence) !== JSON.stringify(previous) ||
+        Object.entries(measured).some(([key, value]) => key !== "requestId" &&
+          JSON.stringify(was[key as keyof RoastRecord]) !== JSON.stringify(value));
+      if (review && changed) evidence.reviewedAt = at;
+      return correction(was, revision, at, [
+        ...(changed ? [
+          sql(`UPDATE roast_core SET green_in_grams = ?, roasted_out_grams = ?, charge_temp_c = ?, drop_temp_c = ?,
+            dry_end_seconds = CASE WHEN ? THEN ? ELSE dry_end_seconds END, notes = ?, sheet_source_kind = ?, sheet_source_rows_json = ?, as_roasted_rows_json = ?,
+            dry_end_temp_c = ?, first_crack_temp_c = ?, turning_point_seconds = ?, turning_point_temp_c = ?, execution_json = ?
+            WHERE roast_id = ?`, ...coreValues(fields, was), extra.dryEndTempC ?? null, extra.firstCrackTempC ?? null,
+            extra.turningPointSeconds ?? null, extra.turningPointTempC ?? null, JSON.stringify(evidence), id),
+          ...milestoneStatements(id, was, fields, at),
+          ...colourStatements(id, was, fields, at),
+        ] : []),
         ...(finish && was.draft ? [sql("UPDATE roasts SET status = 'RESTING' WHERE id = ? AND status = 'DRAFT'", id)] : []),
       ]);
-      return roast(id);
-    },
+    }),
 
-    /** Weighed after cooling, on its own so the pending list can save it as it is typed. */
-    saveRoastedWeight: async (id: string, roastedGrams: number | null): Promise<RoastRecord> => {
-      const was = await roast(id);
-      if (roastedGrams !== null && was.chargeGrams !== null && roastedGrams >= was.chargeGrams)
-        throw new RoastBookError("INVALID_ACTION", `Roasted weight must be less than ${was.chargeGrams} g.`);
-      await store.batch([sql("UPDATE roast_core SET roasted_out_grams = ? WHERE roast_id = ?", roastedGrams, id)]);
-      return roast(id);
-    },
+    saveRoastedWeight: (id: string, roastedGrams: number | null, requestId?: string, revision?: number) =>
+      write(requestId, ["weight", id, roastedGrams, revision], async () => {
+        const was = await roast(id);
+        if (was.evidence?.reviewedAt && revision === undefined)
+          throw new RoastBookError("INVALID_ACTION", "Reload this roast before changing its weight.");
+        checkWeight(was.chargeGrams, roastedGrams);
+        const evidence = was.evidence ? structuredClone(was.evidence) : {
+          version: 1, mode: "UNKNOWN", states: {} as Record<string, string>, observations: [],
+          planRevision: null, plannedChargeC: null, reviewedAt: null, dryEndCleared: false, weightReview: false,
+        };
+        if (roastedGrams === null) delete evidence.states.roastedGrams;
+        else evidence.states.roastedGrams = "CONFIRMED";
+        return correction(was, revision, now(), was.roastedGrams === roastedGrams ? [] : [
+          sql("UPDATE roast_core SET roasted_out_grams = ?, execution_json = ? WHERE roast_id = ?",
+            roastedGrams, JSON.stringify(evidence), id),
+        ]);
+      }),
 
     /**
      * Deletes a roast and everything recorded about it. Its charge goes back
@@ -438,6 +695,7 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
         sql("DELETE FROM roast_source_attestations WHERE roast_id = ?", id),
         sql("DELETE FROM roast_work_items WHERE roast_id = ?", id),
         sql("DELETE FROM empirical_roasts WHERE roast_id = ?", id),
+        sql("UPDATE roast_save_requests SET input_json = '' WHERE roast_id = ?", id),
         sql("DELETE FROM roast_core WHERE roast_id = ?", id),
         sql("DELETE FROM roasts WHERE id = ?", id),
       ]);

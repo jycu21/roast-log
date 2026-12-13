@@ -1,41 +1,41 @@
 import { describe, expect, it } from "vitest";
 import {
   clampPanelWidth,
-  dtr,
+  dtrFraction,
   filledSquares,
   restDays,
   sca104Score,
   stockGrams,
-  weightLoss,
+  weightLossFraction,
 } from "./maths";
 
 describe("dtr", () => {
   it("is (drop - FC) / drop", () => {
     // R-044: FC 8:40, drop 9:50
-    expect(dtr(520, 590)).toBeCloseTo(70 / 590, 10);
+    expect(dtrFraction(520, 590)).toBeCloseTo(70 / 590, 10);
   });
 
   it("is null when either time is missing", () => {
-    expect(dtr(null, 590)).toBeNull();
-    expect(dtr(520, null)).toBeNull();
+    expect(dtrFraction(null, 590)).toBeNull();
+    expect(dtrFraction(520, null)).toBeNull();
   });
 
   it("is null when drop is not after first crack", () => {
-    expect(dtr(590, 590)).toBeNull();
-    expect(dtr(600, 590)).toBeNull();
-    expect(dtr(0, 0)).toBeNull();
+    expect(dtrFraction(590, 590)).toBeNull();
+    expect(dtrFraction(600, 590)).toBeNull();
+    expect(dtrFraction(0, 0)).toBeNull();
   });
 });
 
 describe("weightLoss", () => {
   it("is (charge - roasted) / charge", () => {
-    expect(weightLoss(1000, 862)).toBeCloseTo(0.138, 10);
+    expect(weightLossFraction(1000, 862)).toBeCloseTo(0.138, 10);
   });
 
   it("is null when either weight is missing or charge is not positive", () => {
-    expect(weightLoss(null, 862)).toBeNull();
-    expect(weightLoss(1000, null)).toBeNull();
-    expect(weightLoss(0, 0)).toBeNull();
+    expect(weightLossFraction(null, 862)).toBeNull();
+    expect(weightLossFraction(1000, null)).toBeNull();
+    expect(weightLossFraction(0, 0)).toBeNull();
   });
 });
 

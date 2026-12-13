@@ -1,3 +1,4 @@
+import { dtrFraction, percentage, weightLossFraction } from "../../shared/lib/roast-ratios";
 import type { RoastEvent } from "../../shared/api/contracts";
 import { canonicalEventFor } from "./roast-event";
 
@@ -40,14 +41,7 @@ export const deriveRoastMetrics = (
       ? dropSeconds - firstCrackSeconds
       : null;
   const totalSeconds = dropSeconds !== null && dropSeconds > 0 ? dropSeconds : null;
-  const weightLossPct =
-    facts.greenInGrams !== null &&
-    facts.roastedOutGrams !== null &&
-    facts.greenInGrams > 0 &&
-    facts.roastedOutGrams > 0 &&
-    facts.roastedOutGrams <= facts.greenInGrams
-      ? ((facts.greenInGrams - facts.roastedOutGrams) / facts.greenInGrams) * 100
-      : null;
+  const weightLossPct = percentage(weightLossFraction(facts.greenInGrams, facts.roastedOutGrams));
   const deltaBtC =
     facts.firstCrackTempC !== null && facts.dropTempC !== null
       ? facts.dropTempC - facts.firstCrackTempC
@@ -63,10 +57,7 @@ export const deriveRoastMetrics = (
       weightLossPct,
       developmentSeconds,
       totalSeconds,
-      dtrPct:
-        developmentSeconds !== null && totalSeconds !== null
-          ? (developmentSeconds / totalSeconds) * 100
-          : null,
+      dtrPct: percentage(dtrFraction(firstCrackSeconds, dropSeconds)),
       deltaBtC,
     },
   };

@@ -27,7 +27,7 @@ export const milestoneOf = (row: Pick<RunSheetRow, "stage" | "milestone">): keyo
 export const plannedMilestones = (rows: readonly RunSheetRow[], actualFirstCrack: number | null): Milestones => {
   const at = (key: keyof Milestones) => {
     const row = rows.find((r) => milestoneOf(r) === key);
-    return row === undefined ? null : resolveSheetTime(row.time, actualFirstCrack);
+    return row === undefined ? null : row.targetSeconds ?? resolveSheetTime(row.time, actualFirstCrack);
   };
   return { dryEndSeconds: at("dryEndSeconds"), firstCrackSeconds: at("firstCrackSeconds"), dropSeconds: at("dropSeconds") };
 };

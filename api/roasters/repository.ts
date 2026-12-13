@@ -1,3 +1,5 @@
+import { needsTypedSheet, validateManualSheet } from "../../src/entities/run-sheet/manual-sheet";
+import { isReachable } from "../../src/entities/roast/machine";
 import type {
   Roaster,
   RoasterControl,
@@ -52,28 +54,30 @@ export class RoasterError extends Error {
   }
 }
 
-interface MachineRow { id: string; name: string; config_key: string | null; last_used_at: string | null }
+interface MachineRow { config_revision: number; bt_probe: string | null; controls_verified: number; id: string; name: string; config_key: string | null; last_used_at: string | null }
 interface ControlRow {
+  allowed_json: string | null;
   id: string; machine_id: string; name: string; unit: string;
   min_value: number | null; max_value: number | null; step: number;
 }
-interface SizeRow { machine_id: string; grams: number; charge_c: number | null; rows_json: string | null }
+interface SizeRow { slot_id: string; machine_id: string; grams: number; charge_c: number | null; rows_json: string | null }
 
 const toControl = (row: ControlRow): RoasterControl => ({
+  ...(row.allowed_json ? { allowed: JSON.parse(row.allowed_json) } : {}),
   id: row.id, name: row.name, unit: row.unit, min: row.min_value, max: row.max_value, step: row.step,
 });
 
 const toSize = (row: SizeRow): RoasterSize => ({
-  grams: row.grams,
+  slotId: row.slot_id, grams: row.grams,
   chargeC: row.charge_c,
   rows: row.rows_json === null ? null : (JSON.parse(row.rows_json) as RoasterSize["rows"]),
 });
 
 const insertControl = (machineId: string, position: number, control: Omit<RoasterControl, "id">, id: string) =>
   sql(
-    `INSERT INTO machine_controls (id, machine_id, position, name, unit, min_value, max_value, step)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    id, machineId, position, control.name, control.unit, control.min, control.max, control.step,
+    `INSERT INTO machine_controls (id, machine_id, position, name, unit, min_value, max_value, step, allowed_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, machineId, position, control.name, control.unit, control.min, control.max, control.step, control.allowed ? JSON.stringify(control.allowed) : null,
   );
 
 export const createRoasterRepository = (store: Store) => {
@@ -96,7 +100,7 @@ export const createRoasterRepository = (store: Store) => {
           insertControl(machine.id, position, control, `${machine.id}:${control.name.toLowerCase()}`)),
         ...sizes.map(({ grams }) =>
           sql(
-            "INSERT OR IGNORE INTO machine_batch_sizes (machine_id, grams, charge_c, rows_json) VALUES (?, ?, NULL, NULL)",
+            "INSERT OR IGNORE INTO machine_batch_sizes (machine_id, grams, charge_c, rows_json, slot_id) VALUES (?, ?, NULL, NULL, lower(hex(randomblob(16))))",
             machine.id, grams,
           )),
         sql("UPDATE machines SET roaster_seeded = 1 WHERE id = ? AND roaster_seeded = 0", machine.id),
@@ -107,13 +111,14 @@ export const createRoasterRepository = (store: Store) => {
   const list = async (): Promise<Roaster[]> => {
     await seed();
     const [machines, controls, sizes] = await Promise.all([
-      store.all<MachineRow>(sql("SELECT id, name, config_key, last_used_at FROM machines WHERE active = 1 ORDER BY rowid")),
+      store.all<MachineRow>(sql("SELECT id, name, config_key, last_used_at, bt_probe, controls_verified, config_revision FROM machines WHERE active = 1 ORDER BY rowid")),
       store.all<ControlRow>(sql("SELECT * FROM machine_controls ORDER BY machine_id, position")),
       store.all<SizeRow>(sql("SELECT * FROM machine_batch_sizes ORDER BY machine_id, grams DESC")),
     ]);
     return machines.map((machine) => ({
       id: machine.id,
       name: machine.name,
+      configRevision: machine.config_revision, btProbe: machine.bt_probe, verified: machine.controls_verified === 1,
       lastUsedAt: machine.last_used_at,
       controls: controls.filter((c) => c.machine_id === machine.id).map(toControl),
       sizes: sizes.filter((s) => s.machine_id === machine.id).map(toSize),
@@ -140,20 +145,37 @@ export const createRoasterRepository = (store: Store) => {
     return get(id);
   };
 
-  const saveControls = async (machineId: string, { controls }: SaveControlsRequest): Promise<Roaster> => {
-    await get(machineId);
+  const saveControls = async (machineId: string, request: SaveControlsRequest): Promise<Roaster> => {
+    const current = await get(machineId);
+    if (request.configRevision !== undefined && current.configRevision !== request.configRevision)
+      throw new RoasterError("INVALID_ACTION", "Reload the current controller configuration.");
+    const { controls } = request;
+    const ids = new Set<string>();
+    for (const control of controls) {
+      if (control.id && (ids.has(control.id) || !current.controls.some(c => c.id === control.id)))
+        throw new RoasterError("INVALID_ACTION", "Use distinct controls from this roaster.");
+      if (control.id) ids.add(control.id);
+      if (control.allowed?.some(value => !isReachable({ ...control, increment: control.step }, value)))
+        throw new RoasterError("INVALID_ACTION", "Allowed settings must fit the bounds and step.");
+    }
     const statements: Statement[] = [sql("DELETE FROM machine_controls WHERE machine_id = ?", machineId)];
     controls.forEach((control, position) =>
       statements.push(insertControl(machineId, position, control, control.id ?? crypto.randomUUID())));
+    statements.push(sql("UPDATE machines SET config_revision = config_revision + 1, bt_probe = ?, controls_verified = ? WHERE id = ?",
+      request.btProbe === undefined ? current.btProbe ?? null : request.btProbe, Number(request.verified === true), machineId));
     await store.batch(statements);
     return get(machineId);
   };
 
   const saveSize = async (machineId: string, grams: number, size: SaveSizeRequest): Promise<Roaster> => {
-    await get(machineId);
+    const machine = await get(machineId);
+    if (size.rows && needsTypedSheet(size.rows)) {
+      const { errors } = validateManualSheet(machine, size.rows, size.chargeC, null);
+      if (errors.length) throw new RoasterError("INVALID_ACTION", errors[0]!);
+    }
     await store.batch([
       sql(
-        `INSERT INTO machine_batch_sizes (machine_id, grams, charge_c, rows_json) VALUES (?, ?, ?, ?)
+        `INSERT INTO machine_batch_sizes (machine_id, grams, charge_c, rows_json, slot_id) VALUES (?, ?, ?, ?, lower(hex(randomblob(16))))
          ON CONFLICT (machine_id, grams) DO UPDATE SET charge_c = excluded.charge_c, rows_json = excluded.rows_json`,
         machineId, grams, size.chargeC, size.rows === null ? null : JSON.stringify(size.rows),
       ),

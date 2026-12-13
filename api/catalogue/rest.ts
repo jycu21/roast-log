@@ -13,6 +13,7 @@ import {
   type Machine,
 } from "../../src/entities/roast/machine";
 import {
+  FIRST_ROAST_HEURISTICS,
   InvalidPlanningActionError,
   PlanningNotFoundError,
   resolvePlanOperation,
@@ -361,6 +362,16 @@ export const createCatalogueRestHandler = (
         return json(
           ResolvePlanResponseSchema.parse(
             resolvePlanOperation({
+              // Keep the historical reference reader, but stop before a green
+              // decision or a measurement-based history vote can run.
+              heuristics: {
+                "generic-v1": {
+                  ...FIRST_ROAST_HEURISTICS["generic-v1"]!,
+                  choose: () => {
+                    throw new InvalidPlanningActionError("Unsupported policy. Use Plan to choose a reference or write a manual sheet.");
+                  },
+                },
+              },
               request: {
                 machineBatchProfileId: parsed.data.machineBatchProfileId,
                 greenLotId: parsed.data.greenLotId,

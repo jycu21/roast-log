@@ -1,3 +1,4 @@
+import { referencePlan } from "../src/test/reference-plan";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -124,14 +125,7 @@ describe("the local service", () => {
     const context = (await app.call("GET", "/roasts/context")).body as never as RoastContext;
     const lotId = context.lots.find((lot) => lot.name === "Kenya Kiambu AA")!.id;
 
-    /* -- resolve a plan against the real profile and lot ------------------- */
-    const resolved = (
-      await app.call("POST", "/plans/resolve", {
-        machineBatchProfileId: profileId,
-        greenLotId: lotId,
-        cupGoal: "OMNI",
-      })
-    ).body as never as ResolvePlanResponse;
+    const resolved = referencePlan(lotId, profileId);
     expect(resolved.status).toBe("RESOLVED");
 
     const accepted: AcceptedRoastPlanSnapshot = {
@@ -339,35 +333,14 @@ describe("the local service", () => {
       .body as never as MachineBatchProfileSummary[])
       .find((profile) => profile.nominalBatchSizeG === 800)!.id;
 
-    /**
-     * THE INVARIANT THIS WHOLE TASK EXISTS FOR.
-     *
-     * The lot the screen reads and the lot the planner reads are the same row,
-     * so the plan's own record of what it used must quote the numbers back.
-     */
-    const featuresFor = async () => {
-      const resolved = (
-        await app.call("POST", "/plans/resolve", {
-          machineBatchProfileId: profileId,
-          greenLotId: lotId,
-          cupGoal: "OMNI",
-        })
-      ).body as never as ResolvePlanResponse;
-      expect(resolved.status).toBe("RESOLVED");
-      return {
-        used: Object.fromEntries(
-          resolved.decision.featuresUsed.map((feature) => [feature.name, feature.value]),
-        ),
-        // The bands generic-v1 filed those measurements under. Asserted as
-        // "unchanged across a restart", never as a particular recommendation.
-        rows: [...resolved.decision.chargeRows, ...resolved.decision.earlyEnergyRows].map(
-          (row) => `${row.signal}:${row.band ?? "none"}:${row.step}`,
-        ),
-      };
+    const checkRetired = async () => {
+      const result = await app.call("POST", "/plans/resolve", {
+        machineBatchProfileId: profileId, greenLotId: lotId, cupGoal: "OMNI",
+      });
+      expect(result.response.status).toBe(422);
+      expect(result.body).toMatchObject({ error: { message: expect.stringContaining("Use Plan") } });
     };
-
-    const before = await featuresFor();
-    expect(before.used).toMatchObject({ densityGramsPerLitre: 842, moisturePct: 10.4 });
+    await checkRetired();
 
     /* -- a hard reload is a fresh read; a restart is a fresh process -------- */
     const readLot = async () =>
@@ -390,13 +363,7 @@ describe("the local service", () => {
 
     const afterReload = await readLot();
     expect(afterReload).toEqual(shown);
-    const after = await featuresFor();
-    // Same measurements in, same filing out.
-    expect(after.used).toEqual(before.used);
-    expect(after.rows).toEqual(before.rows);
-    // And what the screen shows IS what the planner consumed.
-    expect(after.used["densityGramsPerLitre"]).toBe(afterReload.densityGramsPerLitre);
-    expect(after.used["moisturePct"]).toBe(afterReload.moisturePct);
+    await checkRetired();
 
     // The lots list agrees with the detail — one row, one authority.
     const listed = ((await app.call("GET", "/lots")).body as never as GreenLotListResponse)
@@ -464,22 +431,9 @@ describe("the local service", () => {
     const profileId = ((await app.call("GET", `/machines/${m10.id}/profiles`))
       .body as never as MachineBatchProfileSummary[])[0]!.id;
 
-    const resolved = (
-      await app.call("POST", "/plans/resolve", {
-        machineBatchProfileId: profileId,
-        greenLotId: lotId,
-        cupGoal: "OMNI",
-      })
-    ).body as never as ResolvePlanResponse;
-
-    // Nothing is invented: an unmeasured lot contributes no feature at all,
-    // rather than a mid band standing in for a measurement nobody took.
-    expect(resolved.decision.featuresUsed.map((feature) => feature.name)).not.toContain(
-      "densityGramsPerLitre",
-    );
-    expect(resolved.decision.featuresUsed.map((feature) => feature.name)).not.toContain(
-      "moisturePct",
-    );
+    expect((await app.call("POST", "/plans/resolve", {
+      machineBatchProfileId: profileId, greenLotId: lotId, cupGoal: "OMNI",
+    })).response.status).toBe(422);
   });
 
   it("keeps inventory that roasts derived when the lot sheet saves", async () => {
@@ -643,10 +597,8 @@ describe("the local service", () => {
         })
       ).body as never as ResolvePlanResponse;
 
-    const first = await resolve();
-    expect(first.status).toBe("RESOLVED");
-    // Nothing to copy yet: this coffee has never been roasted on this profile.
-    expect(first.basis.kind).toBe("GREEN_RULE_ONLY");
+    const first = referencePlan(lotId, profileId);
+    expect(first.basis.kind).toBe("COPIED_FROM_REFERENCE");
 
     const accepted: AcceptedRoastPlanSnapshot = {
       resolution: first,
@@ -739,7 +691,7 @@ describe("the local service", () => {
       kind: "COPIED_FROM_REFERENCE",
       sourceRoastId: fixture.roastId,
     });
-    expect(next.sameLotPlanBasis).toMatchObject({ sourceRoastId: fixture.roastId });
+    expect(next.sameLotPlanBasis).toMatchObject({ sourceRoastId: fixture.roastId, sequenceBasis: "PLANNED" });
     expect(next.sameLotHistory).toEqual([
       expect.objectContaining({
         roastId: fixture.roastId,
@@ -901,24 +853,12 @@ describe("the local service", () => {
 
     /* -- 1. A Honey the operator has roasted before, on this profile -------- */
     const honeyLotId = await newLot("Ethiopia Worka", "Honey", 818, 10.5);
-    const honeyPlan = (await resolve(honeyLotId)).body as never as ResolvePlanResponse;
-    expect(honeyPlan.basis.kind).toBe("GREEN_RULE_ONLY");
+    const honeyPlan = referencePlan(honeyLotId, profileId);
     const honeyRoastId = await runRoast(honeyLotId, accept(honeyPlan), "2026-08-20");
 
     /* -- 2. A Red Honey nobody has ever roasted ---------------------------- */
     const redHoneyLotId = await newLot("Costa Rica Sonora", "Red Honey", 812, 10.7);
-    const cold = (await resolve(redHoneyLotId)).body as never as ResolvePlanResponse;
-    expect(cold.basis.kind).toBe("GREEN_RULE_ONLY");
-    // The app knows what it does not know, and says only that.
-    expect(cold.startingPoint).toMatchObject({
-      offerable: true,
-      history: {
-        processLabel: "Red Honey",
-        processRoastedBefore: false,
-        lotRoastedBefore: false,
-      },
-      chosen: null,
-    });
+    expect((await resolve(redHoneyLotId)).response.status).toBe(422);
 
     /* -- 3. The Honey roast is offered, and is the only usable candidate ---- */
     const candidates = (await app.call(

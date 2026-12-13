@@ -637,3 +637,12 @@ body {
   .cell-in:hover { border-bottom-color: #c9c7be; }
   .cell-in:focus { outline: none; border-bottom-color: var(--ink-text); }
 }
+
+.cue-editor, .cue-row { display: grid; gap: 12px; min-width: 0; }
+.cue-row { border-top: 1px solid var(--line); padding: 12px 0; overflow-wrap: anywhere; }
+.cue-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(118px, 100%), 1fr)); }
+.cue-grid label, .cue-row summary { font-size: 14px; display: grid; gap: 5px; min-width: 0; }
+.cue-row summary { display: list-item; cursor: pointer; padding: 6px 0; }
+.cue-grid .in { width: 100%; min-width: 0; box-sizing: border-box; }
+.cue-head { display: flex; justify-content: space-between; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cue-head button { min-width: 40px; min-height: 40px; background: transparent; border: 1px solid var(--line); font-size: 18px; cursor: pointer; }

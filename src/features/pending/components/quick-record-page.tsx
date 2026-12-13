@@ -1,7 +1,7 @@
-import { useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { Lot, Plan, RoastSummary, Roaster } from "../../../shared/api/contracts";
+import type { CreateRoastRecordRequest, Lot, Plan, RoastSummary, Roaster } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { photoTakenAt, uploadable } from "../../../shared/lib/photo";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
@@ -74,6 +74,11 @@ function QuickRecord({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const [slot, setSlot] = useState("");
+  const [planChoice, setPlanChoice] = useState<string>();
+  const attempt = useRef<CreateRoastRecordRequest | null>(null);
+  const busy = useRef(false);
+
   if (offered.length === 0)
     return (
       <>
@@ -84,7 +89,18 @@ function QuickRecord({
     );
 
   const valid = parseGrams(green);
+  const available = plans.filter(p => p.lotId === choice?.lot.id && p.roasterId === roaster.id && p.roastId === null);
+  const automatic = available.length === 1 && !available[0]!.sheet?.experimental && available[0]!.grams === valid ? available[0] : undefined;
+  const selected = planChoice === undefined ? automatic : available.find(p => p.id === planChoice);
+  const needsChoice = available.length > 0 && !selected && planChoice !== "";
+  const changeWeight = (value: string) => {
+    setSlot("");
+    setGreen(value);
+    setPlanChoice(undefined);
+  };
   const pick = (id: string) => {
+    setSlot("");
+    setPlanChoice(undefined);
     setPicked(id);
     const plan = offered.find((q) => q.lot.id === id)?.plan ?? null;
     if (plan !== null) setGreen(String(plan.grams));
@@ -95,16 +111,27 @@ function QuickRecord({
   const save = async () => {
     if (choice === undefined) return setError("Pick the green lot this roast came from.");
     if (valid === null) return setError("Enter a batch weight in grams.");
+    if (needsChoice) return setError("Choose the plan you used or record without one.");
+    if (busy.current) return;
+    busy.current = true;
     setSaving(true);
     setError(null);
     try {
       let id = savedId;
       if (id === null) {
-        const at = await takenAt(photos);
-        id = (await api.createRoastRecord({
-          lotId: choice.lot.id, roasterId: roaster.id, planId: choice.plan?.id ?? null, chargeGrams: valid,
-          roastDate: localDay(at), roastedAt: localIso(at),
-        })).id;
+        const previous = attempt.current;
+        if (!previous || previous.lotId !== choice.lot.id || previous.chargeGrams !== valid ||
+            previous.slotId !== (selected ? undefined : slot || null) || previous.planId !== (selected?.id ?? null) || previous.planRevision !== selected?.revision) {
+          const at = await takenAt(photos);
+          attempt.current = {
+            requestId: crypto.randomUUID(), lotId: choice.lot.id, roasterId: roaster.id,
+            slotId: selected ? undefined : slot || null,
+            planId: selected?.id ?? null, planRevision: selected?.revision, chargeGrams: valid,
+            confirmWeightDifference: !!selected && selected.grams !== valid,
+            roastDate: localDay(at), roastedAt: localIso(at),
+          };
+        }
+        id = (await api.createRoastRecord(attempt.current!)).id;
         setSavedId(id);
       }
       const left = [...photos];
@@ -114,8 +141,9 @@ function QuickRecord({
         setPhotos([...left]);
       }
       void navigate({ to: "/pending" });
-    } catch {
-      setError(savedId === null ? "Couldn't save. Try again." : "Photo didn't upload. Try again.");
+    } catch (reason) {
+      busy.current = false;
+      setError(reason instanceof Error ? reason.message : savedId === null ? "Couldn't save. Try again." : "Photo didn't upload. Try again.");
       setSaving(false);
     }
   };
@@ -129,7 +157,7 @@ function QuickRecord({
         {offered.map(({ lot, plan }) => {
           const on = lot.id === choice?.lot.id;
           return (
-            <button key={lot.id} type="button" role="radio" aria-checked={on} onClick={() => pick(lot.id)} disabled={savedId !== null}
+            <button key={lot.id} type="button" role="radio" aria-checked={on} onClick={() => pick(lot.id)} disabled={savedId !== null || saving}
               style={{ minHeight: 56, padding: "8px 14px", border: `1px solid ${on ? "var(--ink)" : "var(--line)"}`, background: on ? "var(--green-light)" : "var(--card)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left", fontFamily: "inherit", color: "var(--ink)", cursor: "pointer" }}>
               <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 <span style={{ fontSize: 16, fontWeight: 600 }}>{lotTitle(lot)}</span>
@@ -140,7 +168,7 @@ function QuickRecord({
           );
         })}
         <span style={helperStyle}>
-          {choice === undefined ? "Pick the lot this roast came from." : choice.plan === null ? "No plan for this lot. You can still record." : `Uses the saved plan for this lot (${choice.plan.grams} g).`}
+          {choice === undefined ? "Pick the lot this roast came from." : needsChoice ? "Choose a plan below or record without one." : !selected ? "Recording without a plan." : `Uses the saved plan for this lot (${selected.grams} g).`}
         </span>
       </section>
 
@@ -151,7 +179,7 @@ function QuickRecord({
             {sizes.map((size) => {
               const on = valid === size;
               return (
-                <button key={size} type="button" role="radio" aria-checked={on} onClick={() => setGreen(String(size))} disabled={savedId !== null}
+                <button key={size} type="button" role="radio" aria-checked={on} onClick={() => changeWeight(String(size))} disabled={savedId !== null || saving}
                   style={{ height: 48, border: "1px solid var(--ink)", background: on ? "var(--ink)" : "transparent", color: on ? "var(--paper)" : "var(--ink)", fontFamily: "inherit", fontSize: 16, fontWeight: 500, cursor: "pointer" }}>
                   {size} g
                 </button>
@@ -161,10 +189,31 @@ function QuickRecord({
         )}
         <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <span className="lbl">Green weight · g</span>
-          <input className="in" inputMode="decimal" value={green} disabled={savedId !== null} aria-invalid={green !== "" && valid === null ? true : undefined}
-            onChange={(event) => setGreen(event.target.value)}
+          <input className="in" inputMode="decimal" value={green} disabled={savedId !== null || saving} aria-invalid={green !== "" && valid === null ? true : undefined}
+            onChange={(event) => changeWeight(event.target.value)}
             style={{ fontSize: 24, height: 56, fontWeight: 500, ...(green !== "" && valid === null ? { borderColor: "var(--error)" } : {}) }} />
         </label>
+        {available.length > 0 && <label>Plan for this batch
+          <select className="in" value={selected?.id ?? (needsChoice ? "?" : "")} disabled={savedId !== null || saving}
+            onChange={event => setPlanChoice(event.target.value)}>
+            {needsChoice && <option disabled value="?">Choose a plan</option>}
+            <option value="">Record without a plan</option>
+            {available.map(p => <option key={p.id} value={p.id}>
+              {p.sheet?.experimental ? "Experimental · " : ""}{p.sheet?.objective?.label ?? ""} {p.grams} g · {p.plannedFor ?? p.updatedAt} · {p.id.slice(-6)} · v{p.revision}
+              {p.grams !== valid ? " · Use despite weight difference" : ""}
+            </option>)}
+          </select>
+        </label>}
+        {selected?.sheet && <small>{selected.sheet.objective?.label ?? "Unspecified objective"} · {selected.sheet.nominalGrams == null
+          ? "Unassigned" : `${selected.sheet.nominalGrams} g slot`}{selected.sheet.experimental ? " · Experimental" : ""}</small>}
+        {!selected && !needsChoice && choice && <details>
+          <summary>Calibration slot · {slot ? "assigned" : "unassigned"}</summary>
+          <label>Associate batch with<select className="in" disabled={savedId !== null || saving}
+            value={slot} onChange={e => setSlot(e.target.value)}>
+            <option value="">Unassigned</option>
+            {roaster.sizes.map(size => <option key={size.slotId} value={size.slotId}>{size.grams} g</option>)}
+          </select></label>
+        </details>}
         {after === null ? null : <span style={helperStyle}>Stock after this roast: {after}</span>}
       </section>
 
@@ -178,7 +227,7 @@ function QuickRecord({
         {error === null ? null : <p role="alert" style={{ ...errorStyle, textAlign: "center" }}>{error}</p>}
         <button type="button" className="btn" style={{ width: "100%", boxSizing: "border-box" }} disabled={saving} onClick={() => void save()}>Save roast</button>
         <span style={{ fontSize: 12, color: "var(--muted)", textAlign: "center" }}>
-          {choice === undefined ? "Pick a green lot to save." : choice.plan === null ? `Saving takes ${green} g off ${name}.` : `Saving takes ${green} g off ${name} and locks its plan.`}
+          {choice === undefined ? "Pick a green lot to save." : needsChoice ? "Select a plan or record without one." : !selected ? `Saving takes ${green} g off ${name}.` : `Saving takes ${green} g off ${name} and locks its plan.`}
         </span>
       </div>
     </div>

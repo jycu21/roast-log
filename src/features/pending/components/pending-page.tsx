@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { RoastSummary } from "../../../shared/api/contracts";
@@ -33,6 +33,7 @@ function Pending({ drafts }: { drafts: RoastSummary[] }) {
   const [saved, setSaved] = useState<Record<string, number | null>>(() => Object.fromEntries(drafts.map((r) => [r.id, r.roastedGrams])));
   const [failed, setFailed] = useState<string | null>(null);
 
+  const attempts = useRef(new Map<string, { grams: number | null; id: ReturnType<typeof crypto.randomUUID>; revision?: number }>());
   const current = drafts.map((r) => {
     const read = weighed(typed[r.id] ?? "", r.chargeGrams);
     return { ...r, roastedGrams: read.state === "ok" ? read.grams : null, read };
@@ -46,7 +47,13 @@ function Pending({ drafts }: { drafts: RoastSummary[] }) {
     const grams = read.state === "ok" ? read.grams : null;
     if (saved[roast.id] === grams) return;
     try {
-      await api.saveRoastedWeight(roast.id, grams);
+      const last = attempts.current.get(roast.id);
+      const attempt = last?.grams === grams ? last : {
+        grams, id: crypto.randomUUID(), revision: last?.revision ?? roast.revision,
+      };
+      attempts.current.set(roast.id, attempt);
+      const result = await api.saveRoastedWeight(roast.id, grams, attempt.id, attempt.revision);
+      attempts.current.set(roast.id, { ...attempt, revision: result.revision });
       setSaved((was) => ({ ...was, [roast.id]: grams }));
       setFailed(null);
     } catch (reason) {

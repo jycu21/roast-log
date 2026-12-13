@@ -1,9 +1,13 @@
+import { TriggerEditor } from "./trigger-editor";
+import { needsTypedSheet } from "./manual-sheet";
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { PHONE, useMediaQuery } from "../../shared/ui/use-media-query";
 import { DragStep, useStepDrops } from "./step-drag";
 import { typedTime } from "./typed-time";
 import {
   formatClock,
+  isTimed,
+  type TimedCue,
   formatSheetTime,
   dropRow,
   fillStagesBefore,
@@ -16,7 +20,7 @@ import {
   parseSheetTime,
   stageOptions,
   type RowDiff,
-  type RunSheetControl,
+  type RunSheetColumn,
   type RunSheetRow,
   type SheetMilestone,
   type SheetTime,
@@ -24,10 +28,7 @@ import {
 
 const MILESTONES: SheetMilestone[] = ["DRY_END", "FIRST_CRACK", "DROP"];
 
-/** A control as a run sheet column: the unit shows unless it is a bare level. */
-export interface RunSheetColumn extends RunSheetControl {
-  unit: string;
-}
+export type { RunSheetColumn } from "./run-sheet";
 
 export const columnsOf = (controls: readonly { id: string; name: string; unit: string }[]): RunSheetColumn[] =>
   controls.map((c) => ({ id: c.id, label: c.name, unit: c.unit }));
@@ -154,7 +155,11 @@ export function RunSheetTable<T extends RunSheetRow>({
   stageNote,
   catalogue = false,
   newRow,
+  manual = false,
+  probe,
 }: {
+  manual?: boolean;
+  probe?: string | null;
   columns: readonly RunSheetColumn[];
   rows: readonly T[];
   onChange?: (rows: T[]) => void;
@@ -231,6 +236,7 @@ export function RunSheetTable<T extends RunSheetRow>({
 
   const time = (row: T, index: number) => {
     if (index === NEW) return <TimeInput value={null} label="Time" onCommit={place} style={{ ...inputStyle("edit"), fontWeight: 600 }} autoFocus />;
+    if (!isTimed(row.time)) return <strong>{formatSheetTime(row.time)}</strong>;
     const timeWas = diffOf(row.id)?.timeWas ?? null;
     return onChange ? (
       <Changed was={timeWas === null ? null : formatSheetTime(timeWas)} align="flex-start" stack={phone}>
@@ -339,6 +345,9 @@ export function RunSheetTable<T extends RunSheetRow>({
     </div>
   ) : null;
 
+  if (manual || needsTypedSheet(rows)) return <TriggerEditor columns={columns} rows={rows} change={onChange}
+    diffs={diffs} probe={probe ?? "BT"} make={time => newRow ? newRow(time) : blankRow(columns, time) as T} />;
+
   if (phone) {
     // Two lines a step: grip, time, stage and remove; then the settings and Watch for. The control names show once, above.
     const rule = catalogue ? "2px solid var(--ink)" : "1px solid var(--ink-text)";
@@ -423,7 +432,7 @@ export function RunSheetTable<T extends RunSheetRow>({
  * as a time. Typing "f" or "+" on a keyboard turns FC+ on too.
  */
 function TimeInput({ value, label, onCommit, style, className, autoFocus = false }: {
-  value: SheetTime | null;
+  value: TimedCue | null;
   label: string;
   onCommit: (time: SheetTime) => void;
   style: CSSProperties;

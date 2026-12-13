@@ -1,3 +1,4 @@
+import { sql, type Store } from "../store";
 import type { z } from "zod";
 import {
   ApiErrorSchema,
@@ -21,6 +22,19 @@ const refuse = (status: number, code: "NOT_FOUND" | "INVALID_REQUEST" | "INVALID
   json(ApiErrorSchema.parse({ error: { code, message } }), status);
 
 class BadRequest extends Error {}
+
+// The legacy form and event editor cannot carry a Roast Book revision or
+// preserve field evidence. Keep their reads and original records available.
+export const guardRecordWrites = (store: Store, handler: (request: Request) => Promise<Response>) =>
+  async (request: Request): Promise<Response> => {
+    if (request.method !== "GET") {
+      const match = new URL(request.url).pathname.match(/^\/api\/roasts\/([^/]+)(?:\/events(?:\/[^/]+)?)?$/);
+      if (match && await store.first(sql("SELECT 1 FROM roast_core WHERE roast_id = ? AND execution_json IS NOT NULL",
+        decodeURIComponent(match[1]!))))
+        return refuse(409, "INVALID_ACTION", "Use Finish details to preserve the recorded measurements and their revisions.");
+    }
+    return handler(request);
+  };
 
 const PLANS = /^\/api\/plans(?:\/([^/]+))?$/;
 const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|next-roast|profile|roasted-weight))?)?$/;
@@ -72,8 +86,10 @@ export const createRoastBookRestHandler = (book: RoastBookRepository) =>
           await book.deleteRoast(id);
           return new Response(null, { status: 204 });
         }
-        if (id !== undefined && part === "roasted-weight" && method === "PUT")
-          return json(RoastRecordSchema.parse(await book.saveRoastedWeight(id, (await body(SaveRoastedWeightRequestSchema)).roastedGrams)));
+        if (id !== undefined && part === "roasted-weight" && method === "PUT") {
+          const { roastedGrams, requestId, revision } = await body(SaveRoastedWeightRequestSchema);
+          return json(RoastRecordSchema.parse(await book.saveRoastedWeight(id, roastedGrams, requestId, revision)));
+        }
         if (id !== undefined && part === "cupping" && method === "PUT")
           return json(RoastRecordSchema.parse(await book.saveCupping(id, await body(SaveCuppingRequestSchema))));
         if (id !== undefined && part === "next-roast" && method === "PUT")

@@ -1,3 +1,4 @@
+import { referencePlan } from "../src/test/reference-plan";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,11 +8,6 @@ import { authoredStartingProfiles } from "../src/entities/roast/batch-profile";
 import { M10_CONFIG } from "../src/entities/roast/machine";
 import { createRoastEventService } from "../src/entities/roast/roast-event";
 import {
-  resolvePlanOperation,
-  type PlanningRepository,
-} from "../src/features/roasts/lib/resolve-plan-operation";
-import {
-  ResolvePlanResponseSchema,
   type AcceptedRoastPlanSnapshot,
   type RoastDetailRest,
 } from "../src/shared/api/contracts";
@@ -56,25 +52,8 @@ const lot = {
 const profile = authoredStartingProfiles(M10_CONFIG)[0]!;
 const machine = { ...M10_CONFIG, id: "machine-m10", active: true };
 
-const planningRepository: PlanningRepository = {
-  profileById: (id) => (id === profile.id ? profile : null),
-  machineForProfile: (candidate) => (candidate.id === profile.id ? machine : null),
-  lotById: (id) => (id === lot.id ? lot : null),
-  lots: () => [lot],
-  roasts: () => [],
-};
-
 const acceptedPlan = (): AcceptedRoastPlanSnapshot => {
-  const resolution = ResolvePlanResponseSchema.parse(
-    resolvePlanOperation({
-      request: {
-        machineBatchProfileId: profile.id,
-        greenLotId: lot.id,
-        cupGoal: "OMNI",
-      },
-      repository: planningRepository,
-    }),
-  );
+  const resolution = referencePlan(lot.id, profile.id, profile.nominalBatchSizeG);
   if (resolution.status !== "RESOLVED") throw new Error("Fixture did not resolve.");
   return {
     resolution,

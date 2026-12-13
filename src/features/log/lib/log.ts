@@ -1,6 +1,6 @@
 import { nextSort as nextTableSort, sortRows, type Sort as TableSort } from "../../../shared/lib/table-sort";
 import type { Lot, RoastSummary } from "../../../shared/api/contracts";
-import { dtr, filledSquares, restDays } from "../../../entities/roast-log/maths";
+import { dtrFraction, filledSquares, restDays } from "../../../entities/roast-log/maths";
 
 
 export interface Total {
@@ -38,7 +38,7 @@ const valueOf = (roast: RoastSummary, column: Column): string | number | null =>
     case "Batch": return roast.chargeGrams;
     case "FC": return roast.firstCrackSeconds;
     case "Drop": return roast.dropSeconds;
-    case "DTR": return dtr(roast.firstCrackSeconds, roast.dropSeconds);
+    case "DTR": return dtrFraction(roast.firstCrackSeconds, roast.dropSeconds);
     case "SCA": return roast.score;
     case "Rested": return restDays(roast.roastDate, roast.cuppedOn);
   }

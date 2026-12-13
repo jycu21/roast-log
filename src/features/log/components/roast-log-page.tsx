@@ -10,7 +10,7 @@ import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
-import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtr, restDays, weightLoss } from "../../../entities/roast-log/maths";
+import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lossText, lotTitle, percentText, scoreText, shortDay } from "../../../entities/roast-log/display";
 import {
   COLUMNS, SCORE_FILTERS, filterRoasts, nextSort, sortRoasts, totals,
@@ -184,7 +184,7 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
                         <td className="td">{roast.chargeGrams === null ? BLANK : `${roast.chargeGrams} g`}</td>
                         <td className="td">{clockText(roast.firstCrackSeconds)}</td>
                         <td className="td">{clockText(roast.dropSeconds)}</td>
-                        <td className="td">{percentText(dtr(roast.firstCrackSeconds, roast.dropSeconds))}</td>
+                        <td className="td">{percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds))}</td>
                         <td className="td" style={{ fontWeight: 600 }}>{scoreText(roast.score)}</td>
                         <td className="td">{rest === null ? BLANK : `${rest} d`}</td>
                       </tr>
@@ -270,8 +270,8 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
         <Fact label="Charge">{roast.chargeC === null ? BLANK : `${roast.chargeC} °C`}</Fact>
         <Fact label="First crack">{clockText(roast.firstCrackSeconds)}</Fact>
         <Fact label="Drop">{clockText(roast.dropSeconds)}{roast.dropTempC === null ? null : ` · ${roast.dropTempC}°`}</Fact>
-        <Fact label="DTR">{percentText(dtr(roast.firstCrackSeconds, roast.dropSeconds))}</Fact>
-        <Fact label="Weight loss">{lossText(weightLoss(roast.chargeGrams, roast.roastedGrams))}</Fact>
+        <Fact label="DTR">{percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds))}</Fact>
+        <Fact label="Weight loss">{lossText(weightLossFraction(roast.chargeGrams, roast.roastedGrams))}</Fact>
         <Fact label="Agtron">
           <span style={{ lineHeight: 1.15 }}>
             {roast.colour.bean ?? BLANK} <span style={smallMuted}>bean</span><br />

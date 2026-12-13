@@ -152,8 +152,8 @@ describe("the machine catalogue survives a restart", () => {
       greenLotId: "lot-rename",
       cupGoal: "OMNI",
     });
-    expect(resolved.response.status).toBe(200);
-    expect(resolved.body).toMatchObject({ status: "RESOLVED" });
+    expect(resolved.response.status).toBe(422);
+    expect(resolved.body).toMatchObject({ error: { message: expect.stringContaining("Use Plan") } });
     app.close();
   });
 

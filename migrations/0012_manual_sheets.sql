@@ -1,0 +1,10 @@
+ALTER TABLE machine_batch_sizes ADD COLUMN slot_id TEXT;
+UPDATE machine_batch_sizes SET slot_id = lower(hex(randomblob(16))) WHERE slot_id IS NULL;
+CREATE UNIQUE INDEX machine_slots_by_id ON machine_batch_sizes(slot_id);
+ALTER TABLE machines ADD COLUMN config_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE machines ADD COLUMN bt_probe TEXT;
+ALTER TABLE machines ADD COLUMN controls_verified INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE machine_controls ADD COLUMN allowed_json TEXT;
+ALTER TABLE roast_plans ADD COLUMN sheet_json TEXT;
+ALTER TABLE roast_core ADD COLUMN sheet_json TEXT;
+ALTER TABLE roast_core ADD COLUMN intended_grams REAL;

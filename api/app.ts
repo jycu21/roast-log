@@ -30,7 +30,7 @@ import { BACKFILL_RECEIVED, LOT_COLUMNS, createLotRepository } from "./green-lot
 import { createLotRestHandler } from "./green-lots/rest";
 import { addColumnIfMissing, createSqliteStore, dropColumnIfPresent } from "./sqlite-store";
 import { ROAST_BOOK_SCHEMA, ROAST_CORE_COLUMNS, createRoastBookRepository, upgradeRoastPlans } from "./roast-book/repository";
-import { createRoastBookRestHandler } from "./roast-book/rest";
+import { createRoastBookRestHandler, guardRecordWrites } from "./roast-book/rest";
 
 /**
  * THE COMPOSITION ROOT. One database file, one artifact directory, one graph.
@@ -108,6 +108,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
   database.exec(ROASTER_SCHEMA);
   database.exec(ROAST_BOOK_SCHEMA);
   upgradeRoastPlans(database);
+  addColumnIfMissing(database, "roast_plans", "revision", "ALTER TABLE roast_plans ADD COLUMN revision INTEGER NOT NULL DEFAULT 0");
   for (const [column, type] of ROAST_CORE_COLUMNS)
     addColumnIfMissing(database, "roast_core", column, `ALTER TABLE roast_core ADD COLUMN ${column} ${type}`);
   addColumnIfMissing(database, "machines", "roaster_seeded", ROASTER_SEEDED_COLUMN);
@@ -117,6 +118,15 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
   }
   // Lots no longer have a short name: migrations/0010_drop_lot_short_name.sql for the Worker.
   dropColumnIfPresent(database, "green_lots", "short_name");
+  // Additive upgrade matching 0012_manual_sheets.sql. Preserve every legacy association as unknown.
+  for (const [table, column, type] of [
+    ["machine_batch_sizes", "slot_id", "TEXT"], ["machines", "config_revision", "INTEGER NOT NULL DEFAULT 0"],
+    ["machines", "bt_probe", "TEXT"], ["machines", "controls_verified", "INTEGER NOT NULL DEFAULT 0"],
+    ["machine_controls", "allowed_json", "TEXT"], ["roast_plans", "sheet_json", "TEXT"],
+    ["roast_core", "sheet_json", "TEXT"], ["roast_core", "intended_grams", "REAL"],
+  ] as const) addColumnIfMissing(database, table, column, `ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  database.exec(`UPDATE machine_batch_sizes SET slot_id = lower(hex(randomblob(16))) WHERE slot_id IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS machine_slots_by_id ON machine_batch_sizes(slot_id);`);
   const store = createSqliteStore(database);
 
   const empiricalService = createEmpiricalService(empiricalRepository);
@@ -129,8 +139,8 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
   // one write, and splitting it would put the operator's approval in one store
   // and what they tasted in another.
   const cupping = createCuppingRestHandler(core, empiricalService, empiricalRepository);
-  const roasts = createCoreRoastRestHandler(core);
-  const events = createRoastEventRestHandler(createRoastEventService(eventRepository));
+  const roasts = guardRecordWrites(store, createCoreRoastRestHandler(core));
+  const events = guardRecordWrites(store, createRoastEventRestHandler(createRoastEventService(eventRepository)));
   const review = createEmpiricalRestHandler(
     empiricalService,
     empiricalRepository,

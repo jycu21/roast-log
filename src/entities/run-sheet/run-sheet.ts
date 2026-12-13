@@ -2,22 +2,29 @@
  * Run sheets: times, differences between two sheets, and the fixed sentences
  * that describe those differences.
  *
- * A sheet is a list of rows. Each row has a time (a clock time from charge, or
- * an FC+ time from the real first crack), a stage, what to watch for, and one
+ * A sheet is a list of rows. Each row has a trigger (time, BT, event or
+ * operator cue), a stage, what to watch for, and one
  * setting per machine control. A blank setting holds the previous one.
  *
  * Every sentence here comes from a template in wording.json, rows 351-358.
  * Nothing else may build a sentence about a change.
  */
 
-export type SheetTime =
-  | { kind: "CLOCK"; seconds: number }
-  | { kind: "FC"; seconds: number };
+import type { SheetTrigger } from "../../shared/api/contracts";
+
+/** A control as a run sheet column: the unit shows unless it is a bare level. */
+export interface RunSheetColumn extends RunSheetControl {
+  unit: string;
+}
+
+export type SheetTime = SheetTrigger;
+export type TimedCue = Extract<SheetTime, { kind: "CLOCK" | "FC" }>;
+export const isTimed = (t: SheetTime): t is TimedCue => t.kind === "CLOCK" || t.kind === "FC";
 
 const CLOCK = /^(\d{1,2}):([0-5]\d)$/;
 const FC_PREFIX = /^FC\+/i;
 
-export const parseSheetTime = (text: string): SheetTime | null => {
+export const parseSheetTime = (text: string): TimedCue | null => {
   const trimmed = text.trim();
   const isFc = FC_PREFIX.test(trimmed);
   const match = CLOCK.exec(isFc ? trimmed.replace(FC_PREFIX, "") : trimmed);
@@ -46,8 +53,18 @@ export const formatClock = (seconds: number): string => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 };
 
-export const formatSheetTime = (time: SheetTime): string =>
-  time.kind === "FC" ? `FC+${formatClock(time.seconds)}` : formatClock(time.seconds);
+export const formatSheetTime = (time: SheetTime): string => {
+  switch (time.kind) {
+    case "CLOCK": return formatClock(time.seconds);
+    case "FC": return `FC+${formatClock(time.seconds)}`;
+    case "CHARGE": return "Charge";
+    case "BT": return `↑ ${time.c} °C`;
+    case "WINDOW": return `${time.low}–${time.high} °C · ${time.action}`;
+    case "MANUAL": return time.cue;
+    case "EVENT": return ({ TURN: "Turning point", DRY_END: "Dry end", FIRST_CRACK: "First crack" })[time.event] +
+      (time.offset ? ` + ${formatClock(time.offset)}` : "");
+  }
+};
 
 /** Seconds from charge. FC+ times need the real first crack. */
 export const resolveSheetTime = (
@@ -55,7 +72,11 @@ export const resolveSheetTime = (
   firstCrackSeconds: number | null,
 ): number | null => {
   if (time.kind === "CLOCK") return time.seconds;
-  return firstCrackSeconds === null ? null : firstCrackSeconds + time.seconds;
+  if (time.kind === "CHARGE") return 0;
+  if (firstCrackSeconds === null) return null;
+  if (time.kind === "FC") return firstCrackSeconds + time.seconds;
+  if (time.kind === "EVENT" && time.event === "FIRST_CRACK") return firstCrackSeconds + time.offset;
+  return null;
 };
 
 export interface RunSheetControl {
@@ -68,6 +89,8 @@ export interface RunSheetRow {
   id: string;
   /** Parsed once where it is typed; a sheet never holds an unparsed time. */
   time: SheetTime;
+  targetC?: number;
+  targetSeconds?: number;
   stage: string;
   watchFor: string;
   /** Keyed by control id. Null holds the previous setting. */
@@ -175,9 +198,11 @@ export const fillStagesBefore = <T extends RunSheetRow>(rows: readonly T[], inde
  * every clock time.
  */
 export const insertIndex = (rows: readonly RunSheetRow[], time: SheetTime): number => {
-  const crack = rows.find((row) => milestoneOf(row) === "FIRST_CRACK" && row.time.kind === "CLOCK")?.time.seconds ?? null;
-  const order = (t: SheetTime) => (t.kind === "CLOCK" ? t.seconds : (crack ?? Number.MAX_SAFE_INTEGER / 2) + t.seconds);
-  const after = rows.findIndex((row) => order(row.time) > order(time));
+  if (!isTimed(time) || rows.some(row => !isTimed(row.time))) return rows.length;
+  const mark = rows.find(row => milestoneOf(row) === "FIRST_CRACK")?.time;
+  const crack = mark?.kind === "CLOCK" ? mark.seconds : Number.MAX_SAFE_INTEGER / 2;
+  const order = (t: TimedCue) => t.kind === "CLOCK" ? t.seconds : crack + t.seconds;
+  const after = rows.findIndex(row => isTimed(row.time) && order(row.time) > order(time));
   return after === -1 ? rows.length : after;
 };
 
@@ -190,14 +215,14 @@ export const heldSettings = (rows: readonly RunSheetRow[], index: number): Recor
 };
 
 export const sameSheetTime = (a: SheetTime, b: SheetTime): boolean =>
-  a.kind === b.kind && a.seconds === b.seconds;
+  a.kind === b.kind && Object.entries(a).every(([key, value]) => Reflect.get(b, key) === value);
 
 const movedSeconds = (
   from: SheetTime,
   to: SheetTime,
   firstCrackSeconds: number | null,
 ): number | null => {
-  if (from.kind === to.kind) return to.seconds - from.seconds;
+  if (isTimed(from) && isTimed(to) && from.kind === to.kind) return to.seconds - from.seconds;
   const a = resolveSheetTime(from, firstCrackSeconds);
   const b = resolveSheetTime(to, firstCrackSeconds);
   return a === null || b === null ? null : b - a;

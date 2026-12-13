@@ -320,10 +320,10 @@ export const api = {
       body: JSON.stringify(parseOrThrow(SaveRoastRecordRequestSchema, body, "saveRoastRecord body")),
     }),
 
-  saveRoastedWeight: (roastId: string, roastedGrams: number | null) =>
+  saveRoastedWeight: (roastId: string, roastedGrams: number | null, requestId = crypto.randomUUID(), revision?: number) =>
     request(`/roast-records/${encodeURIComponent(roastId)}/roasted-weight`, RoastRecordSchema, {
       method: "PUT",
-      body: JSON.stringify({ roastedGrams }),
+      body: JSON.stringify({ roastedGrams, requestId, revision }),
     }),
 
   /** Its charge goes back into stock and its plan opens again. */

@@ -1,0 +1,32 @@
+body:has(.sheet-overlay) { overflow: hidden; }
+.sheet-overlay { position: fixed; inset: 0; z-index: 2000; overflow: auto; background: var(--paper); }
+.paper-sheet { box-sizing: border-box; width: min(100%, 680px); margin: auto; padding: 16px; color: var(--ink); overflow-wrap: anywhere; font-size: 16px; line-height: 1.35; }
+.paper-sheet nav { display: flex; justify-content: space-between; margin-bottom: 28px; }
+.paper-sheet h1 { font-size: 28px; letter-spacing: -.03em; line-height: 1.1; margin: 6px 0; }
+.paper-sheet h2 { font-size: 19px; margin: 16px 0 6px; }
+.paper-sheet p { margin: 8px 0 12px; }
+.paper-sheet .sheet-kicker { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+.paper-sheet aside { border-left: 3px solid; padding: 4px 10px; font-size: 14px; }
+.paper-sheet table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.paper-sheet th, .paper-sheet td { padding: 9px 3px; text-align: center; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.paper-sheet th { font-size: 14px; border-bottom: 2px solid; }
+.paper-sheet :is(th,td):first-child { text-align: left; width: 30%; font-weight: 600; }
+.paper-sheet :is(th,td):last-child { width: 32%; text-align: left; font-size: 14px; }
+.paper-sheet small { display: block; font-size: 12px; font-weight: 400; }
+.paper-sheet .hard-limit { background: var(--lime-soft); border-block: 2px solid; padding: 10px 6px; }
+.paper-sheet .drop-step { border-block: 2px solid; font-weight: 600; }
+.paper-sheet .sheet-key { font-size: 13px; }
+.paper-sheet .sheet-notes { white-space: pre-wrap; }
+@media screen {
+  .paper-sheet thead { position: sticky; top: 0; background: var(--paper); box-shadow: 0 2px var(--ink); }
+}
+@media print {
+  body:has(.sheet-overlay) > :not(.sheet-overlay), .sheet-overlay nav { display: none !important; }
+  html:has(.sheet-overlay), body:has(.sheet-overlay), .sheet-overlay { display: block; position: static; overflow: visible; height: auto; background: white; }
+  .paper-sheet { color: black; width: 100%; max-width: none; padding: 0; font-size: 11pt; }
+  .paper-sheet .hard-limit { background: white; }
+  .paper-sheet thead { display: table-header-group; }
+  .paper-sheet tr { break-inside: avoid; page-break-inside: avoid; }
+  .paper-sheet th, .paper-sheet td { border-color: black; padding-block: 5px; background: white; }
+  .paper-sheet h2 { break-after: avoid; }
+}

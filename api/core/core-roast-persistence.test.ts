@@ -1,3 +1,4 @@
+import { referencePlan } from "../../src/test/reference-plan";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,6 @@ import {
   type PlanningRepository,
 } from "../../src/features/roasts/lib/resolve-plan-operation";
 import {
-  ResolvePlanResponseSchema,
   type AcceptedRoastPlanSnapshot,
   type CreateRoastRequest,
   type RoastDetailRest,
@@ -51,14 +51,7 @@ const planningRepository = (roasts: PlanningRepository["roasts"]): PlanningRepos
 });
 
 const acceptedPlan = (): AcceptedRoastPlanSnapshot => {
-  const resolution = ResolvePlanResponseSchema.parse(resolvePlanOperation({
-    request: {
-      machineBatchProfileId: profile.id,
-      greenLotId: lot.id,
-      cupGoal: "OMNI",
-    },
-    repository: planningRepository(() => []),
-  }));
+  const resolution = referencePlan(lot.id, profile.id, profile.nominalBatchSizeG);
   if (resolution.status !== "RESOLVED") throw new Error("Fixture did not resolve.");
   return {
     resolution,
@@ -125,6 +118,12 @@ describe("durable core roast REST cutover", () => {
     core.putLot({ ...lot, origin: "Kenya", remainingGrams: 5000 });
     core.putMachine(machine);
     let coreHandle = createCoreRoastRestHandler(core);
+    for (const kind of ["GREEN_RULE_ONLY", "GREEN_RULE_WITH_HISTORY"] as const) {
+      const retired = { ...originalPlan, resolution: { ...originalPlan.resolution, basis: { kind, chosenByUser: true } } };
+      const refused = await call(coreHandle, "POST", "/api/roasts", createInput(retired));
+      expect(refused.response.status).toBe(422);
+      expect(refused.body).toMatchObject({ error: { message: expect.stringContaining("Use Plan") } });
+    }
     const created = await call(coreHandle, "POST", "/api/roasts", createInput(originalPlan));
     expect(created.response.status).toBe(201);
     const roastId = (created.body as { roast: RoastDetailRest }).roast.id;

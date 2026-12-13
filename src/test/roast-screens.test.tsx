@@ -47,6 +47,7 @@ const setUp = async () => {
       roastedGrams: 862, dropTempC: 201, dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 590, chargeGrams: 1000, chargeC: 214,
       colour: { bean: 68, ground: 74 }, sourceKind: "DEFAULT", sourceRows: sheet(roaster).map(({ why: _, ...row }) => row),
       rows: sheet(roaster, maillardHeat), notes, finish: true,
+      review: { mode: "PARTIAL", completeManualSheet: true, states: {}, observations: [] },
     });
   };
   const first = await record("2026-12-05", 60, "Air up at first crack.");

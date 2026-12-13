@@ -56,7 +56,7 @@ const planOf = (lot: Lot, roaster: Roaster): PlanFields => ({
 });
 
 const quickOf = (lot: Lot, roaster: Roaster, plan: Plan | null): CreateRoastRecordRequest => ({
-  planId: plan?.id ?? null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000,
+  planRevision: plan?.revision, planId: plan?.id ?? null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000,
   roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00+08:00",
 });
 
@@ -145,7 +145,12 @@ describe("roast records", () => {
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(app.paths.databasePath);
     const events = db.prepare("SELECT milestone, at_seconds, retracted_at IS NOT NULL AS gone FROM roast_events ORDER BY recorded_at, milestone").all();
+    const prior = db.prepare("SELECT previous_json FROM roast_record_history WHERE roast_id = ? AND revision = ?").get(roast.id, roast.revision!)!;
     db.close();
+    expect(JSON.parse(String(prior.previous_json)).rawColours).toEqual(expect.arrayContaining([
+      expect.objectContaining({ form: "WHOLE_BEAN", value: 69, scale: "Agtron" }),
+      expect.objectContaining({ form: "GROUND", value: 75, scale: "Agtron" }),
+    ]));
     expect(events).toEqual([
       { milestone: "DROP", at_seconds: 596, gone: 1 },
       { milestone: "FIRST_CRACK_START", at_seconds: 514, gone: 1 },
@@ -205,10 +210,10 @@ describe("quick record", () => {
     const plan = (await call<Plan>("POST", "/api/plans", planOf(lot, roaster))).body;
     const draft = (await call<RoastRecord>("POST", "/api/roast-records", quickOf(lot, roaster, plan))).body;
     expect(draft).toMatchObject({
-      number: "R-001", draft: true, chargeGrams: 1000, roastedGrams: null, chargeC: 214,
+      number: "R-001", draft: true, chargeGrams: 1000, roastedGrams: null, chargeC: null,
       roastedAt: "2026-12-12T10:14:00+08:00", sourceKind: "PLAN", sourceRows: plan.rows,
     });
-    expect(draft.rows.map((r) => r.why)).toEqual(["", ""]);
+    expect(draft.rows).toEqual([]);
     expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).body.stockGrams).toBe(9000);
     expect((await call<Plan>("GET", `/api/plans/${plan.id}`)).body.roastId).toBe(draft.id);
     expect((await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records")).body.roasts).toEqual([]);
@@ -312,7 +317,8 @@ describe("a database from before plans could start from a roast", () => {
       CREATE TABLE roast_plans (id TEXT PRIMARY KEY, lot_id TEXT NOT NULL, roaster_id TEXT NOT NULL, grams INTEGER NOT NULL,
         planned_for TEXT, source_kind TEXT NOT NULL CHECK (source_kind IN ('PROFILE', 'DEFAULT', 'BLANK')), source_roast_id TEXT,
         source_rows_json TEXT NOT NULL, charge_c REAL, rows_json TEXT NOT NULL, roast_id TEXT, updated_at TEXT NOT NULL);
-      INSERT INTO roast_plans SELECT * FROM roast_plans_new;
+      INSERT INTO roast_plans SELECT id, lot_id, roaster_id, grams, planned_for, source_kind, source_roast_id,
+        source_rows_json, charge_c, rows_json, roast_id, updated_at FROM roast_plans_new;
       DROP TABLE roast_plans_new;`);
     db.close();
 
@@ -320,5 +326,201 @@ describe("a database from before plans could start from a roast", () => {
     expect((await call<Plan>("GET", `/api/plans/${kept.id}`)).body).toMatchObject({ id: kept.id, chargeC: 214 });
     const fromRoast = await call<Plan>("POST", "/api/plans", { ...planOf(lot, roaster), sourceKind: "ROAST", sourceRoastId: earlier.id });
     expect(fromRoast.status).toBe(201);
+  });
+});
+
+describe("recording integrity", () => {
+  const path = "/api/roast-records";
+  const setupPlan = async () => {
+    const { lot, roaster } = await setUp();
+    const plan = (await call<Plan>("POST", "/api/plans", { ...planOf(lot, roaster), chargeC: 192 })).body;
+    return { lot, roaster, plan, create: { ...quickOf(lot, roaster, plan), requestId: "save-one" } };
+  };
+
+  it("replays a lost response across restart, debits once and rejects changed input", async () => {
+    const { lot, create, plan } = await setupPlan();
+    const first = await call<RoastRecord>("POST", path, create);
+    app.close();
+    app = createRoastLogApp({ dataDir: directory });
+    expect(await call("POST", path, create)).toEqual(first);
+    expect((await call("PATCH", `/api/roasts/${first.body.id}`, { chargeTempC: 190 })).status).toBe(409);
+    expect((await call("POST", `/api/roasts/${first.body.id}/events`, { milestone: "DROP" })).status).toBe(409);
+    expect(first.body).toMatchObject({ rows: [], chargeC: null, evidence: { plannedChargeC: 192, mode: "UNKNOWN" } });
+    expect((await call<Plan>("GET", `/api/plans/${plan.id}`)).body.roastId).toBe(first.body.id);
+    expect((await call("POST", path, { ...create, planId: null })).status).toBe(409);
+    expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).body.stockGrams).toBe(9000);
+    expect((await call("POST", path, { ...create, planId: null, requestId: "second" })).status).toBe(201);
+    expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).body.stockGrams).toBe(8000);
+  });
+
+  it("requires an exact plan revision and explicit association, and rolls back a competing lock", async () => {
+    const { lot, create, plan } = await setupPlan();
+    const other = await call<Lot>("POST", "/api/green-lots", { ...lot, name: "Other lot" });
+    expect((await call("POST", path, { ...create, lotId: other.body.id })).status).toBe(409);
+    expect((await call("POST", path, { ...create, planRevision: undefined })).status).toBe(409);
+    const edited = await call<Plan>("PUT", `/api/plans/${plan.id}`, { ...plan, chargeC: 195 });
+    expect(edited.body.revision).toBe(1);
+    expect((await call("POST", path, create)).status).toBe(409);
+    const changed = { ...create, chargeGrams: 833.3, planRevision: 1 };
+    expect((await call("POST", path, changed)).status).toBe(409);
+    const results = await Promise.all(["first", "second"].map(requestId =>
+      call("POST", path, { ...changed, requestId, confirmWeightDifference: true })));
+    expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+    expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).body.stockGrams).toBeCloseTo(9166.7);
+  });
+
+  it("keeps untouched fields empty, saves BT without time, and preserves corrections and provenance", async () => {
+    const { plan, create } = await setupPlan();
+    const draft = (await call<RoastRecord>("POST", path, create)).body;
+    const uri = `${path}/${draft.id}`;
+    const empty = {
+      ...fieldsOf(plan), chargeC: null, rows: [], roastedGrams: null, dryEndSeconds: null,
+      firstCrackSeconds: null, dropSeconds: null, dropTempC: null, colour: { bean: null, ground: null },
+      review: { mode: "UNKNOWN", observations: [], states: { chargeGrams: "CONFIRMED" } },
+      revision: draft.revision,
+    };
+    const finished = (await call<RoastRecord>("PUT", uri, empty)).body;
+    expect(finished).toMatchObject({ draft: false, rows: [], chargeC: null, evidence: { mode: "UNKNOWN" } });
+    const observations = [{ state: "ESTIMATED", btC: 175, seconds: null, value: 65, controlId: "heat", stepId: "b", source: "photo" }];
+    const partial = {
+      ...empty, chargeC: 191, firstCrackTempC: 195, turningPointSeconds: 58, turningPointTempC: 104,
+      revision: finished.revision, roastedGrams: 855, requestId: "details",
+      review: { mode: "PARTIAL", observations, states: {
+        chargeC: "CONFIRMED", firstCrackTempC: "CONFIRMED", roastedGrams: "ESTIMATED", chargeGrams: "CONFIRMED",
+      } },
+    };
+    const saved = (await call<RoastRecord>("PUT", uri, partial)).body;
+    expect(saved).toMatchObject({ chargeC: 191, dryEndSeconds: null, rows: [], evidence: { observations }, measuredWeightLossPct: null });
+    expect((await call("PUT", uri, partial)).body).toEqual(saved);
+    const unchanged = { ...partial, revision: saved.revision, requestId: "again" };
+    expect((await call<RoastRecord>("PUT", uri, unchanged)).body.revision).toBe(saved.revision);
+    const corrected = (await call<RoastRecord>("PUT", uri, { ...unchanged, requestId: "correction", firstCrackTempC: 196 })).body;
+    expect(corrected.revision).toBe(saved.revision! + 1);
+    expect((await call("PUT", uri, { ...unchanged, requestId: "late" })).status).toBe(409);
+    app.close();
+    app = createRoastLogApp({ dataDir: directory });
+    expect((await call("GET", uri)).body).toEqual(corrected);
+    expect((await call<Plan>("GET", `/api/plans/${plan.id}`)).body.chargeC).toBe(192);
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(directory, "roast-log.sqlite"), { readOnly: true });
+    const previous = db.prepare("SELECT previous_json FROM roast_record_history WHERE roast_id = ? AND revision = ?")
+      .get(draft.id, saved.revision!)!;
+    db.close();
+    expect(JSON.parse(String(previous.previous_json))).toMatchObject({ firstCrackTempC: 195, evidence: { observations } });
+  });
+
+  it("guards weight corrections and never promotes a copied or estimated weight to measured loss", async () => {
+    const { lot, roaster } = await setUp();
+    const draft = (await call<RoastRecord>("POST", path, { ...quickOf(lot, roaster, null), chargeGrams: 500 })).body;
+    const uri = `${path}/${draft.id}`;
+    const weight = { requestId: "weight", revision: 0, roastedGrams: 437 };
+    const weighed = await call<RoastRecord>("PUT", uri + "/roasted-weight", weight);
+    expect(weighed.body.revision).toBe(1);
+    expect(await call("PUT", uri + "/roasted-weight", weight)).toEqual(weighed);
+    expect((await call("PUT", uri + "/roasted-weight", { ...weight, requestId: "stale" })).status).toBe(409);
+    const fields = { ...fieldsOf(null), chargeGrams: 500, roastedGrams: 437, sourceKind: "BLANK", revision: 1 };
+    const review = { mode: "PARTIAL", completeManualSheet: true, states: { chargeGrams: "CONFIRMED", roastedGrams: "COPIED" }, observations: [] };
+    expect((await call("PUT", uri, { ...fields, review })).status).toBe(409);
+    review.states.roastedGrams = "CONFIRMED";
+    expect((await call("PUT", uri, { ...fields, review })).body).toMatchObject({
+      measuredWeightLossPct: 12.6, evidence: { completeManualSheet: true },
+    });
+  });
+
+  it("keeps the dry-end fallback reviewable, supports an explicit clear and reports percentages once", async () => {
+    const { lot, roaster } = await setUp();
+    const draft = (await call<RoastRecord>("POST", path, { ...quickOf(lot, roaster, null), chargeGrams: 500 })).body;
+    const uri = `${path}/${draft.id}`;
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(directory, "roast-log.sqlite"));
+    db.prepare("UPDATE roast_core SET execution_json = NULL, roasted_out_grams = 437 WHERE roast_id = ?").run(draft.id);
+    db.prepare(`INSERT INTO roast_events (id, roast_id, milestone, at_seconds, recorded_at, capture_source,
+      initial_capture_source, observations_json) VALUES ('old', ?, 'DRY_END', 271, '2026-12-12T12:00:00Z',
+      'ENTERED_AFTERWARD', 'ENTERED_AFTERWARD', '[]')`).run(draft.id);
+    expect((await call("GET", uri)).body).toMatchObject({
+      dryEndSeconds: 271, evidence: null, roastedGrams: 437, measuredWeightLossPct: null,
+    });
+    db.prepare("UPDATE roast_core SET dry_end_seconds = 273 WHERE roast_id = ?").run(draft.id);
+    expect((await call("GET", uri)).body).toMatchObject({ dryEndSeconds: 273, dryEndConflict: true });
+    db.close();
+    const result = await call<RoastRecord>("PUT", uri, {
+      ...fieldsOf(null), sourceKind: "BLANK", rows: [], chargeGrams: 500, roastedGrams: 437,
+      dryEndSeconds: null, firstCrackSeconds: 448, dropSeconds: 535, firstCrackTempC: 201, dropTempC: 201,
+      review: { mode: "UNKNOWN", states: {}, observations: [] }, revision: 0,
+    });
+    expect(result.body).toMatchObject({ dryEndSeconds: null, measuredWeightLossPct: null, evidence: { dryEndCleared: true } });
+    expect((await call("GET", uri)).body).toMatchObject({ dryEndSeconds: null, dryEndConflict: false });
+    const detail = await call<{ metrics: { dtrPct: number } }>("GET", `/api/roasts/${draft.id}`);
+    expect(detail.body.metrics).toMatchObject({ weightLossPct: 12.6, developmentSeconds: 87, deltaBtC: 0 });
+    expect(detail.body.metrics.dtrPct.toFixed(2)).toBe("16.26");
+  });
+
+  it("requires a real change for changed coverage and preserves multiple exceptions", async () => {
+    const { plan, create } = await setupPlan();
+    const draft = (await call<RoastRecord>("POST", path, create)).body;
+    const uri = `${path}/${draft.id}`;
+    const fields = { ...fieldsOf(plan), revision: 0, review: { mode: "CHANGED", observations: [], states: {} } };
+    expect((await call("PUT", uri, { ...fields, rows: [] })).status).toBe(409);
+    expect((await call("PUT", uri, { ...fields, review: { ...fields.review, mode: "FOLLOWED" } })).status).toBe(409);
+    const changed = (await call<RoastRecord>("PUT", uri, fields)).body;
+    expect(changed).toMatchObject({ rows: fields.rows, evidence: { mode: "CHANGED" } });
+    expect((await call("PUT", uri, { ...fields, revision: changed.revision, review: { ...fields.review, mode: "UNKNOWN" } })).body)
+      .toMatchObject({ rows: fields.rows, evidence: { mode: "UNKNOWN" } });
+  });
+});
+
+describe("typed plans and explicit slot identity", () => {
+  it("freezes the reviewed context, validates controls on the API and rejects a recreated slot", async () => {
+    const { lot } = await setUp();
+    const m = (await call<Roaster[]>("GET", "/api/roasters")).body.find(r => r.name === "Kaleido M10")!;
+    const path = `/api/roasters/${m.id}`;
+    const size = path + "/sizes/833.33";
+    const createSize = () => call<Roaster>("PUT", size, { chargeC: null, rows: null });
+    const slotId = (await createSize()).body.sizes.find(s => s.grams === 833.33)!.slotId!;
+    const machine = (await call<Roaster>("PUT", path + "/controls", {
+      controls: m.controls.map((c, i) => i === 2 ? { ...c, step: 5, allowed: [60, 70], unit: "level" } : c),
+      btProbe: "bead", verified: true, configRevision: m.configRevision,
+    })).body;
+    const [heat, air, drum] = machine.controls;
+    const settings = { [heat!.id]: 70, [air!.id]: 40, [drum!.id]: 60 };
+    const rows: RunSheetRow[] = [
+      { id: "first", time: { kind: "CHARGE" }, stage: "Charge", settings, watchFor: "" },
+      { id: "bt", time: { kind: "BT", c: 168, probe: "bead" }, settings: { [heat!.id]: 60 }, watchFor: "Cue", stage: "" },
+      { id: "end", time: { kind: "FC", seconds: 64 }, settings: {}, stage: "Drop", watchFor: "", targetC: 207 },
+    ];
+    const sheet = { version: 2, slotId, configRevision: machine.configRevision, maxDropC: 208,
+      objective: { key: "brazil", label: "Mature Brazil" }, experimental: true, notes: "7.5 per 30 s\n<keep this text>" };
+    const fields = { ...planOf(lot, machine), grams: 833.33, rows, sheet };
+    const invalid = await call("POST", "/api/plans", { ...fields, rows: [
+      { ...rows[0], settings: { ...settings, [drum!.id]: 65 } }, ...rows.slice(1),
+    ] });
+    expect(invalid.status).toBe(409);
+    const saved = (await call<Plan>("POST", "/api/plans", fields)).body;
+    expect(saved).toMatchObject({ sheet: { ...sheet, nominalGrams: 833.33 }, rows });
+    const changed = { ...sheet, notes: "Revised\nnotes" };
+    const edited = (await call<Plan>("PUT", `/api/plans/${saved.id}`, { ...fields, revision: saved.revision, sheet: changed })).body;
+    expect(edited).toMatchObject({ revision: 1, sheet: changed });
+    const draft = (await call<RoastRecord>("POST", "/api/roast-records", {
+      ...quickOf(lot, machine, edited), chargeGrams: 833.3, confirmWeightDifference: true,
+    })).body;
+    expect(draft).toMatchObject({ chargeGrams: 833.3, intendedGrams: 833.33, rows: [], sourceRows: rows, sheet: changed });
+    expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).body.stockGrams).toBeCloseTo(9166.7);
+    const actual = rows.map((row, i) => i === 1
+      ? { ...row, time: { ...row.time, c: 170 }, settings: { [heat!.id]: 55 }, why: "Adjusted on the machine" }
+      : { ...row, why: "" });
+    const finished = await call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
+      ...fieldsOf(edited), chargeGrams: 833.3, roastedGrams: 728, chargeC: 201, rows: actual, revision: draft.revision,
+      review: { mode: "CHANGED", states: {}, observations: [] },
+    });
+    expect(finished.body).toMatchObject({ rows: actual, sourceRows: rows, evidence: { mode: "CHANGED" } });
+    expect((await call("GET", `/api/plans/${edited.id}`)).body).toMatchObject({ rows, sheet: changed });
+    await call("DELETE", size);
+    const replacement = (await createSize()).body.sizes.find(s => s.grams === 833.33)!;
+    expect(replacement.slotId).not.toBe(slotId);
+    expect((await call("POST", "/api/plans", fields)).status).toBe(409);
+    expect((await call("GET", `/api/roast-records/${draft.id}`)).body).toMatchObject({ sheet: changed, sourceRows: rows });
+    const loose = await call<RoastRecord>("POST", "/api/roast-records", { ...quickOf(lot, machine, null), chargeGrams: 627 });
+    expect(loose.body.intendedGrams).toBeNull();
+    expect(loose.body.sheet?.slotId).toBeFalsy();
   });
 });

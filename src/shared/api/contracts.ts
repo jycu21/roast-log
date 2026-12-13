@@ -746,6 +746,7 @@ export const ResolvePlanResponseSchema = z.object({
     sourceBatch: z.string(),
     sourceProfileRevision: z.number().int(),
     sourceCupGoal: z.string(),
+    sequenceBasis: z.enum(["PLANNED", "EXECUTED"]).optional(),
   }).nullable(),
   /**
    * Absent on every plan snapshot accepted before this field existed.
@@ -1987,10 +1988,18 @@ export type Health = z.infer<typeof HealthSchema>;
 
 /* -- Roasters: controls, batch sizes and default run sheets ---------------- */
 
-export const SheetTimeSchema = z.object({
-  kind: z.enum(["CLOCK", "FC"]),
-  seconds: z.number().int().nonnegative(),
-});
+const Offset = z.number().int().nonnegative();
+const Probe = z.string().trim().min(1);
+export const SheetTimeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("CLOCK"), seconds: Offset }),
+  z.object({ kind: z.literal("FC"), seconds: Offset }),
+  z.object({ kind: z.literal("CHARGE") }).strict(),
+  z.object({ kind: z.literal("BT"), probe: Probe, c: z.number().positive() }).strict(),
+  z.object({ kind: z.literal("WINDOW"), probe: Probe, low: z.number().positive(), high: z.number().positive(), action: z.string().trim().min(1) }).strict(),
+  z.object({ kind: z.literal("EVENT"), event: z.enum(["TURN", "DRY_END", "FIRST_CRACK"]), offset: Offset }).strict(),
+  z.object({ kind: z.literal("MANUAL"), cue: z.string().trim().min(1) }).strict(),
+]);
+export type SheetTrigger = z.infer<typeof SheetTimeSchema>;
 
 export const SheetMilestoneSchema = z.enum(["DRY_END", "FIRST_CRACK", "DROP"]);
 export type SheetMilestone = z.infer<typeof SheetMilestoneSchema>;
@@ -1998,6 +2007,8 @@ export type SheetMilestone = z.infer<typeof SheetMilestoneSchema>;
 export const RunSheetRowSchema = z.object({
   id: z.string().min(1),
   time: SheetTimeSchema,
+  targetC: z.number().positive().optional(),
+  targetSeconds: Offset.optional(),
   stage: z.string(),
   watchFor: z.string(),
   /** Keyed by control id. Null holds the previous setting. */
@@ -2015,6 +2026,7 @@ export const RoasterControlSchema = z.object({
   min: z.number().nullable(),
   max: z.number().nullable(),
   step: z.number().positive(),
+  allowed: z.array(z.number()).min(1).optional(),
 });
 export type RoasterControl = z.infer<typeof RoasterControlSchema>;
 
@@ -2025,6 +2037,7 @@ export const GramsSchema = z
   .refine((grams) => Math.abs(Math.round(grams * 100) - grams * 100) < 1e-6, { message: "Use at most two decimals." });
 
 export const RoasterSizeSchema = z.object({
+  slotId: z.string().min(1).optional(),
   grams: GramsSchema,
   chargeC: z.number().nullable(),
   /** Null until a default run sheet is saved for this size. */
@@ -2032,7 +2045,13 @@ export const RoasterSizeSchema = z.object({
 });
 export type RoasterSize = z.infer<typeof RoasterSizeSchema>;
 
+const Configuration = {
+  configRevision: z.number().int().nonnegative().optional(),
+  btProbe: Probe.nullable().optional(),
+  verified: z.boolean().optional(),
+};
 export const RoasterSchema = z.object({
+  ...Configuration,
   id: z.string(),
   name: z.string(),
   /** When a roast was last recorded on it; picks the roaster to open on. */
@@ -2047,6 +2066,7 @@ export const CreateRoasterRequestSchema = z.object({ name: z.string().trim().min
 
 /** The whole list, in order. A control without an id is new. */
 export const SaveControlsRequestSchema = z.object({
+  ...Configuration,
   controls: z.array(RoasterControlSchema.extend({ id: z.string().min(1).nullable() }))
     .refine((controls) => controls.every((c) => c.min === null || c.max === null || c.min <= c.max), {
       message: "A control's min must not be above its max.",
@@ -2110,7 +2130,28 @@ export type AsRoastedRow = z.infer<typeof AsRoastedRowSchema>;
 export const SheetSourceKindSchema = z.enum(["PLAN", "PROFILE", "ROAST", "DEFAULT", "BLANK"]);
 export type SheetSourceKind = z.infer<typeof SheetSourceKindSchema>;
 
+const Revision = z.number().int().nonnegative();
+const RequestId = z.string().min(1).max(128);
+
+const ObjectiveSchema = z.object({ key: z.string().min(1), label: z.string().trim().min(1) });
+export const SheetContextSchema = z.object({
+  version: z.literal(2),
+  slotId: z.string().min(1).nullable(),
+  nominalGrams: GramsSchema.nullable().optional(),
+  objective: ObjectiveSchema.nullable(),
+  notes: z.string(),
+  maxDropC: z.number().positive().nullable(),
+  experimental: z.boolean(),
+  configRevision: z.number().int().nonnegative(),
+  machine: z.object({
+    name: z.string(), btProbe: Probe.nullable(), verified: z.boolean(), controls: z.array(RoasterControlSchema),
+  }).optional(),
+});
+export type SheetContext = z.infer<typeof SheetContextSchema>;
+
 const PlanFieldsObjectSchema = z.object({
+  sheet: SheetContextSchema.optional(),
+  revision: Revision.optional(),
   lotId: z.string().min(1),
   roasterId: z.string().min(1),
   grams: GramsSchema,
@@ -2195,7 +2236,54 @@ export const CuppingSchema = CuppingFormSchema.extend({
 });
 export type Cupping = z.infer<typeof CuppingSchema>;
 
+export const FieldStateSchema = z.enum(["CONFIRMED", "ESTIMATED", "COPIED", "UNKNOWN"]);
+export const ExecutionModeSchema = z.enum(["FOLLOWED", "CHANGED", "PARTIAL", "UNKNOWN"]);
+export type ExecutionMode = z.infer<typeof ExecutionModeSchema>;
+
+// Observations can be sparse. A measured BT has no implied clock position.
+export const ObservationSchema = z.object({
+  stepId: z.string().min(1).nullable(),
+  controlId: z.string().min(1).nullable(),
+  value: z.number().nullable(),
+  btC: z.number().nullable(),
+  seconds: z.number().int().nonnegative().nullable(),
+  state: z.enum(["CONFIRMED", "ESTIMATED"]),
+  source: z.string().optional(),
+}).refine(o => o.value !== null || o.btC !== null || o.seconds !== null, "Enter an observation or remove the empty row.")
+  .refine(o => o.value === null || o.controlId !== null, "Choose the observed control.");
+export type Observation = z.infer<typeof ObservationSchema>;
+export const ExecutionReviewSchema = z.object({
+  mode: ExecutionModeSchema,
+  states: z.record(z.string(), FieldStateSchema),
+  observations: z.array(ObservationSchema),
+  method: z.enum(["MANUAL", "PROGRAM"]).optional(),
+  program: z.string().optional(),
+  completeManualSheet: z.boolean().optional(),
+  sourceRefs: z.record(z.string(), z.string()).optional(),
+});
+export type ExecutionReview = z.infer<typeof ExecutionReviewSchema>;
+export const ExecutionEvidenceSchema = ExecutionReviewSchema.extend({
+  version: z.literal(1),
+  planRevision: Revision.nullable(),
+  plannedChargeC: z.number().nullable(),
+  reviewedAt: z.string().nullable(),
+  weightReview: z.boolean(),
+  dryEndCleared: z.boolean(),
+});
+
+const AdditionalMeasurements = {
+  turningPointSeconds: z.number().int().nonnegative().nullable().optional(),
+  turningPointTempC: z.number().positive().nullable().optional(),
+  dryEndTempC: z.number().positive().nullable().optional(),
+  firstCrackTempC: z.number().positive().nullable().optional(),
+};
+
 export const RoastRecordFieldsSchema = z.object({
+  ...AdditionalMeasurements,
+  review: ExecutionReviewSchema.optional(),
+  confirmWeightDifference: z.boolean().optional(),
+  revision: Revision.optional(),
+  requestId: RequestId.optional(),
   roastedGrams: GramsSchema.nullable(),
   dropTempC: z.number().nullable(),
   dryEndSeconds: z.number().int().nonnegative().nullable(),
@@ -2213,6 +2301,11 @@ export type RoastRecordFields = z.infer<typeof RoastRecordFieldsSchema>;
 
 /** Quick record, during the session: the rest is entered afterwards. */
 export const CreateRoastRecordRequestSchema = z.object({
+  slotId: z.string().min(1).nullable().optional(),
+  objective: ObjectiveSchema.nullable().optional(),
+  requestId: RequestId.optional(),
+  planRevision: Revision.optional(),
+  confirmWeightDifference: z.boolean().optional(),
   lotId: z.string().min(1),
   roasterId: z.string().min(1),
   /** The lot's open plan, which the save locks. */
@@ -2229,9 +2322,17 @@ export type CreateRoastRecordRequest = z.infer<typeof CreateRoastRecordRequestSc
 export const SaveRoastRecordRequestSchema = RoastRecordFieldsSchema.extend({ finish: z.boolean() });
 export type SaveRoastRecordRequest = z.infer<typeof SaveRoastRecordRequestSchema>;
 
-export const SaveRoastedWeightRequestSchema = z.object({ roastedGrams: GramsSchema.nullable() });
+export const SaveRoastedWeightRequestSchema = z.object({
+  requestId: RequestId.optional(), revision: Revision.optional(), roastedGrams: GramsSchema.nullable() });
 
 export const RoastSummarySchema = z.object({
+  sheet: SheetContextSchema.optional(),
+  intendedGrams: GramsSchema.nullable().optional(),
+  ...AdditionalMeasurements,
+  revision: Revision.optional(),
+  evidence: ExecutionEvidenceSchema.nullable().optional(),
+  dryEndConflict: z.boolean().optional(),
+  measuredWeightLossPct: z.number().nullable().optional(),
   id: z.string(),
   /** R-004 */
   number: z.string(),

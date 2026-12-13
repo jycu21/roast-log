@@ -1,3 +1,4 @@
+import { reviewedSheet } from "../../../entities/run-sheet/execution";
 import { useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
@@ -5,9 +6,9 @@ import type { RoastRecord, RoastSummary, Roaster, RunSheetRow } from "../../../s
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/poster/page";
-import { diffRunSheet, whyLine } from "../../../entities/run-sheet/run-sheet";
+import { diffRunSheet, formatSheetTime, milestoneOf, whyLine } from "../../../entities/run-sheet/run-sheet";
 import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
-import { dtr, restDays, weightLoss } from "../../../entities/roast-log/maths";
+import { dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lossText, percentText, scoreText } from "../../../entities/roast-log/display";
 import { chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
@@ -55,7 +56,7 @@ function RoastView({
   roaster: Roaster | null;
   onSaved: (roast: RoastRecord) => void;
 }) {
-  const controls = roaster?.controls ?? [];
+  const controls = roast.sheet?.machine?.controls ?? roaster?.controls ?? [];
   const columns = columnsOf(controls);
   const [nextRoast, setNextRoast] = useState(roast.nextRoast ?? "");
   const [compared, setCompared] = useState<Record<string, RoastRecord>>({});
@@ -83,9 +84,21 @@ function RoastView({
   };
 
   const cupping = roast.cupping;
-  const loss = weightLoss(roast.chargeGrams, roast.roastedGrams);
+  const loss = weightLossFraction(roast.chargeGrams, roast.roastedGrams);
   const parts = phases(roast.dryEndSeconds, roast.firstCrackSeconds, roast.dropSeconds);
-  const changes = deviations(roast, columns);
+  const evidence = roast.evidence;
+  const complete = reviewedSheet(evidence) && roast.rows.length > 0;
+  const changes = complete ? deviations(roast, columns) : [];
+  const target = (mark: "DRY_END" | "FIRST_CRACK" | "DROP") => {
+    const row = roast.sourceRows.find(r => milestoneOf(r) === mark);
+    if (!row) return null;
+    const goals = [row.targetSeconds == null ? null : clockText(row.targetSeconds),
+      row.targetC == null ? null : `${row.targetC} °C`].filter(Boolean);
+    return `Target ${goals.join(" · ") || formatSheetTime(row.time)}`;
+  };
+  const bt = (value?: number | null) => value == null ? BLANK : `${value} °C`;
+  const readings = (keys: string[]) => keys.some(k => evidence?.states[k] === "ESTIMATED") ? "Estimated" :
+    keys.every(k => evidence?.states[k] === "CONFIRMED") ? "Confirmed" : "Unverified";
   const planned = roast.sourceKind === null || roast.sourceKind === "BLANK" ? null : roast.sourceRows;
   // A roast saved without its drop time still charts to its last step, with half a minute to spare.
   const pastLast = (rows: readonly RunSheetRow[], firstCrack: number | null) => {
@@ -96,8 +109,9 @@ function RoastView({
     roast.dropSeconds, pastLast(roast.rows, roast.firstCrackSeconds), pastLast(planned ?? [], roast.firstCrackSeconds),
     ...Object.values(compared).flatMap((r) => [r.dropSeconds, pastLast(r.rows, r.firstCrackSeconds)]),
   ]);
-  const unplaced = unplacedSteps(roast.rows, roast.firstCrackSeconds);
-  const sheetDiff = roast.sourceKind === null || roast.sourceKind === "BLANK"
+  const unplaced = unplacedSteps(roast.rows, roast.firstCrackSeconds) + unplacedSteps(planned ?? [], roast.firstCrackSeconds)
+    + Object.values(compared).reduce((total, r) => total + unplacedSteps(r.rows, r.firstCrackSeconds), 0);
+  const sheetDiff = !complete || roast.sourceKind === null || roast.sourceKind === "BLANK"
     ? null : diffRunSheet(roast.sourceRows, roast.rows, columns, { firstCrackSeconds: roast.firstCrackSeconds });
   const sameBatch = lotRoasts.filter((r) => r.roasterId === roast.roasterId && r.chargeGrams === roast.chargeGrams);
   const planSearch = { lotId: roast.lotId, ...(roast.chargeGrams === null ? {} : { grams: roast.chargeGrams }), ...(roast.roasterId === null ? {} : { roasterId: roast.roasterId }) };
@@ -122,6 +136,8 @@ function RoastView({
           </>
         }
       />
+      {roast.sheet && <small>{roast.sheet.objective?.label ?? "Unspecified objective"} · {roast.sheet.nominalGrams == null
+        ? "Unassigned" : `${roast.sheet.nominalGrams} g slot`}{roast.sheet.experimental ? " · Experimental" : ""}</small>}
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
 
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "stretch" }}>
@@ -168,10 +184,32 @@ function RoastView({
           </div>
           <div className="card" style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 14 }}>
             <span className="lbl" style={{ gridColumn: "span 3" }}>Results</span>
+            <Result label="Dry end" value={clockText(roast.dryEndSeconds)} note={target("DRY_END")} />
+            <Result label="First crack" value={clockText(roast.firstCrackSeconds)} note={target("FIRST_CRACK")} />
+            <Result label="Drop" value={clockText(roast.dropSeconds)} note={target("DROP")} />
+            <Result label="Actual charge" value={bt(roast.chargeC)}
+              note={evidence?.plannedChargeC == null ? null : `Target ${bt(evidence.plannedChargeC)}`} />
+            <Result label="Dry end BT" value={bt(roast.dryEndTempC)} note={roast.dryEndTempC == null ? null : readings(["dryEndTempC"])} />
+            <Result label="First crack BT" value={bt(roast.firstCrackTempC)} note={roast.firstCrackTempC == null ? null : readings(["firstCrackTempC"])} />
             <Result label="Weight loss" value={lossText(loss)}
               note={roast.chargeGrams === null || roast.roastedGrams === null ? null : `${roast.chargeGrams} → ${roast.roastedGrams} g`} />
-            <Result label="Drop temp" value={roast.dropTempC === null ? BLANK : `${roast.dropTempC} °C`} note={null} />
+            <Result label="Drop temp" value={bt(roast.dropTempC)} note={roast.dropTempC == null ? null : readings(["dropTempC"])} />
             <Result label="Agtron" value={`${roast.colour.bean ?? BLANK} / ${roast.colour.ground ?? BLANK}`} note="bean / ground" />
+            <Result label="Turning point" value={clockText(roast.turningPointSeconds ?? null)} note={bt(roast.turningPointTempC)} />
+            <Result label="Development" value={clockText(roast.dropSeconds != null && roast.firstCrackSeconds != null &&
+              roast.dropSeconds > roast.firstCrackSeconds ? roast.dropSeconds - roast.firstCrackSeconds : null)}
+              note={`DTR ${percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds), 2)}`} />
+            <Result label="BT gain" value={bt(roast.dropTempC == null || roast.firstCrackTempC == null ? null : roast.dropTempC - roast.firstCrackTempC)}
+              note={roast.firstCrackTempC == null || roast.dropTempC == null ? null : readings(["firstCrackTempC", "dropTempC"])} />
+            <small style={{ gridColumn: "span 3" }}>
+              Weights · {readings(["chargeGrams", "roastedGrams"])} · Settings · {complete ? "Reviewed" : evidence?.mode === "PARTIAL" ? "Partial" : "Unverified"}
+              {evidence?.weightReview ? " · Review plan weight" : ""}
+              {roast.dryEndConflict ? " · Review conflicting dry end marker" : ""}
+            </small>
+            {evidence?.observations.map((o, i) => <small key={i} style={{ gridColumn: "span 3" }}>
+              {[controls.find(c => c.id === o.controlId)?.name ?? o.controlId, o.value, o.btC == null ? null : bt(o.btC),
+                o.seconds == null ? null : clockText(o.seconds), o.state.toLowerCase(), o.source].filter(v => v != null).join(" · ")}
+            </small>)}
           </div>
         </div>
       </section>
@@ -182,7 +220,7 @@ function RoastView({
             <h2 style={h2Style}>Machine settings over time</h2>
             <div style={{ display: "flex", gap: 16, alignItems: "center", ...muted }}>
               <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <svg width="22" height="6" aria-hidden="true"><path d="M0 3H22" stroke="#17160F" strokeWidth="2.5" /></svg>As roasted
+                <svg width="22" height="6" aria-hidden="true"><path d="M0 3H22" stroke="#17160F" strokeWidth="2.5" /></svg>{complete ? "Reviewed instructions" : "Unverified settings"}
               </span>
               {planned === null ? null : (
                 <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -204,25 +242,21 @@ function RoastView({
               ))}
             </div>
           )}
-          <SettingsChart
+          {unplaced === 0 && <SettingsChart
             controls={controls}
             roast={roast}
             planned={planned}
             compared={Object.values(compared)}
             milestones={roast}
             end={end}
-          />
+          />}
           </div>
           </div>
           <p style={{ margin: 0, ...muted }}>
-            Each square is 30 s wide, with a darker line every minute. Heat squares are 10 %. Air and Drum squares are one step.
+            {unplaced > 0
+              ? "The sheet includes triggers without a known time. See the run sheet for settings in sequence."
+              : "Times on the sheet are instructions unless independently observed. Each square is 30 s wide, with a darker line every minute. Heat squares are 10 %. Air and Drum squares are one step."}
           </p>
-          {unplaced === 0 ? null : (
-            <p style={{ margin: 0, fontSize: 13 }}>
-              {unplaced === 1 ? "1 FC+ step isn't" : `${unplaced} FC+ steps aren't`} on the chart: this roast has no first crack time.{" "}
-              <Link to="/roasts/$roastId/record" params={{ roastId: roast.id }} style={{ textDecoration: "underline" }}>Add it</Link>
-            </p>
-          )}
         </section>
       )}
 
@@ -236,6 +270,7 @@ function RoastView({
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "stretch" }}>
         <div className="card" style={{ flex: "3 1 480px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 500 }}>Plan deviations <sup style={{ fontSize: 12 }}>{changes.length}</sup></h2>
+          {!complete && <small>Confirm execution before comparing the full sheet.</small>}
           {changes.map((change, index) => (
             <div key={index} style={{ display: "flex", gap: 14, padding: "12px 0", borderTop: "1px solid var(--line)" }}>
               <span style={{ flexShrink: 0, width: 64, fontWeight: 600 }}>{change.time}</span>
@@ -289,8 +324,8 @@ function RoastView({
                     <td className="td">{other.chargeC ?? BLANK}</td>
                     <td className="td">{clockText(other.firstCrackSeconds)}</td>
                     <td className="td">{clockText(other.dropSeconds)}</td>
-                    <td className="td">{percentText(dtr(other.firstCrackSeconds, other.dropSeconds))}</td>
-                    <td className="td">{lossText(weightLoss(other.chargeGrams, other.roastedGrams))}</td>
+                    <td className="td">{percentText(dtrFraction(other.firstCrackSeconds, other.dropSeconds))}</td>
+                    <td className="td">{lossText(weightLossFraction(other.chargeGrams, other.roastedGrams))}</td>
                     <td className="td" style={other.score === null ? undefined : { fontWeight: 600 }}>{scoreText(other.score)}</td>
                     <td className="td">{rest === null ? BLANK : `${rest} d`}</td>
                   </tr>

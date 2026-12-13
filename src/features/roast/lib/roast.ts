@@ -3,6 +3,7 @@ import {
   changeLine,
   diffRunSheet,
   formatClock,
+  formatSheetTime,
   resolveSheetTime,
   type RunSheetControl,
   type SheetTime,
@@ -60,7 +61,7 @@ export interface Deviation {
 
 const clockOf = (time: SheetTime, firstCrack: number | null) => {
   const seconds = resolveSheetTime(time, firstCrack);
-  return { seconds, time: seconds === null ? (time.kind === "FC" ? `FC+${formatClock(time.seconds)}` : formatClock(time.seconds)) : formatClock(seconds) };
+  return { seconds, time: seconds === null ? formatSheetTime(time) : formatClock(seconds) };
 };
 
 /** How the roast differed from the sheet it started from, each with the reason typed for its row. */

@@ -1,0 +1,1113 @@
+ROAST LOG
+Implementation specification for evidence-based roast planning and experiments
+=============================================================================
+
+Reviewed specification 1.2 • 13 December 2026 • Repository main at 30d4652
+Companion to ROAST_LOG_ML_ARCHITECTURE_REVIEW.txt
+Status — Release 1 is next. Production migration and deployment are separate.
+Paths are relative to the roast-log repository.
+
+Scope agreed in this revision
+-----------------------------
+1. Release 1 covers recording integrity. Use revision IDs, retain correction
+   history and make “Followed the plan” available in one tap. Label intended
+   milestones as targets. No forecast infrastructure is required.
+2. Release 2 lets the operator write, validate and record a complete manual
+   BT-triggered sheet. A compact, static copy is readable on a phone or
+   printable for use beside the roaster.
+3. Use Release 2 for a few weeks of real roasting before deciding separately
+   on historical recommendations (Release 3) and transformations (Release 4).
+   Both remain backlog proposals. Introduce compiler output digests only
+   with Release 4 if that work proceeds.
+
+How to read this specification
+------------------------------
+“Verified” describes the repository at the stated revision. “Audit evidence”
+describes the earlier local data inspection. “Decision” records the product
+direction supplied for this revision. All other contracts, names, workflows
+and tests below are proposed design choices, pending review. Release numbers
+describe delivery order, not dates or commitments to ship every later stage.
+
+The first deliverable is a trustworthy record of what happened. Release 2
+must let a roaster design a new strategy manually and take a validated
+sheet to the M10 without an LLM or an automatic recommendation engine.
+A favourable physical result does not grant sensory or production approval.
+
+
+1. PRODUCT AND ARCHITECTURE AMENDMENTS
+======================================
+
+1.1 Decisions for the revised roadmap
+
+• Preserve the Plan, Quick Record, Batches pending info, Record, Roast and
+  Cupping workflow. A plan is optional. A roast can be completed with missing
+  evidence. Eligibility for a particular analysis is evaluated separately.
+• Keep deterministic generation and validation in shared TypeScript. Node
+  with SQLite and filesystem artifacts serves local development. The Worker
+  with D1 and private R2 serves production. They do not synchronise. Keep one
+  domain implementation and the existing typed REST boundary.
+• User-configured controls govern the selected roaster. Preserve the values
+  actually saved, including unknown limits or units. Never reset them from a
+  static seed, infer physical RPM, or treat every percentage as selectable.
+• Separate slot ID, nominal grams, intended green grams and actual green grams.
+  The operator selects or explicitly associates the slot. No weight tolerance,
+  nearest-slot lookup, automatic interpolation or automatic slot creation.
+  Record actual weight for inventory even when the slot is unknown.
+• An objective starts as a reusable label, with optional ranges, hard limits
+  and preferences. Freeze its contents with each decision. No separate
+  objective designer or mandatory standard phase distribution.
+• Allow different active production references for the same lot, roaster
+  and slot under different objectives. Keep technical repeatability, dated
+  sensory evaluations and production approval independent. “Saved”, “cupped”,
+  “repeatable”, “approved for production” and “calibrated” have separate
+  meanings. Never infer one from another.
+• Historical reuse and deliberate transformations are both supported.
+  A changed strategy is experimental until reviewed. Changes can be
+  coordinated. Require explicit acceptance of each experimental revision.
+  Acceptance authorises a plan only. Promotion and calibration remain
+  separate manual acts.
+• Preserve immutable forecasts from the first numeric forecast, including
+  medians. Keep the candidate independent of its evaluations and outcomes.
+• No runtime generative AI, live screen, machine control, mandatory telemetry,
+  mandatory new measurement equipment or new service. Reconsider a controller
+  importer only after inspecting a genuine export from this equipment.
+
+1.2 Authority and scope
+
+Verified — docs/superpowers/plans/2026-08-24-roasting-evidence.md protects
+calibration revisions and distinguishes evidence uses. Its August amendments
+leave the numeric M10 prior in docs/m10-batch-prior-v1.md under review.
+docs/first-roast-selection.md endorses green-property biases. docs/SYSTEM.md
+describes a one-change advisor. The older active-run-sheet design is in
+docs/superpowers/specs/2026-08-28-active-run-sheet-design.md. The local
+roast-log-handoff/ROAST_LOG_BUILD_PROMPT.md describes quick capture and
+prohibits generated advice, live operation and RoR data.
+
+Decision — Amend the earlier roadmap in those specific areas. Permit fixed
+explanations, deterministic alternatives and later validated classical models.
+Keep independent calibration, evidence separation and the post-roast user
+experience. Future offline observations may include properly labelled RoR.
+The separate master ML document was unavailable in the tracked audit. This
+specification incorporates the constraints supplied in the review request.
+No historical document or accepted plan is rewritten by this proposal.
+
+
+2. EXISTING MODULES TO REUSE
+============================
+
+Verified integration points and intended use
+
+• api/routes.ts, api/store.ts, api/roast-book/rest.ts and repository.ts in
+  that directory provide shared routing, atomic statement batches, plans,
+  drafts, measurements, saved lot profiles and cupping. Extend these paths
+  and src/shared/api/contracts.ts and client.ts. Keep domain decisions out
+  of React and storage adapters.
+• api/roasters/repository.ts and api/green-lots/repository.ts own editable
+  controls, sizes and green-lot data. Inventory uses actual green weight.
+  api/catalogue/rest.ts also exposes older authored profiles, resolver and
+  calibration operations. Use explicit mapping between those two catalogues.
+• src/features/plans/lib/plan.ts supplies planSources, planStarts and
+  roastSources. Keep manual browsing separate from recommendation ranking.
+  src/features/pending/lib/pending.ts supplies quickLots and startingGrams.
+  A suggested weight is an editable convenience, never proof of association.
+• src/entities/run-sheet/run-sheet.ts handles stable row IDs, heldSetting,
+  milestoneOf and diffRunSheet. Reuse its same-lineage diff for display.
+  Add effective-value and trigger comparisons for the new candidate preview.
+• Within src/entities/roast/, machine.ts provides isReachable and
+  assertValidChargeTarget. step-trigger.ts defines StepTrigger and
+  assertValidTrigger. phase-progress.ts resolves authored phase relationships.
+  resolve-plan.ts validates the complete composed sequence in a private
+  assertExecutable function. Share that validation without invoking the
+  legacy coffee-bias selection or inventing a heuristic ID.
+• batch-profile.ts defines sourced fields, revisions and SequencePatch.
+  batch-profile-store.ts protects calibration. control-sequence.ts applies
+  actual corrections and returns unresolved corrections for review. Keep
+  proposed edits separate from those recorded corrections.
+• source-classification.ts, evidence-eligibility.ts, technical-assessment.ts,
+  empirical-outcome.ts and sensory-outcome.ts provide existing distinctions
+  between technical, descriptive and preference evidence. Reuse their
+  meanings. A milestone-only analysis needs its own narrower eligibility
+  check because it can survive incomplete control history.
+• derived-metrics.ts, roast-event.ts and src/entities/roast-log/maths.ts
+  provide event selection and metric calculations. Keep one documented unit
+  conversion at the shared API and export boundary.
+• api/empirical/service.ts and rest.ts already provide experiments,
+  conclusions, comparisons, source attestations and attachments. Older
+  empirical storage has separate SQLite and Worker adapters. Extend both
+  where touched, or put new shared operations behind Store.
+• src/features/plans/lib/record.ts resolves FC-relative comparisons and
+  adjusts displayed milestone rows. Restrict these operations to retrospective
+  presentation. Preserve original triggers and observations independently.
+
+
+3. LEGACY BEHAVIOUR TO RETIRE
+=============================
+
+Verified — The active Plan screen copies sheets. Selecting a previous roast
+can change both machine and grams. The separate /api/plans/resolve route
+still calls resolvePlanOperation. The older generic-v1.ts maps density to
+charge and moisture to early energy. history-correction.ts can vote on these
+biases. advisor.ts contains an older single-change rule. The existence of
+that module does not establish that today's Plan screen calls it.
+
+Proposed cutover
+
+• Disable new decisions through generic-v1, its measurement-band voting and
+  fixed one-change advice. Never substitute the old “standard” charge when
+  data is missing. Preserve stored explanations, revisions and historical
+  accepted plans exactly. Keep the heat-tolerance removal tests.
+• At the first release, prevent retired policies from serving new plans,
+  including direct legacy API calls and acceptance through older roast paths.
+  Allow historical reads. Where an old request requires retired inference,
+  return an explicit unsupported-policy response with the manual Plan path.
+  Preserve compatible, explicitly supplied reference reads and protected
+  calibration operations. Audit callers before endpoint removal.
+• Stop assuming a copied charge, unchanged row, empty corrections array,
+  finished status or roast-level real-data classification proves execution.
+  A raw “not draft” filter can include aborted roasts. Check status and
+  evidence at the service boundary.
+• Stop changing the requested context silently when browsing another roast.
+  Offer a separate explicit “Use source roaster and size” action.
+• Replace destructive colour corrections and single-cupping replacement
+  when history support ships. Keep manual save shortcuts separate from
+  immutable production approvals.
+• Preserve user-entered density, moisture and process metadata for display
+  and later evaluation. None drives an unvalidated adjustment.
+
+
+4. MINIMAL DATABASE AND API CHANGES
+===================================
+
+Verified — Migrations 0001–0010 already contain roast_core, roast_events,
+machine_batch_profiles, profile_calibrations, machine_controls,
+machine_batch_sizes, roast_plans, lot_profiles, empirical_roasts,
+experiments, roast_colour_measurements and attachments. Some SQL columns
+have INTEGER affinity despite the current GramsSchema permitting hundredths.
+Preserve fractional weights through both adapters. Do not round to a slot.
+
+The following names describe contracts. Add storage only with its release.
+Use indexed relational keys for identity, joins and uniqueness. Use validated
+versioned JSON for a sheet, sparse provenance or a frozen snapshot. No new
+database, queue, generic event platform or training store.
+
+4.1 Release 1 — Recording integrity only
+
+Reuse charge_temp_c, dry_end_temp_c, first_crack_temp_c, drop_temp_c,
+dry_end_seconds and existing first-crack/drop events. Expose actual charge,
+dry-end BT and first-crack BT in the current record API and form. Preserve
+turning-point fields and allow optional capture when adding the extra fields.
+Keep dry end as the existing scalar with a documented legacy event fallback.
+An explicit clear must suppress fallback. Conflicting sources flag a review.
+
+Add one nullable versioned execution/evidence object on roast_core. Include
+confirmation mode, reviewed source ID and revision ID, sparse field states,
+confirmed exceptions by stable row and control ID, optional observed time and
+BT, source references, and review timestamp. Preserve known observations
+even when schedule coverage is partial. Use the existing actual sheet for
+actual rows and source sheet for instructions. Do not duplicate controls
+as two competing sets of effective values.
+
+On a new draft, snapshot the selected source sheet, charge and identity.
+Keep charge_temp_c null and actual rows empty until the operator supplies
+evidence. Render the source as a separate reference layer. Never persist
+the editor's merged display as observations. Before typed sheets ship, an
+actual change with unknown time belongs in the sparse observation data.
+Do not insert a fake CLOCK 0 row to satisfy the legacy time requirement.
+
+Use a server-maintained revision number on the editable plan. Return it on
+read, increment it on each content change and require the version shown to
+the operator when linking a plan. Record that version with the frozen source.
+An edit after review requires another review of the affected instructions.
+The revision check needs no content hash or full plan revision archive.
+
+Preserve prior actual values on correction with a small append-only revision
+history keyed by roast and revision. Capture the previous values and evidence
+before the first edit of a legacy record. Use existing event retractions for
+FC and drop corrections. Store changes and their revision guard atomically,
+including the roasted-weight shortcut. Repeated identical saves must not
+manufacture observations. Keep explicit removal distinct from an omitted
+field. Legacy values remain visible pending review.
+
+Extend existing POST /api/roast-records, GET and PUT /api/roast-records/:id
+and PUT /api/roast-records/:id/roasted-weight. No extra Quick Record request.
+On create, check lot, machine, open plan identity and the version shown to
+the user. When multiple plans match, never silently lock the newest. On a
+weight mismatch, offer explicit association or record without the plan.
+Recording without a plan leaves it open. Later weight edits retain the old
+association for audit and request review if it no longer describes the batch.
+
+A plan association and its lock must succeed together with the roast write.
+Use a database-enforced precondition in the atomic batch. Store.batch alone
+does not turn a conditional update affecting zero rows into a conflict.
+A stale or double submission must not create a second roast or stock debit.
+Return a conflict with a safe way to reload or deliberately record unplanned.
+Use one client request ID per logical save. Reuse it for double taps and
+network retries, including a lost response after commit. Persist the ID and
+result reference atomically with the write. Check a retry before rejecting
+an already locked plan. Compare the original validated input directly and
+return the prior result for an identical retry. Reject changed input under
+the same ID. A new deliberate save gets a new ID, even for another roast
+with the same lot, weight and date.
+
+4.2 Release 2 — Slot identity, objectives and typed sheets
+
+Give each editable machine_batch_sizes row a stable unique slot ID. Keep
+(machine_id, grams) for existing management routes. Store nullable slot ID
+on plans and roasts. Retain roast_plans.grams as intended grams and
+roast_core.green_in_grams as actual grams. Snapshot nominal grams at the
+decision. An unassigned experimental batch has a null slot and intended
+grams. Recreating a removed slot gets a new ID. Never recycle a historical
+identity. Preserve old machine_batch_profile_id separately. Only an explicit,
+reviewed link may map a slot to an older calibration and its revision.
+
+Add an optional objective snapshot to plans and roasts. Store a stable key,
+human label, optional named ranges with unit, optional hard bounds and
+preferences. Reusing a label from the picker reuses its key. An explicitly
+new objective gets a new key. Renaming cannot rewrite earlier snapshots.
+A missing objective is “unspecified”, never an assumed style match.
+
+Extend the existing sheet contract with a versioned alternative for typed
+triggers. Update all readers of plan, default, saved, source and actual rows.
+Expose slot identity and configuration revision ID on existing roaster
+reads. Preserve user controls. If needed, add optional configuration metadata
+for probe, firmware, controller, unit and verified allowed settings. Unknown
+metadata stays unknown. No mandatory equipment fields.
+
+4.3 Release 3 — Immutable plans, reference approvals and recommendations
+
+Add an immutable plan_revisions collection keyed by plan ID and revision.
+Keep roast_plans as the current editable head for existing screens. Each
+persisted proposal or changed sheet captures its parent, source, target
+context, resolved candidate and compiler version. A deliberate acceptance
+pins one exact revision, time and operator. Represent this as an immutable
+acceptance record or a separate accepted revision referencing the proposal.
+Editing creates a new unaccepted head. Link the recorded roast to its exact
+accepted revision when one exists. A legacy plan linked after roasting is
+still useful context, without retrospective pre-roast acceptance.
+
+Add production_profile_revisions with frozen sheet, charge, objective,
+machine/slot snapshot, source evidence revision, approval metadata and
+predecessor. Maintain one active selection per lot, machine, slot and
+objective. An explicit replacement or rollback changes the selection and
+keeps prior revisions. A saved bookmark in lot_profiles or an editable
+machine default alone confers no approval. Keep calibration writes on the
+protected calibration route. Store a reviewed machine baseline's scope and
+revision separately from lot production status, using the same snapshot
+format. An unreviewed default remains available for manual review.
+
+Extend existing plan reads and saves for revision history and acceptance.
+Use explicit commands for accepting a revision and promoting or restoring a
+production reference. Add one recommendation query with context and an
+optional transformation preview. It returns references, exclusions,
+candidate sheets, validation issues and evidence explanations. The server
+reconstructs the source and validates again on save and acceptance. Preview
+never changes inventory, defaults, approvals or calibration.
+
+Proposed command boundaries, in addition to existing plan reads and saves
+
+POST /api/recommendations/preview
+    Supply request context, optional frozen source and chosen operations.
+    Return a comparison. A transient preview has no approval status. Save
+    any retained transformation as an immutable proposal through the plan
+    route. Persist the proposal before attaching a forecast or trial.
+POST /api/plans/:id/accept
+    Supply plan and configuration revision IDs. Return the pinned acceptance.
+    Release 4 adds explicit experimental acknowledgement for transformations.
+POST /api/production-profiles
+    Supply source execution revision, objective, slot and expected current
+    selection. Explicitly promote, replace or restore. Read active selections
+    alongside existing lot profiles with distinct kinds and revision IDs.
+
+Keep the existing roast_plans.source_kind values for source lineage.
+Store transformation origin and production revision identity in the new
+revision, without overloading the legacy source-kind constraint. Use the
+same validation on direct API submissions as in the interactive editor.
+
+4.4 Later small additions
+
+• Add the forecast record in section 9 before displaying any numeric
+  prediction. Link outcomes through the accepted revision and roast.
+• Extend roast_colour_measurements with correction/supersession or retraction
+  metadata. Reuse sample form, instrument, scale and measured time. Preserve
+  measurement protocol if supplied. Update all “latest” reads to exclude
+  retractions. A clear leaves no current measurement.
+• Add roast_evaluations with roast ID, evaluation ID, date, method, optional
+  rest information, form type and nullable results. Distinguish a new tasting
+  from correction of the same tasting. Preserve earlier revisions. Keep
+  cupping_json as a compatibility projection of the latest applicable form.
+  Reuse the current cupping route for compatible writes. Add collection
+  reads and explicit creation/correction for the new history.
+• Extend experiments as described in section 8. Avoid parallel copies of
+  actual measurements or tasting results.
+• Register any new routes in api/routes.ts before broad matches where
+  necessary. Use the shared client and Zod contracts. Return actionable
+  validation errors by field or step, stale conflicts for changed inputs
+  and a normal empty recommendation with reasons when no evidence qualifies.
+
+
+5. EXPERIMENTAL TRANSFORMATIONS AND THE CANDIDATE CONTRACT
+==========================================================
+
+Release 2 uses the trigger and machine checks in section 5.3 on manually
+authored rows. Release 3 can identify a selected reference by revision ID.
+The transformation operations, generated candidates and reproducibility
+checks below are conditional Release 4 work.
+
+5.1 Representation
+
+Verified — SequencePatch in src/entities/roast/batch-profile.ts can override
+settings and triggers but explicitly forbids adding or removing rows.
+applyCorrections in control-sequence.ts handles actual changes and can
+retime only a clock trigger. The current RunSheetRowSchema requires CLOCK
+or FC time and leaves watchFor as text. None alone can represent a BT-only
+inserted checkpoint with unknown actual time.
+
+Proposed — Keep the original sheet and add a thin, ordered change list for
+prospective work. Reuse stable step and channel IDs and typed triggers.
+Keep SequencePatch unchanged for reading older decisions. Never store an
+experimental proposal as a RoastCorrection. No scripting language or opaque
+schedule vector is needed.
+
+A candidate contains the following information.
+
+Identity       Candidate/revision ID, parent, schema and compiler versions,
+               creation time and origin (reference, manual or transformed).
+Reference      Source kind, ID and revision, immutable sheet and charge,
+               evidence IDs and source configuration revision ID. A manually
+               authored blank start is explicitly labelled.
+Request        Lot, roaster, selected slot or unassigned weight, intended
+               grams, objective snapshot, hard limits and allowed changes.
+Change set     Ordered operations, exact affected IDs, original and resulting
+               values, entered bounds and units, rationale or hypothesis,
+               deliberately unchanged values and operator choices.
+Result         Full typed run sheet, resolved setpoints and cues, retained
+               unresolved issues, machine snapshot with supported values,
+               effective before/after diff and reproducible content digest.
+Status         Demonstrated reference or experimental, with separate validation
+               and acceptance states. Acceptance pins the exact revision ID.
+
+Evaluations reference the candidate revision. They never overwrite candidate
+contents. The unchanged baseline is available alongside every alternative.
+Only Release 4 uses a content digest to check reproducible compiler output.
+Identical inputs, versions and operations must produce the same semantic
+output and digest, excluding timestamps and generated record IDs. The digest
+does not replace revision IDs, request IDs or execution confirmation.
+
+5.2 Supported operations
+
+The editor may offer friendly controls. Persist the exact operations those
+controls resolve to. Each carries a target, expected prior value, requested
+value or offset with unit, applicable bounds and rationale. Expand a phase or
+range selection to frozen row IDs before saving. Never select future rows by
+matching editable stage text.
+
+Operation               What it changes
+----------------------  ----------------------------------------------------
+Set or offset charge    One existing charge target on the same named sensor.
+                        An offset requires a known starting value.
+Set or offset control   Initial, middle or late effective setting on a named
+                        channel, at one step or a bounded interval.
+Move or replace cue     Move first reduction, airflow start or another action
+                        in its native units. A new trigger kind needs an
+                        explicit replacement and review.
+Insert checkpoint       Stable new row, explicit location, trigger and held
+                        or selected settings. Regular BT grids expand to
+                        explicit rising BTs. Intermediate points are optional.
+Remove checkpoint       Explicitly identified optional step, with its effect
+                        on subsequent held values shown. Protect required
+                        events and the terminal drop.
+Set ramp                Expand user-chosen start, end, step and exact channel
+                        levels into explicit control changes. No assumed
+                        relationship between a ramp and the thermal outcome.
+Set event-relative cue  Event identity and non-negative offset in seconds,
+                        retaining the dependency on the actual event.
+Set finish policy       Explicit development instruction or drop trigger,
+                        target window, hard bound and conflict priority.
+                        Editing a target alone never changes an instruction.
+
+For a moved action on a multi-control row, the user chooses whether to move
+one channel or the whole row. Split a shared row when necessary. Preserve
+unrelated changes at the original trigger. Distinguish set, hold and remove.
+Where a temporary change would continue through blank cells, restore the
+previous effective setting at the boundary or require a resolution. If
+that value is unknown, do not guess. Reject conflicting writes, stale IDs,
+empty selections and unsupported offsets. Show expanded changes before
+acceptance, including any restoration or new row.
+
+Bounds come from the operator's explicit selection, protected fields, known
+machine limits, verified control steps or allowed values, and the objective.
+A single exact operator-selected replacement is a bounded choice. No default
+heater delta, assumed hardware limit or generic green-coffee rule is needed.
+A request for several alternatives must specify a finite list. Keep one
+candidate per explicit combination. No automatic combinatorial search.
+
+5.3 Trigger and compiler behaviour
+
+1. Pin the source and requested machine/slot. Map editable control IDs and
+   sensors explicitly. Older heater/airflow IDs may differ from editable
+   roaster control IDs. Labels alone cannot establish equivalence.
+2. Use one authoritative trigger per step. Support charge, elapsed time,
+   rising BT or BT window with probe, event, FC+ or other event offset,
+   manual cue and explicit drop. Optional operator goals are labelled
+   “Target time” and “Target BT”. Do not fabricate a time for a BT row.
+   A window needs a stated operator action. Preserve authored phase cues
+   and inputs. Defer general formula editing and learned trigger placement.
+3. Resolve operations against an isolated copy. Apply in displayed order,
+   validate prior-value guards and compare the final effective schedule
+   with the frozen source. Preserve every untargeted instruction.
+4. Invoke the deterministic compiler's shared charge, sensor, channel and
+   composed-sequence checks on the result. Adapt editable limits to the
+   existing isReachable logic and check explicit allowed values. Validate
+   initial settings, hold predecessors, units, valid bounds, duplicate IDs,
+   necessary milestones, order and drop reachability. Never round an invalid
+   control silently. Unknown hardware support requires operator verification
+   before issuing a validated recommendation. Manual drafts remain available.
+5. Preserve explicit order across different trigger types. Never sort BT
+   and elapsed time as though they were comparable. Specify what happens if
+   an event occurs early, a threshold has already passed or the drop limit
+   arrives first. An unresolved conflict blocks acceptance as executable.
+   A hard maximum takes precedence over a desired duration. This specifies
+   a manual instruction, with no promise that the machine will achieve it.
+6. Return invalid, needs resolution or executable. Invalid drafts can be
+   corrected. Only executable candidates may be accepted as recommendations.
+   Experimental approval cannot override machine or objective hard limits.
+   Recheck the selected version and configuration on acceptance. Preserve
+   the old revision if a subsequent change requires another review.
+
+A regular 5°C grid is an optional editing shortcut. No special status attaches
+to temperatures ending in 5 or 8. A future predicted-FC offset would need a
+frozen forecast and a resolved value. Never use the eventual FC retroactively.
+An uncalibrated response delay cannot justify checkpoint placement.
+
+5.4 Worked transformation acceptance fixture
+
+Synthetic example only. A test controller allows heat and air in increments
+of five. The source holds heat 70 and air 40 at rising BT 160°C, then sets
+heat 65 and air 50 at 165°C, and heat 60 at 175°C. The operator wants to
+test an earlier heat change and an extra airflow step, keeping charge, drum,
+the 165°C airflow instruction and the finish unchanged.
+
+Trigger         Source heat / air       Candidate effective heat / air
+--------------  ----------------------  -------------------------------
+160°C rising    70 / 40                 70 / 40
+163°C rising    No row                  65 / 45   inserted
+165°C rising    65 / 50                 65 / 50   heat held, air set
+175°C rising    60 / 50                 60 / 50
+
+The diff records the changed trigger for heat, inserted air level and held
+heat at 165°C, including the raw instruction changes. The candidate is
+experimental, carries no forecast and needs explicit acceptance. It makes
+no claim about Maillard duration or cup quality. A requested air value of
+47 is rejected for this fixture. Real controls come from the selected machine.
+
+
+6. HISTORICAL RECOMMENDATION WORKFLOW
+======================================
+
+1. Resolve the requested lot, machine, intended grams, explicit slot and
+   objective. Keep browsing separate from changing the request.
+2. Establish compatibility using the selected machine, channel identities,
+   probe, firmware and measurement context where relevant, selected slot,
+   objective and usable evidence. Unknown metadata is disclosed and blocks
+   claims that require a verified match. Incompatible records remain context.
+3. Rank eligible same-slot sources in the following order.
+
+   A. Active approved reference for the same lot and objective.
+   B. Confirmed same-lot execution meeting relevant physical targets.
+   C. Reviewed comparable-lot reference with the same objective.
+   D. Reviewed machine-slot baseline applicable to that objective.
+
+   Within a tier, show processing and decaf-method matches, actual mass
+   differences, comparable measurements, relevant target observations and
+   review state. Prefer a known compatible process over unknown when otherwise
+   equivalent. Break remaining ties by recency and stable ID for display.
+   Show materially different alternatives for selection. Do not imply that
+   the newest or highest-scoring cup is universally best.
+4. Explain the chosen source, differences, unavailable measurements, physical
+   outcomes, pending tasting and reason for any exclusion. Use fixed templates.
+   A count or recorded outcome describes history. A numeric expectation for
+   this roast is a forecast governed by section 9. No confidence percentages.
+5. Validate the unchanged sheet. Offer “Use reference” and “Try a variation”.
+   Historical alternatives describe what happened. A user-chosen change
+   produces an experimental candidate through section 5. Unsupported
+   alternatives remain unranked for the user to judge. No optimisation.
+6. Preserve the proposal, acceptance, and any subsequent edit independently.
+   Never promote on use. Selecting an incompatible source may begin an explicit
+   experiment after mapping and review. It cannot silently replace the target
+   context or confer compatibility.
+
+
+7. COMPLETELY NEW LOT
+======================
+
+The input minimum for a recommendation is a lot, target roaster, intended
+weight and objective. An explicit slot enables calibrated matching. Process,
+decaf method, density, moisture, bean temperature, session position and other
+measurements are optional. Missing fields stay missing.
+
+Strong match — Offer the best compatible reviewed reference unchanged. Show
+the source lot and the limits of transfer. Let the operator accept it or
+apply a bounded strategy change. Prior approval belongs to the source only.
+
+Weak match — Offer a reviewed slot baseline if its scope fits the requested
+style. State what could not be matched. An unreviewed default may be opened
+as a draft. Missing green measurements never trigger substitute heat rules.
+
+No compatible source — Abstain from choosing exact settings. Allow manual
+authoring or deliberate borrowing into an experimental draft. Preserve the
+original source and disclose extrapolation. Require an explicit channel and
+trigger review, machine validation and experimental acceptance. An unassigned
+627 g request may remain unassigned. It never becomes an 833.33 g calibration
+or a new approved 627 g slot. Recording without any plan is always available.
+
+Example — The December 12 backup had editable 500, 833.33 and 1,000 g slots,
+with a sheet only at 833.33 g. The six older 500–1,000 g authored guesses
+are independent records. Neither a blank 500 g slot nor a guessed legacy
+sheet supplies evidence for an ultralight 500 g calibration. This backup
+does not establish current production settings.
+
+
+8. NEXT-ROAST FEEDBACK AND RELATED EXPERIMENTS
+=============================================
+
+8.1 Comparison and decisions
+
+Compare accepted instructions against execution separately from comparing
+actual outcomes against targets. Report observed drying, Maillard, FC,
+development, drop, weight loss and colour only where defined. Show signed
+errors and distance to the nearest edge of a target range, with zero inside.
+Preserve approximations as such. Show later sensory evidence by evaluation
+date, rest and preparation. A perceived defect does not diagnose its cause.
+
+Offer repeat, restore a demonstrated alternative, try a selected variation,
+or abstain. A proposed variant can be technically valid without evidence
+for its effects. Keep the reference unchanged. A previous favourable outcome
+is a reason to compare, never proof that a control setting caused it.
+
+December 12 examples for acceptance
+
+• Brazil V3 recorded 140 s of Maillard. V4, V4.2 and V4.3 recorded 215, 223
+  and 218 s. Development was 58, 58, 61 and 64 s across the four roasts.
+  These observations support a longer recorded Maillard in the later roasts.
+  The claim that earlier cuts caused it is unsupported by the incomplete
+  execution histories. A lower RoR entering FC is one hypothesis to test.
+  The milestones cannot establish that it is necessary or sufficient.
+• If a future experiment explicitly requests 90 s after FC and a 208°C
+  ceiling, an observed 201°C FC leaves 7°C of displayed BT gain. Over 90 s
+  this corresponds to at most 4.67°C/min average net rise to the finish,
+  assuming the same probe and an exact 201°C start. This arithmetic says
+  nothing definite about instantaneous RoR at FC or which controls to change.
+  Keep the ceiling and specify an early drop if reached. The duration may
+  be missed. Do not impose 90 s on the earlier 60–75 s objective.
+• Keep V4.3's proposed table separate from its observed outcome. V4.2 and
+  V4.3 are candidates for comparison. Sensory superiority is unresolved.
+  The two subsequent auto-roasts have no individually verified results here.
+• 627 g reached FC 31 s late against 8:10, split into 15 s drying and 16 s
+  Maillard. Drop was 6°C below the lower bound. Relative to V4.3 the 7°C
+  lower drop comprises 3°C lower FC and 4°C less gain. The correction remains
+  untested. Do not derive a scaling rule.
+• Kayon and Ijen differ in lot and dry-end BT. Preserve the 8 s and 11 s
+  developments and the displayed zero gain for Kayon. Do not infer colour
+  from weight loss or produce a sensory verdict before tasting.
+• Wuchii Inzá has no dry end. Drying and Maillard remain null. Preserve
+  FC 448 s, drop 535 s, development 87 s, gain 10°C and DTR about 16.26%.
+  Reject the controller's missing-event phase percentage as a derived label.
+
+8.2 Lightweight experiment groups
+
+Verified — experiments has one baseline_roast_id and one optional roast_id,
+hypothesis, intended_change, status and conclusion. experimentForRoast
+returns one record. An experiment cannot be its own baseline. Existing
+conclusion and optional deferred-work behaviour should continue.
+
+Proposal — Add an optional group only when the user chooses “Compare as
+experiment”. Use one existing experiment per trial roast. Add one small
+experiment_groups record for shared intention, frozen baseline revision,
+parameters intended to stay fixed, target outcomes, optional conclusion,
+uncertainty and dates. Link each trial with a nullable group ID and its
+accepted plan revision. Keep one agreed baseline roast for grouped trials.
+A candidate without a roast can exist independently until linked. No group
+is required to transform a profile. No automatic group for ordinary roasts.
+
+Show planned changes from the candidate diff, actual deviations from the
+execution revision and tastings by linked roast. Mark any supposedly fixed
+parameter that changed or cannot be verified. Include failed and incomplete
+trials with clear limitations. Multiple changes define a joint experiment.
+Never attribute their result to one parameter. The operator records supports,
+contradicts or inconclusive, what remains uncertain and the evidence
+revisions considered. A conclusion does not edit settings, approve a
+reference or train a model. Later corrections flag the conclusion for review.
+
+
+9. PROSPECTIVE PREDICTION SNAPSHOTS
+===================================
+
+Release gate — Before displaying the first numeric forecast, including a
+historical median, persist an immutable forecast for the exact proposed
+revision. This requirement starts even if classical ML is years away.
+Historical observations and user targets alone do not require forecasts.
+
+Releases 1 and 2 show intent and recorded facts only. “First crack target
+8:10” is an operator goal. “First crack at 8:11 on R-014” is an observation.
+“First crack forecast 8:10” is an estimate for the next roast and must be
+saved before display. The origin and use of the number determine which rule
+applies. Never relabel a calculated expectation as a target to bypass it.
+
+Six distinct facts
+
+Target          What the operator wants, such as FC at approximately 8:10.
+Forecast        What a named method expects given information available then.
+Proposal        The settings and trigger logic under consideration.
+Acceptance      Which exact proposal the operator chose and when.
+Execution       What the operator can confirm actually happened.
+Result          What was observed or measured, including later evaluations.
+
+A single forecast row per target, method and issuance is sufficient. Retain
+forecast ID, server-issued UTC time, exact plan or candidate revision ID, target
+name and units, value and optional interval, forecast horizon, method and
+version, available input snapshot with missingness, included reference IDs
+and evidence revisions or immutable dataset version ID, feature definition
+version, machine/slot context, eligibility scope and objective snapshot.
+A median forecast records its sample count and selection rule. Do not invent
+an interval. For imported external advice preserve the original artifact,
+attributed source, original issue time if known and separate import time.
+
+Persist before returning a forecast. If the write fails, keep planning
+available and suppress the unrecorded forecast. Deduplicate retries. Never
+silently reissue an old forecast against an edited proposal. Displaying
+observed historical values stays available even without this capability.
+
+Only information available at issue time may enter inputs or retrieval.
+Use intended grams unless a real pre-roast weighing was known then. Exclude
+actual FC, later milestones, post-roast adjustments, weights, tasting,
+future profile promotion and later edits. Never call plannedMilestones with
+actual FC or use withMilestones output to construct a pre-roast feature.
+An FC+60 s instruction specifies a relative duration. It predicts no
+absolute drop time by itself.
+
+Keep the outcome link and scoring result separate and revisioned. Score only
+the accepted revision with a compatible, confirmed target measurement,
+credible pre-charge timing and sufficient adherence for that target. Start
+with exact confirmed relevant instructions. Allow only predeclared, versioned
+tolerances later. A change after FC need not disqualify a first-crack forecast.
+Unknown relevant execution, substantial divergence or uncertain chronology
+produces an exclusion reason. Report excluded counts alongside scored errors.
+
+Quick Record may occur after drop. Its timestamp, EXIF photo time or an
+editable plan's updated_at cannot independently prove pre-roast issuance.
+Use server issue/acceptance times and a reliable charge time if available.
+Otherwise allow a specific operator attestation that this revision and
+forecast preceded charge, reporting attested cases separately from
+time-verified cases. Without either, classify as timing unverified.
+No live button or mandatory timestamp is introduced.
+
+Historical external recommendations are benchmark evidence only when their
+inputs, timing, objective, numeric prediction, execution and measurement
+quality support comparison. Keep retrospective analyses labelled separately.
+Never score an unexecuted alternative or treat a target as a prediction.
+No runtime LLM call is involved.
+
+
+10. EVIDENCE ELIGIBILITY AND PROVENANCE
+=======================================
+
+10.1 Minimal capture
+
+One optional schedule confirmation at Finish details, editable later
+
+• Followed the plan — attest that the applicable control instructions were
+  followed. This does not supply measured BTs, exact intervention times,
+  charge temperature, weights or outcomes.
+• Followed with changes — record exceptions, then explicitly confirm that
+  remaining applicable instructions were followed. Without confirmation,
+  retain partial coverage. Preserve skipped and added steps.
+• Some settings known — only identified settings are confirmed or estimated.
+  A roast without a plan may still have a complete manually attested actual
+  sheet. Assess coverage from explicit observations, never from row count.
+• Unknown — no schedule assertion. This is the default. Retain independently
+  entered measurements. Do not erase earlier evidence on review.
+
+Only offer the first two for an identified plan revision. For no-plan entry,
+allow “Confirm entered sheet complete” as a coverage assertion on manually
+recorded settings. Allow manual and controller-program execution modes,
+optional program identity and known overrides. A selected auto program alone
+does not confirm the controller delivered the requested trajectory.
+
+Use four field states in the interface — confirmed, estimated, copied from
+plan and unknown. A copied placeholder belongs to the plan layer. Actual
+value remains null until independently confirmed or explicitly estimated.
+A visible legacy value can have unknown reliability. Saving an untouched
+prefill cannot promote it. A source-derived default from another context
+remains reference-only. Do not force a field-by-field questionnaire.
+
+Track capture origin separately when available, such as manual entry, photo
+ID, imported artifact, operator or device. Review time, actual observation
+time, probe, units and resolution are separate optional metadata. Derived
+quantities carry calculation version and input references. They need no
+fifth user-facing state. An estimate propagates to derived outputs.
+
+10.2 Eligibility by use
+
+Use                          Minimum evidence
+---------------------------  ------------------------------------------------
+Display history              Preserve status and limitations for all records.
+Milestone statistics         Real eligible roast and confirmed, compatible
+                             observation for that target. No complete sheet
+                             required for a descriptive milestone statistic.
+Repeat executed settings     Reviewed reconstructable controls and cues,
+                             reached drop, compatible configuration and
+                             no unresolved material corrections.
+Experiment generation        Identified source or manual draft, known edited
+                             fields and validated resulting instructions.
+                             A proposed source stays labelled as proposed.
+Control-effect comparisons   Confirmed relevant settings, exposure timing or
+                             BT, measured outcome, comparable context and
+                             recorded interventions. Causality remains open.
+Production reference         Explicit operator promotion of a reviewed,
+                             complete reproducible execution in a named
+                             objective and slot. No required cup score.
+Forecast scoring             Section 9 timing, revision, measurement and
+                             target-specific adherence checks.
+Machine calibration          Existing protected approval and evidence rules
+                             only. No automatic writes from the recommender.
+
+Exclude drafts, aborted or generated examples, demo fixtures and unverified
+history from automatic numerical learning and production recommendations.
+Keep failed real roasts with valid observations available for appropriate
+analyses. A photograph alone is an artifact. Human-verified display values
+may qualify individually. A photograph never creates measured telemetry.
+The existing real-roast classification alone cannot establish field quality.
+Retain reviewable reason codes for exclusions and missing context.
+
+10.3 Measurements and arithmetic
+
+Verified — src/entities/roast-log/maths.ts returns weight-loss and DTR
+fractions. src/entities/roast/derived-metrics.ts returns percentages. These
+are different calculation interfaces. There is no evidence of a blanket
+100-fold corruption of stored raw measurements. Do not rescale historical
+data wholesale.
+
+Use °C, seconds, grams, g/L and percentages on the shared reporting and
+export boundary. Name fraction helpers explicitly and convert once. Keep
+unrounded inputs. Display rounding must not be fed back into calculations.
+
+Drying       Dry end from charge, if marked.
+Maillard     FC minus dry end, when both are present and ordered.
+Development  Drop minus FC, when ordered.
+Gain         Drop BT minus FC BT on compatible readings. Zero is valid.
+DTR (%)      100 × development seconds / positive total seconds.
+Loss (%)     100 × (green grams − roasted grams) / positive green grams.
+
+Missing or invalid operands leave that metric unavailable with a reason.
+Preserve the original entry for correction. Validate the same way on quick
+weight and full saves. Never reconstruct an unmarked dry end from phase
+percentages. Density entered from a measurement may include raw sample mass,
+container volume and source. A reported density can stand alone.
+
+If an RoR reading is retained, preserve original value, time base, sensor
+and available smoothing information. 5.5°C/30 s converts to 11°C/min in
+rate units only. That conversion does not recover a minute of observations.
+Keep visual colour separate from readings by form, scale, device and protocol.
+Missing sensory evaluations remain absent. Perceived defects are descriptions.
+
+
+11. UI CHANGES WITHIN THE EXISTING EXPERIENCE
+=============================================
+
+Quick Record and Batches pending info
+    Preserve the existing lot, weight, photo and save flow. No extra required
+    measurement or confirmation. Show the linked plan and intended weight.
+    Offer “Record without plan” if ambiguous or mismatched. Show the current
+    roaster. Keep stock changes, save-later and weight entry intact.
+
+Record / Finish details
+    When a plan is linked, put “Followed the plan” near the top, beside the
+    plan identity and above the milestone fields. One tap selects it with
+    visible feedback. Allow changing it before or after saving. Keep the
+    other three choices nearby. Unknown remains the default if skipped.
+    Never hide recorded exceptions or overwrite observations with this tap.
+    If known changes conflict, keep them and offer “Followed with changes”.
+    Without a plan, hide the plan-specific actions. No extra Quick Record step.
+    Group actual charge, dry end, first crack and drop with optional BT and
+    time fields. Show plan targets as quiet reference text. Expand exceptions as
+    needed. Allow actual BT without time and time without BT. Preserve
+    explicit unknowns. Use existing change styling only for differences.
+
+Plan
+    Release 1 retains “Start from”, the blank editor and manual browsing.
+    Label intended milestones “Targets” on Plan and “Target” beside actuals
+    on Record and Roast. A trigger is an instruction, such as “At 150°C”,
+    and stays separate from the operator's target. Do not show predicted
+    times or temperatures in Releases 1 and 2.
+
+    Release 2 extends the existing editor. Add or move rising BT, elapsed,
+    event and FC+ rows, edit held settings and check machine limits inline.
+    Permit a BT-only sheet. Show the requested slot, intended grams and an
+    optional objective label. Let the operator write plain-text sheet notes,
+    saved with the plan revision. A user can save, reopen, use and compare the
+    sheet without a generated candidate or a separate acceptance service.
+
+    Release 3, if selected, adds a recommendation area with the requested
+    machine, slot, intended grams and an optional objective picker.
+    Ask for an objective only for a tailored
+    recommendation or production approval. Allow explicit context changes
+    without permanently restoring all removed pickers. Show the chosen
+    reference, missing evidence and alternatives.
+    Release 4, if selected, adds “Try a variation” beside the sheet. Show the
+    hypothesis, protected settings, exact diff, validation issues and full
+    result. “Save draft” preserves work. “Accept experimental plan” is
+    deliberate. An edit invalidates prior acceptance for the new revision
+    only. Unaccepted candidates cannot be auto-linked by Quick Record.
+    No runtime control, countdown or live adjustment suggestions.
+
+Compact sheet — Release 2
+    Show the operator’s plain-text sheet notes on phone and in print, without parsing, RoR fields or automated logic.
+    Open “View sheet” from the saved Plan. Render the same validated revision
+    in a read-only phone layout and a print view. Identify lot, roaster,
+    nominal slot, intended grams, charge, objective and revision. Show a
+    constant drum setting once and any drum changes on the relevant rows,
+    preserving controller units. Keep experimental or unresolved status visible.
+
+    Use four compact columns on the M10 — Trigger, Fire, Fan and Target.
+    Show rising BT, windows, events, FC+ offsets and drop conditions in order.
+    Distinguish holds from unknown settings and keep hard limits visible.
+    Use the configured controls for other machines. Hide editing controls
+    on paper. Repeat the headings on each page and never split a row.
+    The sheet stays fixed until explicitly reopened. No timer, polling, live
+    state, automatic step advancement, data capture or machine connection.
+
+Roast and Cupping
+    Show three independent summaries — plan adherence, measured targets and
+    sensory evaluations. Keep Next roast notes. Offer a linked next plan,
+    optional experiment comparison, technical repeatability assessment and
+    separate production promotion with a replacement preview. A saved
+    bookmark remains accessible. Show dated tastings and rest periods.
+    Allow a brief evaluation without forcing a complete SCA form. Calculate
+    a formal score only from a valid complete form.
+
+Roasters and lots
+    Retain editable controls and sizes. Surface unknown control units,
+    configuration changes and reviewed baseline scope. Display approved
+    references by slot and objective. No auto-created calibrations or silent
+    configuration resets.
+
+
+12. IMPLEMENTATION PHASES AND ACCEPTANCE TESTS
+==============================================
+
+Each release is independently reviewable. Approving this roadmap does not
+commit the entire backlog to the first implementation. Tests below are
+future acceptance criteria, not claims that they already pass.
+
+Release 1 — Recording integrity. First implementation when authorised.
+    Change the recording and measurement boundaries described in 4.1.
+    Retire the prohibited inference paths. Keep planning manual. No new
+    recommender, objective entity, experiment screen, forecasting or ML.
+
+    Prefer one delivery. If progress stalls, split without dropping scope.
+    1a — Capture BTs, separate actuals and copied values, add one-tap
+         confirmation, label targets, normalise metric units and retire the
+         prohibited policies. Keep existing stock and plan safeguards.
+    1b — Complete retry protection, correction history and atomic plan
+         locking with stale-revision checks. Verify all R1 cases before
+         calling Release 1 complete.
+
+    R1.1 A draft linked to a 192°C plan starts with actual charge unknown.
+         Untouched settings stay unverified after save, finish and reload.
+         A confirmed 191°C charge leaves the 192°C plan intact.
+    R1.2 All confirmation modes, partial rows, unknowns and corrections survive
+         a restart. An inherited setting cannot create an observed time.
+         A no-plan record remains possible. Stock reflects actual grams once.
+    R1.3 A missing dry end leaves both phases unknown. A true zero BT gain
+         survives. 500 g to 437 g returns 12.6% loss. FC 448 s and drop
+         535 s return 87 s and 16.26% DTR at display precision.
+    R1.4 A mismatched lot or roaster cannot link. Ambiguous plans and edited
+         weights require a choice or an unplanned save. A stale or concurrent
+         lock rolls back the losing write. Draft deletion restores stock.
+    R1.5 Changing density or moisture cannot produce an inferred setpoint
+         through any active route. No one-change restriction survives.
+         Historical accepted plans still render.
+    R1.6 An estimated historical weight remains visible and excluded from
+         measured loss targets. A legacy empty corrections list never
+         automatically attests execution.
+    R1.7 On phone and desktop a linked plan can be confirmed in one tap at
+         the top of Finish details. Skipping leaves Unknown. Confirmation
+         supplies no actual charge, milestone BT or observed intervention
+         time. Changing the selection preserves recorded exceptions.
+    R1.8 A draft has null actual charge and no actual rows. A partial
+         observation with only BT survives without a CLOCK 0 placeholder.
+         A correction keeps the earlier reading and its revision ID.
+    R1.9 Simulate a committed save with a lost response. Retrying returns
+         the same roast, locks one plan and debits stock once. Changed input
+         with that ID fails. A fresh ID permits a distinct unplanned roast.
+    R1.10 Plan intent appears as targets. A target-only save requires no
+          prediction record or content digest. A stale plan revision fails.
+          Legacy raw values remain unchanged by unit normalisation.
+
+Release 2 — Typed BT sheets, explicit slots and simple objectives.
+    R2.1 Select 833.33 g and record 833.3 g by explicit association. A
+         different or recreated slot cannot inherit the old identity.
+         A 627 g batch remains unassigned unless deliberately associated.
+    R2.2 Old CLOCK/FC rows, text cues and milestone marks round-trip. A
+         rising BT-only row saves without a time. A controller limited to
+         60 and 70 rejects 65. User-defined configurations remain intact.
+    R2.3 Reject a first hold without a known value, wrong probe, ambiguous
+         trigger collision and FC+20 s action after an FC+8 s drop. A hard
+         drop limit has a clear manual priority over a soft duration.
+
+    R2.4 Author a complete V3-style sheet manually with rising BT triggers,
+         holds, intermediate checkpoints and a drop rule. Catch an invalid
+         control in the editor and on direct API submission. Save, reopen,
+         record a deviation and compare the result with the unchanged plan.
+         This works without a recommender, forecast, digest or optimiser.
+    R2.5 Open that saved sheet at 390 px portrait width and print it in
+         monochrome on A4. Compare all triggers, holds, control changes,
+         targets, revision and drop limits with the saved plan. No clipped
+         text, horizontal phone scrolling, missing rows or split print rows.
+         Sheet notes appear in full on phone and print.
+         Leaving the sheet open changes no values and creates no roast.
+
+Decision after Release 2 — Use the editor for a few weeks of real roasts.
+    Check whether a new table can be written without outside help, which
+    edits are repetitive, whether machine checks catch unusable values,
+    whether the compact sheet works beside the machine without screenshots,
+    and how often execution is left unknown. Keep examples of missing
+    capabilities. No new analytics infrastructure or roast quota is needed.
+    If finding references is the main difficulty, consider Release 3.
+    If constructing variations is the main difficulty, reconsider the
+    transformation scope and its prerequisites. If the editor is enough,
+    stop there. Neither later release starts automatically.
+
+Release 3 backlog — Historical recommendations and protected references.
+    R3.1 Exercise strong, weak and absent history with optional fields
+         missing. Other slots are context. Source selection cannot silently
+         change the request or make a generic sheet approved.
+    R3.2 Approve two objectives independently for one lot and slot. Editing
+         or deleting a source cannot rewrite an approved revision. Restoring
+         an earlier selection is explicit. Calibration remains byte-identical.
+    R3.3 Record a candidate revision, acceptance and subsequent edit. A stale
+         acceptance fails. Technical review, cupping and approval vary
+         independently. Retain the unchanged candidate.
+
+Release 4 backlog — Configurable experiments and feedback.
+    R4.1 Reproduce section 5.4, including held values, identity, bounds and
+         unchanged finish. Retest with multiple coordinated edits, protected
+         fields, stale rows and invalid increments. Recompiling identical
+         inputs produces the same semantic output and content digest.
+    R4.2 No prediction model is installed. A valid variation is still
+         generated, labelled experimental, compared and explicitly accepted.
+         User approval never overrides an invalid control value.
+    R4.3 Reproduce section 8 calculations without assigning a cause. Link
+         multiple trials to one group. Show changed and unverified fixed
+         parameters, partial results, repeated tastings and uncertainty.
+    R4.4 New cuppings preserve prior rest periods. Colour corrections and
+         clears preserve originals. Unperformed assessments yield no score.
+         Changes to evidence flag dependent conclusions for review.
+
+Forecast gate — Apply at whichever release first issues numeric predictions.
+    F1   No numeric forecast reaches the user without a stored snapshot,
+         including a historical median. Retries do not duplicate issuance.
+    F2   Editing the plan or later data cannot change an earlier forecast.
+         Future approvals, actual FC and outcome-derived rows stay excluded.
+    F3   Distinguish verified, attested and unknown chronology. Exclude
+         unexecuted or materially divergent alternatives from scoring.
+         A post-FC deviation alone does not invalidate an FC prediction.
+
+Verification for every applicable release
+    Extend api/roast-book/rest.test.ts, api/roasters/rest.test.ts,
+    src/features/plans/components/plan-record.test.tsx, run-sheet.test.ts,
+    resolve-plan.test.ts, batch-profile-store.test.ts, cutover.test.ts,
+    api/cloudflare-schema-parity.test.ts and worker/test/runtime.test.ts.
+    Update tests that currently require copied actuals or old heuristic
+    outputs. Keep explicit compatibility fixtures for historical reads.
+    Exercise local restart, API, mobile and desktop flows, mock boundaries
+    and isolated D1/R2. Run the repository verification gate before release.
+    The earlier audit passed 945 local and 9 Worker tests at 30d4652.
+    Those counts are baseline evidence only.
+
+
+13. MIGRATION AND BACKWARDS COMPATIBILITY
+==========================================
+
+• Begin with a read-only inventory of the actual target database, including
+  draft and completed counts, unknown field coverage, invalid or legacy JSON,
+  slot identities, control configuration, calibrated revisions, references
+  and unresolved source links. Local SQLite and a December backup cannot
+  stand in for current D1. Never import one environment over the other.
+• Back up each target and verify restore on a disposable copy. Add forward
+  migrations after 0010 with matching Node schema upgrades. Test both a
+  fresh database and a representative pre-change database at every step.
+  Deploy tolerant readers before new writers. Keep legacy payload fixtures.
+• Prefer nullable, additive changes. A missing new field on an old request
+  must not erase previously reviewed evidence. Reject stale full replacements
+  when the old client cannot preserve a typed row or newer revision. Preserve
+  old locked plans and historical JSON. No parsing “BT 150°C” into factual
+  triggers, no inference from equal rows, notes, nearby weights or a seed.
+• Assign identities to existing editable slots without changing their grams,
+  controls or sheets. Leave historical associations null unless explicitly
+  established. Never map a legacy machine name or nominal grams to a new
+  calibration silently. Retain legacy bookmarks separately from approvals.
+• The earlier audits found a drum seed of 10 labelled rpm and a backup with
+  step 5 and no unit. Flag the discrepancy for review. Neither value establishes
+  current hardware support. Never rewrite either source to force consistency.
+• Preserve existing raw colour, cupping and event records. Import a surviving
+  cupping once with its original provenance. Data overwritten before migration
+  cannot be reconstructed. Prior forecasts cannot be backdated into the
+  prospective set. Keep artifacts and hash references when available.
+• Existing deleteRoast can reopen a plan and delete profiles, comparisons
+  and baseline experiments. Preserve normal draft cancellation and its stock
+  reversal. Before enabling approvals and groups, protect referenced evidence
+  from destructive cascades. Use explicit archival for a referenced finished
+  roast, keep inventory debited for a real roast, and exclude archived evidence
+  from new matches. A mistaken stock entry needs a separate explicit void.
+  Retain approved snapshots and history, flag affected references for review
+  and never silently reopen a previously executed accepted revision.
+• Reconcile pre/post counts, actual stock, active slots, control values, stored
+  plans, calibrations and artifact references. Repeat migration on a copy
+  to prove safe reruns. On failure disable affected new writes and preserve
+  newer records. Roll back only to compatible readers or restore a verified
+  backup with a plan for intervening writes. No destructive automatic rollback.
+
+
+14. EXPLICITLY DEFERRED ML CAPABILITIES
+=======================================
+
+No trained model, Python service, model registry, learned trigger placement,
+weighted optimiser, Gaussian process, Bayesian optimisation, neural network,
+thermal simulator, automated photo digitisation, mandatory telemetry, or
+sensory preference prediction belongs in the initial releases. Live control,
+live advice and runtime generative AI remain outside the product scope.
+
+When eligible evidence exists, evaluate FC temperature first against a
+compatible historical median, nearest reference, repeat-lot median and
+approved expectation. Consider FC time, dry end and measured weight loss
+independently. A simple baseline may already be sufficient given controller
+resolution. Introduce offline Python and regularised regression only when
+there is a defensible comparison to run. Preserve full sheets. Derive small,
+versioned features using only information available at issuance.
+
+Evaluate repeat lots chronologically and new lots with entire lots held out.
+Keep complete roasts together and separate sessions where correlated. Fit
+preprocessing and retrieval within each training fold. Report eligible and
+excluded counts, lot/session diversity, MAE, larger errors, missing-input
+performance, supported range and validation uncertainty. No fixed roast
+count authorises deployment. Promote per target and operating range only
+after useful held-out improvement, prospective review, manual activation and
+tested rollback. Keep an unchanged deterministic fallback.
+
+Prediction accuracy on familiar roasts does not establish that a model can
+rank interventions. Require deliberately varied comparable trials and
+prospective evidence of useful candidate ranking before allowing automatic
+ranking. Keep recommendation acceptance manual. Cross-slot modelling needs
+separate validation and may never create, interpolate or rewrite a slot.
+
+Controller-specific import requires an authentic exported file plus confirmed
+controller and firmware context. Inspect timestamps, probe identity, units,
+sample cadence, gaps, actual control history and whether the file represents
+a plan or an execution. An importer in another application alone establishes
+none of these facts. Use existing attachments until that evidence exists.
+
+The first release succeeds when the record can answer what was planned,
+what the operator confirmed, what was measured and what remains unknown.
+Later releases turn those distinctions into repeatable plans and reviewable
+experiments without requiring a trained model.

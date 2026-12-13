@@ -181,6 +181,7 @@ export interface ResolvePlanOperationResult {
     sourceBatch: string;
     sourceProfileRevision: number;
     sourceCupGoal: string;
+    sequenceBasis: SequenceBasis;
   } | null;
   startingPoint: StartingPointState | null;
   resolvedPlan: ResolvedPlan | null;
@@ -708,6 +709,7 @@ export const resolvePlanOperation = (input: {
           sourceBatch: source.batch,
           sourceProfileRevision: source.planSnapshot.resolvedPlan.profileRevision,
           sourceCupGoal: source.planSnapshot.decision.cupGoal,
+          sequenceBasis: sequenceBasisOf(source.technicalAssessment),
         }
       : null,
     resolvedPlan: complete,

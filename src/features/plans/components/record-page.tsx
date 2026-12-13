@@ -1,11 +1,11 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import {
   GramsSchema,
   type AsRoastedRow,
   type Lot,
-  type LotProfile,
+  type ExecutionReview,
   type Plan,
   type RoastRecord,
   type RoastRecordFields,
@@ -21,21 +21,24 @@ import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
+import { changedInstructions, conflictsWithSheet } from "../../../entities/run-sheet/execution";
 import { typedTime } from "../../../entities/run-sheet/typed-time";
 import { PHONE, useMediaQuery } from "../../../shared/ui/use-media-query";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
-import { dtr, weightLoss } from "../../../entities/roast-log/maths";
+import { dtrFraction, weightLossFraction } from "../../../entities/roast-log/maths";
 import { formatDay, lossText, lotTitle, percentText, shortDay } from "../../../entities/roast-log/display";
-import { parseCharge, planSources, sourceWord } from "../lib/plan";
+import { parseCharge, sourceWord } from "../lib/plan";
 import {
   asRoasted,
   clockInput,
   dropLine,
   parseClock,
   plannedMilestones,
-  withMilestones,
+
 } from "../lib/record";
+
+import { Observations, ScheduleReview } from "./execution-review";
 
 const photosOf = async (roastId: string): Promise<StripPhoto[]> =>
   (await api.review(roastId)).attachments
@@ -45,14 +48,13 @@ const photosOf = async (roastId: string): Promise<StripPhoto[]> =>
 
 const load = (roastId: string) => async () => {
   const roast = await api.roastRecord(roastId);
-  const [plan, lot, profiles, photos, drafts] = await Promise.all([
+  const [plan, lot, photos, drafts] = await Promise.all([
     roast.planId === null ? null : api.plan(roast.planId),
     api.greenLot(roast.lotId),
-    api.lotProfiles(roast.lotId),
     photosOf(roastId),
     api.draftRoasts(),
   ]);
-  return { roast, plan, lot, profiles, photos, drafts };
+  return { roast, plan, lot, photos, drafts };
 };
 
 /** Finish a roast saved by quick record, or correct one recorded earlier. */
@@ -79,8 +81,6 @@ interface Start {
   rows: RunSheetRow[];
 }
 
-const START_LABEL: Record<SheetSourceKind, string> = { PLAN: "The plan", PROFILE: "Lot profile", ROAST: "Previous roast", DEFAULT: "Machine default", BLANK: "Blank" };
-
 const text = (value: number | null) => (value === null ? "" : String(value));
 
 const bigInput: CSSProperties = { fontSize: 22, height: 52, fontWeight: 500 };
@@ -89,13 +89,23 @@ const cardTitle: CSSProperties = { margin: 0, fontSize: 22, fontWeight: 500 };
 const pairCard: CSSProperties = { flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 };
 const pairGrid: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 };
 
-type Field = "roasted" | "dropTemp" | "dryEnd" | "firstCrack" | "drop" | "charge" | "bean" | "ground";
+const keys = {
+  roasted: "roastedGrams", charge: "chargeGrams", chargeC: "chargeC", dropTemp: "dropTempC",
+  dryEnd: "dryEndSeconds", firstCrack: "firstCrackSeconds", drop: "dropSeconds",
+  bean: "bean", ground: "ground", dryBT: "dryEndTempC", fcBT: "firstCrackTempC",
+  tp: "turningPointSeconds", tpBT: "turningPointTempC",
+} as const;
+type Field = keyof typeof keys;
+const labels: Record<Field, string> = {
+  roasted: "Roasted weight", charge: "Green weight", chargeC: "Actual charge", dropTemp: "Drop BT",
+  dryEnd: "Dry end time", firstCrack: "First crack time", drop: "Drop time", bean: "Whole bean", ground: "Ground",
+  dryBT: "Dry end BT", fcBT: "First crack BT", tp: "Turning point time", tpBT: "Turning point BT",
+};
 
 function RecordEditor({
   roast,
   plan,
   lot,
-  profiles,
   photos: firstPhotos,
   drafts,
   roaster,
@@ -104,22 +114,30 @@ function RecordEditor({
   roast: RoastRecord;
   plan: Plan | null;
   lot: Lot;
-  profiles: readonly LotProfile[];
   photos: readonly StripPhoto[];
   drafts: readonly RoastSummary[];
   roaster: Roaster;
   pending: boolean;
 }) {
   const navigate = useNavigate();
-  const grams = roast.chargeGrams ?? plan?.grams ?? null;
-  const starts = useMemo<Start[]>(() => [
-    ...(plan ? [{ kind: "PLAN" as const, rows: plan.rows }] : []),
-    ...(grams === null ? [] : planSources(roaster, grams, profiles).map((s) => ({ kind: s.kind, rows: s.rows }))),
-  ], [plan, grams, roaster, profiles]);
-  const [start, setStart] = useState<Start>(() =>
-    roast.sourceKind ? { kind: roast.sourceKind, rows: roast.sourceRows } : starts[0] ?? { kind: "BLANK", rows: [] },
-  );
-  const [rows, setRows] = useState<AsRoastedRow[]>(() => (roast.sourceKind ? roast.rows : asRoasted(start.rows)));
+  const grams = roast.chargeGrams;
+  const start: Start = { kind: roast.sourceKind ?? "BLANK", rows: roast.sourceRows };
+  const [rows, setRows] = useState<AsRoastedRow[]>(roast.rows);
+  const [review, setReview] = useState<ExecutionReview>(() => ({
+    mode: roast.evidence?.mode ?? "UNKNOWN", states: roast.evidence?.states ?? {},
+    observations: roast.evidence?.observations ?? [], sourceRefs: roast.evidence?.sourceRefs,
+    completeManualSheet: roast.evidence?.completeManualSheet,
+    method: roast.evidence?.method, program: roast.evidence?.program,
+  }));
+  const [remaining, setRemaining] = useState(review.mode === "CHANGED");
+  const [weightConfirmed, setWeightConfirmed] = useState(false);
+  const attempt = useRef<{ input: string; id: string } | null>(null);
+  const linked = plan?.revision ?? null;
+  const template = asRoasted(start.rows);
+  const differs = rows.length > 0 && changedInstructions(start.rows, rows);
+  const exceptions = conflictsWithSheet(start.rows, review.observations);
+  const changing = review.mode === "CHANGED";
+  const editable = !plan || changing || differs;
   const phone = useMediaQuery(PHONE);
   const [values, setValues] = useState<Record<Field, string>>(() => ({
     roasted: text(roast.roastedGrams),
@@ -128,6 +146,8 @@ function RecordEditor({
     firstCrack: clockInput(roast.firstCrackSeconds),
     drop: clockInput(roast.dropSeconds),
     charge: text(grams),
+    chargeC: text(roast.chargeC), dryBT: text(roast.dryEndTempC ?? null), fcBT: text(roast.firstCrackTempC ?? null),
+    tp: clockInput(roast.turningPointSeconds ?? null), tpBT: text(roast.turningPointTempC ?? null),
     bean: text(roast.colour.bean),
     ground: text(roast.colour.ground),
   }));
@@ -138,26 +158,30 @@ function RecordEditor({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const columns = columnsOf(roaster.controls);
+  const controls = roast.sheet?.machine?.controls ?? roaster.controls;
+  const columns = columnsOf(controls);
   const clock = (field: Field) => parseClock(values[field]) ?? null;
   const number_ = (field: Field) => parseCharge(values[field]) ?? null;
   const milestones = { dryEndSeconds: clock("dryEnd"), firstCrackSeconds: clock("firstCrack"), dropSeconds: clock("drop") };
-  const planned = plan === null ? null : plannedMilestones(plan.rows, milestones.firstCrackSeconds);
-  const shown = withMilestones(rows, milestones);
+  const planned = plan === null ? null : plannedMilestones(start.rows, milestones.firstCrackSeconds);
+  const inherited = plan && !differs && roast.evidence?.mode === "FOLLOWED" && review.mode !== "FOLLOWED";
+  const shown = plan && !rows.length ? template : rows;
   const word = sourceWord(start.kind);
-  const diff = word === null ? null : diffRunSheet(withMilestones(start.rows, milestones), shown, columns, { firstCrackSeconds: milestones.firstCrackSeconds });
+  const diff = word === null ? null : diffRunSheet(start.rows, shown, columns, { firstCrackSeconds: milestones.firstCrackSeconds });
   const development = milestones.firstCrackSeconds !== null && milestones.dropSeconds !== null && milestones.dropSeconds > milestones.firstCrackSeconds
     ? milestones.dropSeconds - milestones.firstCrackSeconds : null;
 
   const set = (field: Field, value: string) => {
+    if (field === "charge") setWeightConfirmed(false);
+    setReview(r => {
+      const key = keys[field];
+      const sourceRefs = { ...r.sourceRefs };
+      delete sourceRefs[key];
+      return { ...r, sourceRefs: Object.keys(sourceRefs).length ? sourceRefs : undefined,
+        states: { ...r.states, [key]: !value.trim() ? "UNKNOWN" : r.states[key] === "ESTIMATED" ? "ESTIMATED" : "CONFIRMED" } };
+    });
     setValues((current) => ({ ...current, [field]: value }));
     setInvalid((list) => list.filter((f) => f !== field));
-  };
-
-  const pickStart = (kind: SheetSourceKind) => {
-    const next = starts.find((s) => s.kind === kind)!;
-    setStart(next);
-    setRows(asRoasted(next.rows));
   };
 
   /** After a save from Finish details, the next draft in roast order; else back to the list. */
@@ -191,21 +215,32 @@ function RecordEditor({
       return value === undefined || (value !== null && !GramsSchema.safeParse(value).success) ? undefined : value;
     };
     const read = {
+      chargeC: parseCharge(values.chargeC), dryBT: parseCharge(values.dryBT), fcBT: parseCharge(values.fcBT),
+      tp: parseClock(values.tp), tpBT: parseCharge(values.tpBT),
       roasted: weight("roasted"), dropTemp: parseCharge(values.dropTemp), dryEnd: parseClock(values.dryEnd),
       firstCrack: parseClock(values.firstCrack), drop: parseClock(values.drop), charge: weight("charge"),
       bean: parseCharge(values.bean), ground: parseCharge(values.ground),
     } satisfies Record<Field, number | null | undefined>;
     const bad = (Object.keys(read) as Field[]).filter((field) => read[field] === undefined);
-    if (bad.length > 0) return setInvalid(bad);
+    if (bad.length > 0) {
+      setInvalid(bad);
+      return setError(`Check ${bad.map(k => labels[k]).join(", ")}.`);
+    }
     const fields: RoastRecordFields = {
       roastedGrams: read.roasted ?? null, dropTempC: read.dropTemp ?? null, dryEndSeconds: read.dryEnd ?? null,
       firstCrackSeconds: read.firstCrack ?? null, dropSeconds: read.drop ?? null, chargeGrams: read.charge ?? null,
-      chargeC: roast.chargeC ?? plan?.chargeC ?? null, colour: { bean: read.bean ?? null, ground: read.ground ?? null },
-      sourceKind: start.kind, sourceRows: start.rows, rows: shown, notes,
+      chargeC: read.chargeC ?? null, dryEndTempC: read.dryBT ?? null, firstCrackTempC: read.fcBT ?? null,
+      turningPointSeconds: read.tp ?? null, turningPointTempC: read.tpBT ?? null,
+      review: { ...review, mode: changing && !remaining ? "PARTIAL" : review.mode },
+      revision: roast.revision, confirmWeightDifference: weightConfirmed,
+      colour: { bean: read.bean ?? null, ground: read.ground ?? null },
+      sourceKind: start.kind, sourceRows: start.rows, rows: inherited ? [] : rows, notes,
     };
     setSaving(true);
     try {
-      const saved = await api.saveRoastRecord(roast.id, { ...fields, finish: !finishLater });
+      const input = JSON.stringify([fields, finishLater]);
+      if (attempt.current?.input !== input) attempt.current = { input, id: crypto.randomUUID() };
+      const saved = await api.saveRoastRecord(roast.id, { ...fields, requestId: attempt.current.id, finish: !finishLater });
       moveOn(!finishLater, saved.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -249,6 +284,17 @@ function RecordEditor({
       />
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
 
+      {roast.sheet && <small>{roast.sheet.objective?.label ?? "Unspecified objective"} · {roast.sheet.nominalGrams == null
+        ? "Unassigned" : `${roast.sheet.nominalGrams} g slot`}{roast.sheet.experimental ? " · Experimental" : ""}</small>}
+      <ScheduleReview mode={review.mode} revision={linked} conflict={differs || exceptions}
+        choose={mode => {
+          if (mode === review.mode) return;
+          setReview(r => ({ ...r, mode, completeManualSheet: false }));
+          setRemaining(false);
+        }} />
+      {plan && number_("charge") !== plan.grams && (roast.evidence?.weightReview || number_("charge") !== grams) &&
+        <label><input type="checkbox" checked={weightConfirmed} onChange={e => setWeightConfirmed(e.target.checked)} />
+          Keep the {plan.grams} g plan linked at this weight. Leave unchecked to flag for review.</label>}
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <aside style={{ flex: "2 1 400px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -268,6 +314,22 @@ function RecordEditor({
         <div style={{ flex: "3 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ background: "var(--lime-soft)", padding: "20px 24px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
             <h2 style={cardTitle}>Milestones</h2>
+            {roast.dryEndConflict && <small role="alert">Dry end differs from a legacy marker. Review the recorded time.</small>}
+            {plan && <small>Target · {[
+              plan.chargeC === null ? null : `Charge ${plan.chargeC} °C`,
+              planned?.dryEndSeconds == null ? null : `Dry end ${formatClock(planned.dryEndSeconds)}`,
+              planned?.firstCrackSeconds == null ? null : `First crack ${formatClock(planned.firstCrackSeconds)}`,
+              planned?.dropSeconds == null ? null : `Drop ${formatClock(planned.dropSeconds)}`,
+            ].filter(Boolean).join(" · ") || "No milestones"}</small>}
+            <div style={{ ...pairGrid, gridTemplateColumns: phone ? pairGrid.gridTemplateColumns : "repeat(3,minmax(0,1fr))" }}>
+              {field("chargeC", "Actual charge · °C")}
+              {field("dryBT", "Dry end BT · °C")}
+              {field("fcBT", "First crack BT · °C")}
+            </div>
+            <details>
+              <summary>Turning point</summary>
+              <div style={pairGrid}>{milestone("tp", "Turning point time", null)}{field("tpBT", "Turning point BT · °C")}</div>
+            </details>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: phone ? 10 : 20 }}>
               {milestone("dryEnd", "Dry end", offset(milestones.dryEndSeconds, planned?.dryEndSeconds))}
               {milestone("firstCrack", "First crack", offset(milestones.firstCrackSeconds, planned?.firstCrackSeconds))}
@@ -280,7 +342,7 @@ function RecordEditor({
               </div>
               <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
                 <span style={{ fontSize: 14, fontWeight: 500 }}>DTR</span>
-                <span style={{ fontSize: 24, fontWeight: 500 }}>{percentText(dtr(milestones.firstCrackSeconds, milestones.dropSeconds))}</span>
+                <span style={{ fontSize: 24, fontWeight: 500 }}>{percentText(dtrFraction(milestones.firstCrackSeconds, milestones.dropSeconds), 2)}</span>
               </div>
             </div>
           </div>
@@ -292,7 +354,8 @@ function RecordEditor({
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span className="lbl">Weight loss</span>
                   <span style={{ height: 44, display: "flex", alignItems: "center", fontSize: 22, fontWeight: 500 }}>
-                    {lossText(weightLoss(number_("charge"), number_("roasted")))}
+                    {review.states.roastedGrams === "ESTIMATED" || review.states.chargeGrams === "ESTIMATED" ? "≈ " : ""}
+                    {lossText(weightLossFraction(number_("charge"), number_("roasted")))}
                   </span>
                 </div>
               </div>
@@ -311,18 +374,20 @@ function RecordEditor({
       <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-            <h2 style={cardTitle}>As-roasted run sheet</h2>
-            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14 }}>
-              <span style={{ color: "var(--muted)" }}>Start from</span>
-              <select className="in" style={{ width: "auto", height: 40 }} value={start.kind} onChange={(event) => pickStart(event.target.value as SheetSourceKind)}>
-                {starts.map((s) => <option key={s.kind} value={s.kind}>{START_LABEL[s.kind]}</option>)}
-              </select>
-            </label>
+            <h2 style={cardTitle}>{plan && !differs ? "Plan instructions" : "As-roasted run sheet"}</h2>
+            {plan && <small>Instruction times are cues. Record observed times separately.</small>}
+            {rows.length > 0 && review.mode === "UNKNOWN" && <small>Unverified settings</small>}
           </div>
           <RunSheetTable
+            manual={!!plan?.sheet} probe={roast.sheet?.machine?.btProbe ?? roaster.btProbe}
             columns={columns}
             rows={shown}
-            onChange={setRows}
+            onChange={editable ? next => {
+              if (!next.length && plan) return setError("Keep at least one instruction or record individual observations.");
+              setRows(next);
+              setRemaining(false);
+              setReview(r => ({ ...r, mode: changing ? "CHANGED" : "PARTIAL", completeManualSheet: false }));
+            } : undefined}
             diffs={diff?.rows}
             newRow={(time) => ({ ...blankRow(columns, time), why: "" })}
             variant="plain"
@@ -336,6 +401,45 @@ function RecordEditor({
                 ? <span className="lbl">{addedLine(word)}</span>
                 : null}
           />
+          {plan && changing && !differs && <small>Edit the changed instructions above, or add a known setting with its observed BT or time below.</small>}
+          <Observations review={review} change={next => {
+            setRemaining(false);
+            setReview({ ...next, mode: next.mode === "FOLLOWED" ? "PARTIAL" : next.mode });
+          }} controls={controls} steps={start.rows} />
+          {changing && <label><input type="checkbox" checked={remaining} onChange={e => setRemaining(e.target.checked)} />
+            I followed the remaining instructions. Otherwise save as partial.</label>}
+          {!plan && review.mode === "PARTIAL" && rows.length > 0 &&
+            <label><input type="checkbox" checked={!!review.completeManualSheet}
+              onChange={e => setReview({ ...review, completeManualSheet: e.target.checked })} /> Confirm entered sheet complete</label>}
+          <details>
+            <summary>Measurement sources and estimates</summary>
+            <label>Execution method
+              <select className="in" value={review.method ?? ""} onChange={e =>
+                setReview({ ...review, method: (e.target.value || undefined) as ExecutionReview["method"] })}>
+                <option value="">Unknown</option><option value="MANUAL">Manual</option><option value="PROGRAM">Controller program</option>
+              </select>
+            </label>
+            {review.method === "PROGRAM" && <label>Program name
+              <input className="in" value={review.program ?? ""} onChange={e => setReview({ ...review, program: e.target.value })} />
+            </label>}
+            <p>Plan values stay on the reference sheet. Untouched legacy readings have unknown reliability.</p>
+            <div style={pairGrid}>
+              {(Object.keys(keys) as Field[]).filter(k => values[k] !== "").map(k => {
+                const key = keys[k];
+                return <div key={k}><label>{labels[k]} reliability
+                  <select className="in" value={review.states[key] ?? "UNKNOWN"}
+                    onChange={e => setReview({ ...review, states: { ...review.states, [key]: e.target.value as ExecutionReview["states"][string] } })}>
+                    <option value="UNKNOWN">Unknown</option><option value="CONFIRMED">Confirmed</option>
+                    <option value="ESTIMATED">Estimated</option><option disabled value="COPIED">Copied from plan</option>
+                  </select>
+                </label>
+                <label>{labels[k]} source
+                  <input className="in" placeholder="Optional photo ID or source" value={review.sourceRefs?.[key] ?? ""}
+                    onChange={e => setReview({ ...review, sourceRefs: { ...review.sourceRefs, [key]: e.target.value } })} />
+                </label></div>;
+              })}
+            </div>
+          </details>
         </div>
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>

@@ -140,3 +140,17 @@ describe("Roasters", () => {
     });
   });
 });
+
+it("confirms a custom list without interpreting a trailing comma as zero or saving twice", async () => {
+  const user = userEvent.setup();
+  renderApp("/roasters");
+  const roller = (await screen.findAllByLabelText("Allowed values"))[2]!;
+  const current = async () => (await roasters()).find(r => r.name === "Kaleido M10")!;
+  const before = await current();
+  await user.type(roller, "60, 70,");
+  await user.click(screen.getByRole("button", { name: "Confirm controller settings" }));
+  await waitFor(async () => expect(await current()).toMatchObject({
+    verified: true, configRevision: before.configRevision! + 1,
+  }));
+  expect((await current()).controls[2]!.allowed).toEqual([60, 70]);
+});

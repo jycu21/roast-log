@@ -185,6 +185,7 @@ type ControlDraft = Omit<RoasterControl, "id" | "min" | "max" | "step"> & {
   min: string;
   max: string;
   step: string;
+  choices: string;
 };
 
 const toDraft = (control: RoasterControl): ControlDraft => ({
@@ -194,7 +195,7 @@ const toDraft = (control: RoasterControl): ControlDraft => ({
   unit: control.unit,
   min: control.min === null ? "" : String(control.min),
   max: control.max === null ? "" : String(control.max),
-  step: String(control.step),
+  step: String(control.step), choices: control.allowed?.join(", ") ?? "",
 });
 
 const optionalNumber = (text: string): number | null | undefined => {
@@ -211,7 +212,9 @@ const toRequest = (drafts: readonly ControlDraft[]) => {
     const max = optionalNumber(draft.max);
     const step = Number(draft.step);
     if (draft.name.trim() === "" || min === undefined || max === undefined || !(step > 0)) return null;
-    controls.push({ id: draft.id, name: draft.name.trim(), unit: draft.unit.trim(), min, max, step });
+    const allowed = draft.choices.trim() ? draft.choices.trim().split(/[,\s]+/).filter(Boolean).map(Number) : undefined;
+    if (allowed && (!allowed.length || allowed.some(value => !Number.isFinite(value)))) return null;
+    controls.push({ id: draft.id, name: draft.name.trim(), unit: draft.unit.trim(), min, max, step, allowed });
   }
   return { controls };
 };
@@ -220,13 +223,15 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
   const [drafts, setDrafts] = useState<ControlDraft[]>(() => roaster.controls.map(toDraft));
   const [error, setError] = useState<string | null>(null);
 
-  const save = async (next: readonly ControlDraft[]) => {
+  const [probe, setProbe] = useState(roaster.btProbe ?? "");
+  const save = async (next: readonly ControlDraft[], verify?: boolean) => {
     const body = toRequest(next);
-    if (body === null) return;
+    if (body === null) return setError("Check the control names, limits, steps and allowed numbers.");
     const unchanged = JSON.stringify(body.controls) === JSON.stringify(roaster.controls);
-    if (unchanged) return;
+    if (unchanged && verify === undefined && probe.trim() === (roaster.btProbe ?? "")) return;
     try {
-      const saved = await api.saveRoasterControls(roaster.id, body);
+      const saved = await api.saveRoasterControls(roaster.id, { ...body, btProbe: probe.trim() || null,
+        configRevision: roaster.configRevision, verified: verify === true });
       setDrafts(saved.controls.map(toDraft));
       setError(null);
       onSaved(saved);
@@ -244,6 +249,7 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
     ["min", "Min"],
     ["max", "Max"],
     ["step", "Step"],
+    ["choices", "Allowed values"],
   ] as const;
 
   return (
@@ -268,10 +274,12 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
                     <input
                       className="in"
                       aria-label={label}
-                      inputMode={at >= 2 ? "decimal" : undefined}
+                      inputMode={at >= 2 && field !== "choices" ? "decimal" : undefined}
                       value={draft[field]}
                       onChange={(event) => edit(draft.key, { [field]: event.target.value })}
-                      onBlur={() => void save(drafts)}
+                      onBlur={event => {
+                        if (!event.relatedTarget?.closest("[data-save-controls]")) void save(drafts);
+                      }}
                     />
                   </td>
                 ))}
@@ -300,10 +308,18 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
         className="btn2"
         style={{ alignSelf: "flex-start" }}
         onClick={() =>
-          setDrafts((list) => [...list, { key: crypto.randomUUID(), id: null, name: "", unit: "", min: "", max: "", step: "1" }])}
+          setDrafts((list) => [...list, { key: crypto.randomUUID(), id: null, name: "", unit: "", min: "", max: "", step: "1", choices: "" }])}
       >
         Add control
       </button>
+      <small>Optional allowed values further restrict the step. Separate numbers with commas. Check the drum display and units on the controller.</small>
+      <label>BT probe ID · optional<input className="in" value={probe} placeholder="As shown on the controller"
+        onChange={e => setProbe(e.target.value)} /></label>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, false)}>Save as unverified</button>
+        <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, true)}>Confirm controller settings</button>
+      </div>
+      <small>{roaster.verified ? "Operator confirmed" : "Controller unverified"} · Revision {roaster.configRevision ?? 0}</small>
     </div>
   );
 }
@@ -420,6 +436,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
   const [charge, setCharge] = useState(size.chargeC === null ? "" : String(size.chargeC));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [manual, setManual] = useState(false);
   const nearest = nearestSheetSize(roaster.sizes, size.grams);
 
   useEffect(() => {
@@ -468,7 +485,8 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
           <button type="button" className="btn" disabled={saving} onClick={() => void save()}>Save sheet</button>
         </div>
       </div>
-      <RunSheetTable columns={columns} rows={rows} onChange={setRows} variant="plain" timeWidth={114} stageWidth="auto" settingWidth={90} />
+      {!manual && <button className="btn2" type="button" onClick={() => setManual(true)}>Edit BT and event triggers</button>}
+      <RunSheetTable manual={manual} probe={roaster.btProbe} columns={columns} rows={rows} onChange={setRows} variant="plain" timeWidth={114} stageWidth="auto" settingWidth={90} />
       {error ? <p style={errorStyle}>{error}</p> : null}
     </section>
   );

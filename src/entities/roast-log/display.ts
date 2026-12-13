@@ -32,8 +32,8 @@ export const dayDotMonth = (iso: string): string => {
 };
 
 /** 0.1234 → 12.3% */
-export const percentText = (fraction: number | null): string =>
-  fraction === null ? BLANK : `${(fraction * 100).toFixed(1)}%`;
+export const percentText = (fraction: number | null, decimals = 1): string =>
+  fraction === null ? BLANK : `${(fraction * 100).toFixed(decimals)}%`;
 
 /** Weight loss is always shown to 2 decimals: 12.36%. */
 export const lossText = (fraction: number | null): string =>

@@ -5,7 +5,7 @@ import type { Lot } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, h2Style } from "../../../shared/ui/poster/page";
-import { dtr, restDays } from "../../../entities/roast-log/maths";
+import { dtrFraction, restDays } from "../../../entities/roast-log/maths";
 import {
   BLANK,
   celsiusText,
@@ -174,7 +174,7 @@ export function LotPage({ lotId }: { lotId: string }) {
                     <td className="td">{celsiusText(roast.chargeC)}</td>
                     <td className="td">{clockText(roast.firstCrackSeconds)}</td>
                     <td className="td">{clockText(roast.dropSeconds)}</td>
-                    <td className="td">{percentText(dtr(roast.firstCrackSeconds, roast.dropSeconds))}</td>
+                    <td className="td">{percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds))}</td>
                     <td className="td" style={roast.score === null ? undefined : { fontWeight: 600 }}>{scoreText(roast.score)}</td>
                     <td className="td">{rest === null ? BLANK : `${rest} d`}</td>
                   </tr>

@@ -1,3 +1,4 @@
+import { referencePlan } from "../../src/test/reference-plan";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +13,7 @@ import { D1EmpiricalRepository, createD1EmpiricalService } from "../d1-empirical
 import { D1RoastEventRepository } from "../d1-roast-event-repository";
 import { R2ArtifactStore } from "../r2-artifact-store";
 import type {
+  Roaster,
   AcceptedRoastPlanSnapshot,
   Machine,
   MachineBatchProfileSummary,
@@ -51,14 +53,17 @@ describe("Cloudflare runtime roasters", () => {
   it("seeds, edits and deletes through the shared D1 store", async () => {
     const listed = await call("GET", "/api/roasters");
     expect(listed.response.status).toBe(200);
-    const m10 = (listed.body as { id: string; name: string; controls: unknown[]; sizes: { grams: number }[] }[])
+    const m10 = (listed.body as Roaster[])
       .find((r) => r.name === "Kaleido M10")!;
     expect(m10.controls).toHaveLength(3);
     expect(m10.sizes.map((s) => s.grams)).toEqual([1000, 900, 800, 700, 600, 500]);
 
     const row = { id: "r", time: { kind: "FC", seconds: 40 }, stage: "Development", watchFor: "", settings: {} };
     const saved = await call("PUT", `/api/roasters/${m10.id}/sizes/1000`, { chargeC: 212, rows: [row] });
-    expect(saved.body).toMatchObject({ sizes: expect.arrayContaining([{ grams: 1000, chargeC: 212, rows: [row] }]) });
+    expect(m10.sizes[0]!.slotId).toEqual(expect.any(String));
+    expect(saved.body).toMatchObject({ sizes: expect.arrayContaining([
+      { slotId: m10.sizes[0]!.slotId, grams: 1000, chargeC: 212, rows: [row] },
+    ]) });
 
     const created = await call("POST", "/api/roasters", { name: "Test roaster" });
     const id = (created.body as { id: string }).id;
@@ -103,9 +108,24 @@ describe("Cloudflare runtime roast book", () => {
       lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: null, sourceKind: "BLANK", sourceRoastId: null,
       sourceRows: [], chargeC: 214, rows: sheet,
     })).body as { id: string };
-    const drafted = await call("POST", "/api/roast-records", {
-      planId: plan.id, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00+08:00",
+    const machine = ((await call("GET", "/api/roasters")).body as Roaster[]).find(m => m.name === "Kaleido M10")!;
+    const slot = machine.sizes.find(s => s.grams === 500)!;
+    const manual = await call("POST", "/api/plans", {
+      lotId: lot.id, roasterId: machine.id, grams: 500, plannedFor: null, sourceKind: "BLANK", sourceRoastId: null,
+      sourceRows: [], chargeC: 201, rows: [
+        { ...sheet[0], time: { kind: "BT", c: 145, probe: "BT" }, stage: "", settings: Object.fromEntries(machine.controls.map(c => [c.id, 60])) },
+        { ...sheet[0], id: "drop", time: { kind: "BT", c: 208, probe: "BT" }, stage: "Drop" },
+      ],
+      sheet: { version: 2, configRevision: machine.configRevision, slotId: slot.slotId, experimental: true, notes: "D1 notes",
+        objective: null, maxDropC: 208 },
     });
+    expect(manual.body).toMatchObject({ sheet: { slotId: slot.slotId, nominalGrams: 500, notes: "D1 notes" } });
+    const creation = {
+      requestId: "d1-retry", planRevision: 0, planId: plan.id, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00+08:00",
+    };
+    const drafted = await call("POST", "/api/roast-records", creation);
+    expect((await call("POST", "/api/roast-records", creation)).body).toEqual(drafted.body);
+    expect(drafted.body).toMatchObject({ rows: [], chargeC: null, evidence: { mode: "UNKNOWN" } });
     expect(drafted.response.status).toBe(201);
     const roast = drafted.body as { id: string };
     expect(drafted.body).toMatchObject({ draft: true, roastedAt: "2026-12-12T10:14:00+08:00", sourceKind: "PLAN" });
@@ -373,9 +393,10 @@ describe("Cloudflare runtime roasting loop", () => {
       .body as MachineBatchProfileSummary[];
     const profileId = profiles.find((candidate) => candidate.nominalBatchSizeG === 800)!.id;
 
-    const resolved = (await call("POST", "/api/plans/resolve", {
+    expect((await call("POST", "/api/plans/resolve", {
       machineBatchProfileId: profileId, greenLotId: lotId, cupGoal: "OMNI",
-    })).body as ResolvePlanResponse;
+    })).response.status).toBe(422);
+    const resolved = referencePlan(lotId, profileId);
     expect(resolved.status).toBe("RESOLVED");
     if (resolved.status !== "RESOLVED") throw new Error("Plan did not resolve.");
     const accepted: AcceptedRoastPlanSnapshot = {
@@ -724,21 +745,16 @@ describe("Cloudflare runtime roasting loop", () => {
     };
 
     const honeyLot = await newLot("Cloud Ethiopia Worka", "Honey", 818);
-    const honeyPlan = (await resolve(honeyLot, profile800)).body as ResolvePlanResponse;
+    const honeyPlan = referencePlan(honeyLot, profile800);
     const honeyRoast = await runRoast(honeyLot, profile800, honeyPlan);
 
     // A second Honey roast at 600 g, which must stay out of reach.
     const smallLot = await newLot("Cloud Small Honey", "Honey", 820);
-    const smallPlan = (await resolve(smallLot, profile600)).body as ResolvePlanResponse;
+    const smallPlan = referencePlan(smallLot, profile600, 600);
     const smallRoast = await runRoast(smallLot, profile600, smallPlan);
 
     const redHoney = await newLot("Cloud Costa Rica Sonora", "Red Honey", 812);
-    const cold = (await resolve(redHoney, profile800)).body as ResolvePlanResponse;
-    expect(cold.basis.kind).toBe("GREEN_RULE_ONLY");
-    expect(cold.startingPoint).toMatchObject({
-      offerable: true,
-      history: { processLabel: "Red Honey", processRoastedBefore: false },
-    });
+    expect((await resolve(redHoney, profile800)).response.status).toBe(422);
 
     const listed = (await call(
       "GET",
@@ -778,7 +794,7 @@ describe("Cloudflare runtime roasting loop", () => {
     expect(borrowed.resolvedPlan!.resolvedSequence)
       .toEqual(honeyPlan.resolvedPlan!.resolvedSequence);
     expect(borrowed.resolvedPlan!.resolvedTargets)
-      .toEqual(cold.resolvedPlan!.resolvedTargets);
+      .toEqual(honeyPlan.resolvedPlan!.resolvedTargets);
 
     /* -- Real same-lot evidence takes over ---------------------------------- */
     const redRoast = await runRoast(redHoney, profile800, borrowed);
