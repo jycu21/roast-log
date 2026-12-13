@@ -17,6 +17,16 @@ body:has(.sheet-overlay) { overflow: hidden; }
 .paper-sheet .drop-step { border-block: 2px solid; font-weight: 600; }
 .paper-sheet .sheet-key { font-size: 13px; }
 .paper-sheet .sheet-notes { white-space: pre-wrap; }
+.paper-sheet .sheet-setup strong { font-size: 18px; }
+/* All checkpoints / Changes only: screen-only choice of which projected rows print. */
+.paper-sheet .sheet-filter [role="radiogroup"] { display: flex; flex-wrap: wrap; gap: 8px; }
+.paper-sheet .sheet-filter label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid; border-radius: 999px; font-size: 14px; cursor: pointer; }
+.paper-sheet .sheet-filter label:has(input:checked) { background: var(--ink); color: var(--paper); }
+.paper-sheet .sheet-shown { font-size: 13px; margin: 6px 0; }
+.paper-sheet .sheet-notices { margin: 6px 0 12px; padding-left: 10px; list-style: none; border-left: 3px solid; font-size: 14px; }
+.paper-sheet .cp-row td { padding-block: 5px; font-size: 14px; font-weight: 400; }
+.paper-sheet .cp-row td:first-child { font-weight: 500; }
+.paper-sheet td.held { font-style: italic; }
 @media screen {
   .paper-sheet thead { position: sticky; top: 0; background: var(--paper); box-shadow: 0 2px var(--ink); }
 }
@@ -25,8 +35,13 @@ body:has(.sheet-overlay) { overflow: hidden; }
   html:has(.sheet-overlay), body:has(.sheet-overlay), .sheet-overlay { display: block; position: static; overflow: visible; height: auto; background: white; }
   .paper-sheet { color: black; width: 100%; max-width: none; padding: 0; font-size: 11pt; }
   .paper-sheet .hard-limit { background: white; }
+  .paper-sheet .sheet-filter { display: none; }
   .paper-sheet thead { display: table-header-group; }
   .paper-sheet tr { break-inside: avoid; page-break-inside: avoid; }
   .paper-sheet th, .paper-sheet td { border-color: black; padding-block: 5px; background: white; }
-  .paper-sheet h2 { break-after: avoid; }
+  .paper-sheet h2 { break-after: avoid; margin: 8px 0 4px; font-size: 12pt; }
+  .paper-sheet p { margin: 4px 0; }
+  .paper-sheet .sheet-key { break-inside: avoid; }
+  .paper-sheet :is(tbody td, .cp-row td) { padding-block: 2.5px; }
+  .paper-sheet .sheet-notices { margin-block: 4px; }
 }

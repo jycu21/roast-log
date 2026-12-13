@@ -1,16 +1,18 @@
 import { CompactSheet } from "./compact-sheet";
 import { needsTypedSheet, validateManualSheet } from "../../../entities/run-sheet/manual-sheet";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, redirect, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { Lot, LotProfile, Plan, PlanFields, RoastSummary, Roaster, RunSheetRow } from "../../../shared/api/contracts";
+import type { CheckpointGrid, Lot, LotProfile, Plan, PlanFields, RoastSummary, Roaster, RunSheetRow } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
 import { useCanEdit } from "../../../shared/session/can-edit";
 import { reviewedSheet } from "../../../entities/run-sheet/execution";
-import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
+import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
+import { PATTERN_LABEL, projectCheckpoints } from "../../../entities/run-sheet/checkpoint-grid";
+import "./plan-editor.css";
 import { changeCountLine, changeLines, diffRunSheet } from "../../../entities/run-sheet/run-sheet";
 import { formatDay, lotTitle, parseDay } from "../../../entities/roast-log/display";
 import { parseCharge, planSources, planStarts, roastSources, sourceWord, startingGrams, type PlanSource, type PlanSourceKind, type PlanStart, type RoastSource } from "../lib/plan";
@@ -93,6 +95,9 @@ const startOf = (source: PlanSource): SheetStart => ({ kind: source.kind, rows: 
 /** How many earlier roasts of other coffees show before "Show older"; this coffee's all show. */
 const RECENT_ROASTS = 3;
 
+/** A grid end: whole degrees, 1 to 999. */
+const wholeC = (text: string): number | null => (/^\d{1,3}$/.test(text.trim()) && Number(text) >= 1 ? Number(text) : null);
+
 function PlanEditor({
   objectives, lot,
   profiles,
@@ -168,6 +173,41 @@ function PlanEditor({
   const word = sourceWord(start.kind, roasts.find((r) => r.id === start.roastId)?.number);
   const diff = word === null ? null : diffRunSheet(start.rows, rows, columns);
   const day = parseDay(dayText);
+  // The checkpoint grid: opt-in only; it projects reference holds and never edits steps until a setting is typed into one.
+  const savedGrid = plan?.sheet?.checkpoints;
+  const [checkpoints, setCheckpoints] = useState<CheckpointGrid | undefined>(savedGrid ?? undefined);
+  const [gridPattern, setGridPattern] = useState<CheckpointGrid["pattern"]>(savedGrid?.pattern ?? "05");
+  const [gridStart, setGridStart] = useState(String(savedGrid?.startC ?? 130));
+  const [gridEnd, setGridEnd] = useState(String(savedGrid?.endC ?? 198));
+  const [gridError, setGridError] = useState<string | null>(null);
+  const [changesOnly, setChangesOnly] = useState(false);
+  const viewName = useId();
+  const maxDropC = parseCharge(limit) ?? null;
+  const projection = typed && checkpoints ? projectCheckpoints(rows, checkpoints, roaster.btProbe ?? "BT", maxDropC) : null;
+  const formGrid = (): CheckpointGrid | null => {
+    const startC = wholeC(gridStart), endC = wholeC(gridEnd);
+    return startC === null || endC === null || startC > endC ? null : { pattern: gridPattern, startC, endC };
+  };
+  const pendingGrid = formGrid();
+  const gridUnchanged = !!checkpoints && !!pendingGrid && pendingGrid.pattern === checkpoints.pattern &&
+    pendingGrid.startC === checkpoints.startC && pendingGrid.endC === checkpoints.endC;
+  const applyGrid = () => {
+    setError(null);
+    if (pendingGrid === null) return setGridError("Use whole degrees from 1 to 999, with the start at or below the end.");
+    setGridError(null);
+    setChangesOnly(false);
+    setCheckpoints(pendingGrid);
+    if (rows.length === 0) setRows([blankRow(columns, { kind: "CHARGE" })]);
+  };
+  const gridLine = (grid: CheckpointGrid) => `Checkpoints ${PATTERN_LABEL[grid.pattern]} · ${grid.startC}–${grid.endC} °C`;
+  const chargeField = (
+    <label className="plan-charge" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span className={typed ? undefined : "lbl"}>Charge °C</span>
+      <input className="in" inputMode="decimal" value={chargeText} aria-invalid={invalid.includes("charge") || undefined}
+        onChange={(event) => { setChargeText(event.target.value); setInvalid((l) => l.filter((f) => f !== "charge")); }}
+        style={{ fontSize: typed ? 20 : 22, height: typed ? 44 : 52, fontWeight: 600, ...(invalid.includes("charge") ? { borderColor: "var(--error)" } : {}) }} />
+    </label>
+  );
 
   /** A profile, machine default or blank sheet: its steps and charge, and for the first two its roaster and batch size. */
   const pick = (source: PlanSource | PlanStart) => {
@@ -207,6 +247,8 @@ function PlanEditor({
   };
 
   const save = async () => {
+    if (typed && checkpoints && !gridUnchanged)
+      return setError("Apply the checkpoint changes or turn off the grid before saving.");
     if (differentMachine) return setError("Choose the source roaster and size or select a sheet for this roaster.");
     const chargeC = parseCharge(chargeText);
     const bad = [...(chargeC === undefined ? ["charge" as const] : []), ...(day === undefined ? ["day" as const] : [])];
@@ -217,6 +259,7 @@ function PlanEditor({
       sheet: typed ? {
         version: 2, slotId: slot || null, objective: objectiveKey ? { key: objectiveKey, label: label.trim() } : null,
         notes, maxDropC: parseCharge(limit) ?? null, experimental, configRevision: roaster.configRevision ?? 0,
+        ...(checkpoints ? { checkpoints } : {}),
       } : undefined,
       lotId: lot.id, roasterId: roaster.id, grams, plannedFor: day ?? null, sourceKind: start.kind,
       sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: chargeC ?? null, rows,
@@ -254,14 +297,20 @@ function PlanEditor({
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
       {recorded ? <p style={helperStyle}>This plan is locked. Its roast is recorded.</p> : null}
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
-        <div className="card" style={{ flex: "999 1 620px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+        <div className="card plan-sheet-card" style={{ flex: "999 1 620px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
             <h2 style={h2Style}>Run sheet</h2>
             <span style={{ fontSize: 14, color: "var(--muted)" }}><strong>Targets</strong> · Use FC+ times (e.g. FC+0:20) to follow the real first crack.</span>
           </div>
           {!locked && !typed && <button type="button" className="btn2" onClick={() => setManual(true)}>Edit BT and event triggers</button>}
+          {locked && <p className="plan-locked-setup">
+            Charge {chargeText ? `${chargeText} °C` : "unknown"}
+            {typed && limit ? ` · Drop by ${limit} °C` : ""}{typed && checkpoints ? ` · ${gridLine(checkpoints)}` : ""}
+          </p>}
           {typed && !locked && <>
-            <div className="cue-grid">
+            <div className="plan-setup" role="group" aria-label="Roast setup">
+              {chargeField}
+              <label className="plan-limit">Hard drop limit · °C<input type="number" className="in" step="any" value={limit} onChange={e => setLimit(e.target.value)} /></label>
               <label>Calibration slot<select className="in" value={slot} onChange={e => {
                 const size = roaster.sizes.find(s => s.slotId === e.target.value);
                 setSlot(e.target.value);
@@ -273,10 +322,6 @@ function PlanEditor({
               </select></label>
               <label>Intended grams<input type="number" className="in" step="0.01" min="0.01" value={weight}
                 onChange={e => { setWeight(e.target.value); setGrams(e.target.valueAsNumber > 0 ? e.target.valueAsNumber : null); }} /></label>
-              {selectedSlot && selectedSlot.grams !== grams && <small>Intended weight differs from the selected {selectedSlot.grams} g slot.</small>}
-              <label>Hard drop limit · °C<input type="number" className="in" step="any" value={limit} onChange={e => setLimit(e.target.value)} /></label>
-            </div>
-            <div className="cue-grid">
               <label>Objective<select className="in" value={objectiveKey} onChange={e => {
                 setObjectiveKey(e.target.value); setLabel(objectives.get(e.target.value) ?? "");
               }}>
@@ -286,8 +331,42 @@ function PlanEditor({
               </select></label>
               {objectiveKey && <label>Objective label<input className="in" value={label} onChange={e => setLabel(e.target.value)} /></label>}
             </div>
-            <label><input type="checkbox" checked={experimental} onChange={e => setExperimental(e.target.checked)} /> Experimental plan</label>
-            <label>Sheet notes<textarea className="in" rows={3} style={{ height: "auto", padding: 12 }} value={notes}
+            {selectedSlot && selectedSlot.grams !== grams && <small>Intended weight differs from the selected {selectedSlot.grams} g slot.</small>}
+            <label className="plan-check"><input type="checkbox" checked={experimental} onChange={e => setExperimental(e.target.checked)} /> Experimental plan</label>
+            <fieldset className="plan-grid">
+              <legend className="lbl">BT checkpoints · optional</legend>
+              <p className="plan-note">{gridPattern === "5-058" && "Every 5 °C through 165, then add 168, 178, 188, 198… "}
+                Type a setting at a checkpoint to add an instruction. Empty checkpoints only show holds.</p>
+              <div className="plan-grid-row">
+                <label>Checkpoint pattern<select className="in" value={gridPattern} onChange={e => setGridPattern(e.target.value as CheckpointGrid["pattern"])}>
+                  {(Object.keys(PATTERN_LABEL) as CheckpointGrid["pattern"][]).map(p => <option key={p} value={p}>{PATTERN_LABEL[p]}</option>)}
+                </select></label>
+                <label>Grid start · °C<input className="in" inputMode="numeric" value={gridStart} aria-invalid={wholeC(gridStart) === null || undefined}
+                  onChange={e => { setGridStart(e.target.value); setGridError(null); }} /></label>
+                <label>Grid end · °C<input className="in" inputMode="numeric" value={gridEnd} aria-invalid={wholeC(gridEnd) === null || undefined}
+                  onChange={e => { setGridEnd(e.target.value); setGridError(null); }} /></label>
+                <div className="plan-grid-actions">
+                  <button type="button" className="btn2" disabled={gridUnchanged} onClick={applyGrid}>
+                    {checkpoints ? "Update grid" : "Generate checkpoints"}</button>
+                  {checkpoints && <button type="button" className="btn2" onClick={() => { setCheckpoints(undefined); setChangesOnly(false); setGridError(null); }}>Turn off</button>}
+                </div>
+              </div>
+              <div className="plan-grid-summary">
+                {checkpoints && <div role="radiogroup" aria-label="Checkpoint view" className="plan-seg">
+                  <label><input type="radio" name={viewName} checked={!changesOnly} onChange={() => setChangesOnly(false)} />All checkpoints</label>
+                  <label><input type="radio" name={viewName} checked={changesOnly} onChange={() => setChangesOnly(true)} />Changes only</label>
+                </div>}
+                <p className="plan-note" aria-live="polite" style={gridError ? errorStyle : undefined}>
+                  {gridError ?? (checkpoints && !gridUnchanged ? "Choose Update grid to apply your changes." : projection && checkpoints
+                    ? `${gridLine(checkpoints)} · ${projection.virtualIds.size} hold rows · ${changesOnly ? `${projection.passiveIds.size} hidden, nothing deleted` : "all shown"}`
+                    : "Off. The sheet shows only the steps you entered.")}
+                </p>
+              </div>
+              {projection && projection.notices.length > 0 && <ul className="plan-notices">
+                {projection.notices.map((line, i) => <li key={i}>{line}</li>)}
+              </ul>}
+            </fieldset>
+            <label className="plan-notes">Sheet notes<textarea className="in" rows={2} style={{ height: "auto", padding: 12 }} value={notes}
               placeholder="Optional instructions for the phone and printed sheet" onChange={e => setNotes(e.target.value)} /></label>
             {stale && <label><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} />
               I reviewed this sheet against the changed controller configuration.</label>}
@@ -295,7 +374,8 @@ function PlanEditor({
               {[...validation.errors, ...validation.review].map((line, i) => <div key={i} style={validation.errors.includes(line) ? errorStyle : helperStyle}>{line}</div>)}
             </div>
           </>}
-          <RunSheetTable manual={typed} probe={roaster.btProbe} columns={columns} rows={rows} onChange={locked ? undefined : setRows} diffs={diff?.rows} catalogue />
+          <RunSheetTable manual={typed} probe={roaster.btProbe} columns={columns} rows={rows} onChange={locked ? undefined : setRows} diffs={diff?.rows} catalogue
+            checkpointView={typed && !locked ? { grid: checkpoints, changesOnly, maxDropC } : undefined} />
         </div>
         {locked ? null : (
           <aside style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, position: "sticky", top: 24 }}>
@@ -334,12 +414,7 @@ function PlanEditor({
                 ))}
                 <SourceButton on={start.kind === "BLANK"} label={blank.label} detail={blank.detail} onPick={() => pick(blank)} />
               </div>
-              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span className="lbl">Charge °C</span>
-                <input className="in" inputMode="decimal" value={chargeText} aria-invalid={invalid.includes("charge") || undefined}
-                  onChange={(event) => { setChargeText(event.target.value); setInvalid((l) => l.filter((f) => f !== "charge")); }}
-                  style={{ fontSize: 22, height: 52, fontWeight: 500, ...(invalid.includes("charge") ? { borderColor: "var(--error)" } : {}) }} />
-              </label>
+              {typed ? null : chargeField}
               <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span className="lbl">Roast day</span>
                 <input className="in" value={dayText} aria-invalid={invalid.includes("day") || undefined}

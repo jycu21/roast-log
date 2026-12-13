@@ -1,0 +1,55 @@
+/* Plan page, typed sheets: setup first (Charge leads), then the optional checkpoint grid, then the sheet. */
+.plan-setup { display: grid; gap: 10px 12px; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); align-items: end; }
+.plan-setup > label { display: grid; gap: 5px; font-size: 14px; min-width: 0; }
+.plan-setup .in { min-width: 0; height: 44px; }
+.plan-setup .plan-charge .in { border: 2px solid var(--ink); }
+.plan-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
+.plan-notes { display: grid; gap: 5px; font-size: 14px; }
+.plan-locked-setup { margin: 0; font-size: 15px; font-weight: 500; }
+
+.plan-grid { margin: 0; padding: 8px 12px 12px; border: 1px solid var(--line); display: grid; gap: 10px; min-width: 0; }
+.plan-grid legend { padding: 0 4px; }
+.plan-grid-row { display: grid; gap: 8px 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
+.plan-grid-row > label { display: grid; gap: 5px; font-size: 14px; min-width: 0; }
+.plan-grid-row > label:first-child { grid-column: 1 / -1; }
+.plan-grid-row .in { min-width: 0; height: 44px; }
+.plan-grid-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.plan-grid-summary .plan-note { flex: 1 1 180px; }
+.plan-grid-actions { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
+.plan-grid-actions .btn2 { height: 44px; padding: 0 12px; }
+.plan-sheet-card { container: plan-card / inline-size; min-width: 0; }
+@container plan-card (min-width: 714px) {
+  .plan-setup:has(label:nth-child(6)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .plan-setup > label:nth-child(n+5) { grid-column: span 2; }
+  .plan-grid-row { grid-template-columns: minmax(200px, 1fr) repeat(2, minmax(105px, .6fr)) auto; }
+  .plan-grid-row > label:first-child, .plan-grid-actions { grid-column: auto; }
+}
+.plan-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.plan-notices { margin: 0; padding: 0 0 0 10px; list-style: none; border-left: 3px solid var(--ink); font-size: 13px; line-height: 1.4; }
+
+/* All checkpoints / Changes only: a two-way switch built from real radios. */
+.plan-seg { display: inline-flex; justify-self: start; max-width: 100%; border: 1px solid var(--ink-text); border-radius: 999px; overflow: hidden; }
+.plan-seg label { position: relative; display: flex; align-items: center; min-height: 44px; padding: 0 16px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.plan-seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.plan-seg label:has(input:checked) { background: var(--ink-text); color: var(--paper); }
+.plan-seg label:has(input:focus-visible) { outline: 2px solid currentColor; outline-offset: -5px; }
+
+/* A 390px phone: give the sheet the width instead of the card padding. */
+@media (max-width: 520px) {
+  .plan-sheet-card { padding: 16px 12px; }
+  .plan-seg label { padding: 0 12px; }
+}
+
+
+/* Moving the top bar into the flow on focus shifts the tap target between
+   pointer down and click. Hide it only while using a keyboard or picker. */
+@media (max-width: 767px) {
+  body:has(input:focus, textarea:focus, select:focus) .form-page:has(.plan-sheet-card) .band-actions {
+    position: fixed;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--ink);
+  }
+  .form-page:has(.plan-sheet-card):has(input:focus:not([type="radio"], [type="checkbox"]), textarea:focus, select:focus) .band-actions {
+    visibility: hidden;
+  }
+}

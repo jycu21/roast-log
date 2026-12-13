@@ -1,7 +1,7 @@
 import { createRoasterRepository } from "../roasters/repository";
 import { needsTypedSheet, validateManualSheet, snapshotMachine } from "../../src/entities/run-sheet/manual-sheet";
 import { changedInstructions, conflictsWithSheet } from "../../src/entities/run-sheet/execution";
-import { percentage, weightLossFraction } from "../../src/shared/lib/roast-ratios";
+import { confirmedTargets } from "../../src/entities/run-sheet/checkpoint-evidence";
 import { sca104Score, restDays } from "../../src/entities/roast-log/maths";
 import {
   SheetContextSchema,
@@ -243,17 +243,21 @@ const distinctNotes = (notes: readonly TastingNote[]): TastingNote[] => {
 const toSummary = (row: RoastRow): RoastSummary => {
   const cupping = cuppingOf(row.cupping_json);
   const evidence = row.execution_json === null ? null : ExecutionEvidenceSchema.parse(JSON.parse(row.execution_json));
-  const measured = row.real_source === 1 && ["RESTING", "READY", "CUPPED"].includes(row.status) &&
-    evidence?.states.chargeGrams === "CONFIRMED" && evidence.states.roastedGrams === "CONFIRMED";
+  const measurements = {
+    evidence, dryEndConflict: row.dry_conflict === 1,
+    dryEndTempC: row.dry_end_temp_c, firstCrackTempC: row.first_crack_temp_c,
+    chargeGrams: row.green_in_grams, roastedGrams: row.roasted_out_grams, dropTempC: row.drop_temp_c,
+    dryEndSeconds: row.dry_end_seconds, firstCrackSeconds: row.first_crack_seconds, dropSeconds: row.drop_seconds,
+  };
+  const realCompleted = row.real_source === 1 && ["RESTING", "READY", "CUPPED"].includes(row.status);
+  const targets = confirmedTargets(measurements, realCompleted);
   return {
+    ...measurements,
     id: row.roast_id,
     sheet: row.sheet_json ? SheetContextSchema.parse(JSON.parse(row.sheet_json)) : undefined,
     intendedGrams: row.intended_grams,
     revision: row.record_revision,
-    evidence, dryEndConflict: row.dry_conflict === 1,
-    measuredWeightLossPct: measured ? percentage(weightLossFraction(row.green_in_grams, row.roasted_out_grams)) : null,
-    dryEndTempC: row.dry_end_temp_c,
-    firstCrackTempC: row.first_crack_temp_c,
+    measuredWeightLossPct: targets.weightLossPct,
     turningPointSeconds: row.turning_point_seconds,
     turningPointTempC: row.turning_point_temp_c,
     number: roastNumber(row.batch),
@@ -264,13 +268,7 @@ const toSummary = (row: RoastRow): RoastSummary => {
     lotTitle: row.lot_name,
     roasterId: row.roaster_id,
     roasterName: row.roaster_name,
-    chargeGrams: row.green_in_grams,
     chargeC: row.charge_temp_c,
-    roastedGrams: row.roasted_out_grams,
-    dropTempC: row.drop_temp_c,
-    dryEndSeconds: row.dry_end_seconds,
-    firstCrackSeconds: row.first_crack_seconds,
-    dropSeconds: row.drop_seconds,
     colour: { bean: row.bean, ground: row.ground },
     score: cupping?.score ?? null,
     cuppedOn: cupping?.cuppedOn ?? null,

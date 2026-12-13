@@ -1,3 +1,4 @@
+import { plannedCheckpoints, observedCheckpoints } from "../../src/entities/run-sheet/checkpoint-evidence";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -489,8 +490,11 @@ describe("typed plans and explicit slot identity", () => {
       { id: "end", time: { kind: "FC", seconds: 64 }, settings: {}, stage: "Drop", watchFor: "", targetC: 207 },
     ];
     const sheet = { version: 2, slotId, configRevision: machine.configRevision, maxDropC: 208,
+      checkpoints: { pattern: "0358", startC: 165, endC: 180 },
       objective: { key: "brazil", label: "Mature Brazil" }, experimental: true, notes: "7.5 per 30 s\n<keep this text>" };
     const fields = { ...planOf(lot, machine), grams: 833.33, rows, sheet };
+    const badGrid = { ...sheet, checkpoints: { ...sheet.checkpoints, endC: 164 } };
+    expect((await call("POST", "/api/plans", { ...fields, sheet: badGrid })).status).toBe(400);
     const invalid = await call("POST", "/api/plans", { ...fields, rows: [
       { ...rows[0], settings: { ...settings, [drum!.id]: 65 } }, ...rows.slice(1),
     ] });
@@ -500,6 +504,17 @@ describe("typed plans and explicit slot identity", () => {
     const changed = { ...sheet, notes: "Revised\nnotes" };
     const edited = (await call<Plan>("PUT", `/api/plans/${saved.id}`, { ...fields, revision: saved.revision, sheet: changed })).body;
     expect(edited).toMatchObject({ revision: 1, sheet: changed });
+    const alignment = { pattern: "0358" as const, startC: 165, endC: 180 };
+    const vector = plannedCheckpoints(edited, alignment)!;
+    const alternative = { ...edited, sheet: { ...edited.sheet!, checkpoints: { ...alignment, pattern: "5-058" as const } } };
+    expect(plannedCheckpoints(alternative, alignment)).toEqual(vector);
+    expect(plannedCheckpoints(edited)!.checkpoints.map(c => c.btC)).toEqual([168]);
+    expect(vector.checkpoints.map(c => c.btC)).toEqual([165, 168, 170, 173, 175, 178, 180]);
+    expect(vector.checkpoints[5]).toMatchObject({ btC: 178, stepId: null });
+    expect(vector.checkpoints[5]!.controls[0]).toMatchObject({ state: "HOLD", value: 60, sourceStepId: "bt" });
+    expect(vector.checkpoints[1]!.controls[0]).toMatchObject({ state: "SET", value: 60 });
+    expect(vector).toMatchObject({ planRevision: 1, slotId, intendedGrams: 833.33 });
+    expect(edited.rows).toEqual(rows);
     const draft = (await call<RoastRecord>("POST", "/api/roast-records", {
       ...quickOf(lot, machine, edited), chargeGrams: 833.3, confirmWeightDifference: true,
     })).body;
@@ -513,6 +528,8 @@ describe("typed plans and explicit slot identity", () => {
       review: { mode: "CHANGED", states: {}, observations: [] },
     });
     expect(finished.body).toMatchObject({ rows: actual, sourceRows: rows, evidence: { mode: "CHANGED" } });
+    expect(observedCheckpoints(finished.body).observations).toEqual([]);
+    expect(plannedCheckpoints((await call<Plan>("GET", `/api/plans/${edited.id}`)).body, alignment)).toEqual(vector);
     expect((await call("GET", `/api/plans/${edited.id}`)).body).toMatchObject({ rows, sheet: changed });
     await call("DELETE", size);
     const replacement = (await createSize()).body.sizes.find(s => s.grams === 833.33)!;

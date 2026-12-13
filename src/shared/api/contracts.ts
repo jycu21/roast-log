@@ -2134,7 +2134,16 @@ const Revision = z.number().int().nonnegative();
 const RequestId = z.string().min(1).max(128);
 
 const ObjectiveSchema = z.object({ key: z.string().min(1), label: z.string().trim().min(1) });
+/** A planning view. The last digit of each whole °C selects a checkpoint. */
+export const CheckpointGridSchema = z.object({
+  pattern: z.enum(["0358", "05", "5-058"]),
+  startC: z.number().int().min(1).max(999),
+  endC: z.number().int().min(1).max(999),
+}).strict().refine(grid => grid.startC <= grid.endC, "Choose a rising checkpoint range.");
+export type CheckpointGrid = z.infer<typeof CheckpointGridSchema>;
+
 export const SheetContextSchema = z.object({
+  checkpoints: CheckpointGridSchema.optional(),
   version: z.literal(2),
   slotId: z.string().min(1).nullable(),
   nominalGrams: GramsSchema.nullable().optional(),

@@ -1,0 +1,92 @@
+/*
+ * Typed run sheet editor. Phone first: each step is three short lines
+ * (trigger · settings and milestone · details with actions on the right).
+ * From a 720px container up, every step is one aligned row under a sticky
+ * column header, with its details on a thin second line.
+ */
+.te { container: te / inline-size; display: grid; gap: 0; min-width: 0; --act: 168px; --act-d: 124px; }
+.te.ro { --act: 0px; --act-d: 0px; }
+.te label { position: relative; }
+.te-help { margin: 0 0 8px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.te-key { white-space: normal; }
+.te-key b { color: var(--ink-text); }
+.te-held-key { color: #8f8b82; }
+.te-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.te-lab { font-family: "Geist Mono", ui-monospace, monospace; font-size: 10px; font-weight: 500; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.te-cols { display: none; }
+.te-row { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; column-gap: 8px; row-gap: 6px; align-items: end; padding: 10px 0 2px; border-top: 1px solid var(--line); min-width: 0; }
+.te-row.ms { background: var(--lime-soft); box-shadow: -6px 0 0 var(--lime-soft), 6px 0 0 var(--lime-soft); }
+.te-row.drop { border-top: 2px solid var(--ink); }
+.te-row.virtual { border-top-style: dashed; color: var(--muted); }
+.te-num { grid-column: 1; grid-row: 1; align-self: center; font: 600 13px "Geist Mono", ui-monospace, monospace; color: var(--muted); text-align: center; }
+.te-when { grid-column: 2 / -1; grid-row: 1; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; min-width: 0; }
+.te-cue { font-weight: 600; line-height: 44px; overflow-wrap: anywhere; }
+.te-tag { display: inline-block; margin-right: 6px; padding: 0 7px; border: 1px dashed var(--line); border-radius: 999px; font: 500 10px/20px "Geist Mono", ui-monospace, monospace; letter-spacing: .04em; text-transform: uppercase; vertical-align: 2px; }
+.te-del { font-size: 12px; color: #8a877e; align-self: center; }
+.te-set { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr)); gap: 6px; min-width: 0; }
+.te-ms { grid-column: span 2; display: grid; gap: 2px; min-width: 0; align-self: end; }
+.te-act { grid-column: 3; grid-row: 3; align-self: start; justify-self: end; position: relative; z-index: 1; display: flex; }
+.te-more { grid-column: 1 / -1; grid-row: 3; min-width: 0; font-size: 13px; color: var(--muted); }
+small.te-more { line-height: 1.4; padding-bottom: 6px; }
+.te-more > summary { display: block; list-style: none; cursor: pointer; line-height: 44px; padding-right: var(--act); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.te-row:not(.has-act) > .te-more > summary { padding-right: 0; }
+.te-more > summary::-webkit-details-marker { display: none; }
+.te-more > summary::before { content: "▸"; display: inline-block; width: 1.1em; }
+.te-more[open] > summary::before { content: "▾"; }
+.te-prev { color: var(--ink-text); }
+.te-more-grid { display: grid; gap: 8px 10px; grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); padding: 2px 0 10px; }
+.te-dl { display: grid; gap: 3px; font-size: 13px; color: var(--ink-text); min-width: 0; }
+.te-gap { padding: 3px 0 3px 2rem; border-top: 1px dashed var(--line); font: 11px "Geist Mono", ui-monospace, monospace; color: var(--muted); }
+
+/* Fields */
+.te-f { display: flex; align-items: flex-end; gap: 4px; min-width: 0; position: relative; }
+.te-f > label, .te-trig, .te-wide, .te-ms { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.te-trig { flex: 1 1 6.5rem; }
+.te-wide { flex: 1 1 7rem; }
+.te-p { flex: 0 0 auto; }
+.te .te-p input.in { width: 4rem; }
+.te .in { box-sizing: border-box; height: 44px; padding: 0 6px; font-size: 15px; width: 100%; min-width: 0; }
+.te input[type="number"] { appearance: textfield; -moz-appearance: textfield; text-align: center; }
+.te input[type="number"]::-webkit-inner-spin-button, .te input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* A blank setting shows what it holds: grey italic, readable, never mistaken for a typed value. */
+.te .in::placeholder { color: #8f8b82; font-style: italic; opacity: 1; }
+.te .in.chg { border-color: var(--ink); font-weight: 600; }
+.te-unit { font-size: 13px; color: var(--muted); line-height: 44px; }
+.te-was { position: absolute; top: -4px; right: 2px; padding: 0 2px; background: var(--card); font-size: 10px; line-height: 12px; color: #8a877e; pointer-events: none; }
+.te-probe { height: 44px; padding: 0 12px; font-size: 13px; }
+.te-v { display: block; line-height: 32px; text-align: center; font-size: 15px; }
+.te-hold { color: #8f8b82; font-style: italic; }
+.te-unk { color: var(--muted); }
+.te-ro-cell { flex-direction: column; align-items: stretch; gap: 0; }
+
+.te-act button { width: 40px; height: 44px; padding: 0; border: 0; background: transparent; font-size: 17px; color: var(--muted); cursor: pointer; }
+.te-act button:hover:not(:disabled) { background: var(--line-soft); color: var(--ink-text); }
+.te-act button:disabled { opacity: .3; cursor: default; }
+.te-add { justify-self: start; height: 44px; margin-top: 12px; }
+
+@container te (min-width: 720px) {
+  .te-cols, .te-row {
+    grid-template-columns: 1.5rem minmax(10rem, 3fr) repeat(var(--n), minmax(2.75rem, 1fr)) minmax(7rem, 1.2fr) var(--act-d);
+    column-gap: 8px;
+  }
+  .te-cols { display: grid; position: sticky; top: 0; z-index: 2; align-items: end; padding: 6px 0; background: var(--card); border-bottom: 1px solid var(--ink-text);
+    font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; font-weight: 500; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
+  .te-cols > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .te-cols small { font-size: 10px; text-transform: none; }
+  .te-col-n { text-align: center; }
+  .te-row { row-gap: 0; align-items: center; padding: 4px 0 0; }
+  .te-num { grid-column: 1; grid-row: 1; }
+  .te-when { grid-column: 2; grid-row: 1; align-items: center; }
+  .te-set { display: contents; }
+  .te-ms { grid-column: auto; }
+  .te-act { grid-column: -2; grid-row: 1; align-self: center; }
+  .te-more { grid-column: 2 / -1; grid-row: 2; }
+  .te-more > summary { font-size: 12px; line-height: 22px; padding-right: 0; }
+  .te-row .te-lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .te .in { height: 36px; }
+  .te-unit, .te-cue { line-height: 36px; }
+  .te-probe { height: 36px; }
+  .te-act button { width: 30px; height: 36px; }
+  .te-gap { padding-left: 2rem; }
+}

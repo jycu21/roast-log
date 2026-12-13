@@ -1,3 +1,5 @@
+import { authoredSteps, projectCheckpoints } from "./checkpoint-grid";
+import type { CheckpointGrid } from "../../shared/api/contracts";
 import { TriggerEditor } from "./trigger-editor";
 import { needsTypedSheet } from "./manual-sheet";
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
@@ -127,8 +129,8 @@ const parseSetting = (text: string) => {
 
 const newRowId = () => `row-${crypto.randomUUID()}`;
 
-export const blankRow = (columns: readonly RunSheetColumn[], time: SheetTime): RunSheetRow => ({
-  id: newRowId(),
+export const blankRow = (columns: readonly RunSheetColumn[], time: SheetTime, id = newRowId()): RunSheetRow => ({
+  id,
   time,
   stage: "",
   watchFor: "",
@@ -157,7 +159,9 @@ export function RunSheetTable<T extends RunSheetRow>({
   newRow,
   manual = false,
   probe,
+  checkpointView,
 }: {
+  checkpointView?: { grid?: CheckpointGrid; changesOnly: boolean; maxDropC: number | null };
   manual?: boolean;
   probe?: string | null;
   columns: readonly RunSheetColumn[];
@@ -180,6 +184,7 @@ export function RunSheetTable<T extends RunSheetRow>({
 }) {
   const phone = useMediaQuery(PHONE);
   const sheet = useId();
+  const [gridId] = useState(newRowId);
   useStepDrops(sheet, (from, onto, edge) => {
     const next = dropRow(rows, from, onto, edge);
     if (next !== rows) onChange?.([...next]);
@@ -345,8 +350,19 @@ export function RunSheetTable<T extends RunSheetRow>({
     </div>
   ) : null;
 
-  if (manual || needsTypedSheet(rows)) return <TriggerEditor columns={columns} rows={rows} change={onChange}
-    diffs={diffs} probe={probe ?? "BT"} make={time => newRow ? newRow(time) : blankRow(columns, time) as T} />;
+  if (manual || needsTypedSheet(rows)) {
+    const make = (time: SheetTime) => newRow ? newRow(time) : blankRow(columns, time) as T;
+    const sensor = probe ?? "BT";
+    const projection = projectCheckpoints(rows, checkpointView?.grid, sensor, checkpointView?.maxDropC ?? null,
+      time => {
+        const id = `${gridId}-${time.c}`;
+        return newRow ? { ...newRow(time), id } : blankRow(columns, time, id) as T;
+      });
+    return <TriggerEditor columns={columns} rows={projection.rows}
+      virtualIds={projection.virtualIds} hiddenIds={checkpointView?.changesOnly ? projection.passiveIds : undefined}
+      change={onChange ? next => onChange(authoredSteps(projection, next)) : undefined}
+      diffs={diffs} probe={sensor} make={make} />;
+  }
 
   if (phone) {
     // Two lines a step: grip, time, stage and remove; then the settings and Watch for. The control names show once, above.

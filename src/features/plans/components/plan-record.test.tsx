@@ -463,3 +463,37 @@ it("authors a manual BT plan, checks the controls and opens its saved read-only 
   await user.click(view.getByRole("button", { name: "Back to plan" }));
   expect(screen.getByLabelText("Sheet notes")).toHaveValue(notes);
 });
+
+it("turns a guide into a saved BT instruction without saving the other guides", async () => {
+  const user = userEvent.setup();
+  const { lot } = await setUp();
+  const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
+  await user.click(await screen.findByRole("radio", { name: "Blank sheet" }));
+  await user.click(screen.getByRole("button", { name: "Edit BT and event triggers" }));
+  await user.type(screen.getByLabelText("Charge °C"), "201");
+  await user.selectOptions(screen.getByLabelText("Checkpoint pattern"), "5-058");
+  const start = screen.getByLabelText("Grid start · °C");
+  await user.clear(start);
+  await user.type(start, "165");
+  await user.click(screen.getByRole("button", { name: "Generate checkpoints" }));
+  const first = within(screen.getByRole("listitem", { name: /Step 1 · Charge/ }));
+  await user.type(first.getByLabelText("Heat %"), "70");
+  await user.type(first.getByLabelText("Air %"), "40");
+  await user.type(first.getByLabelText("Drum rpm"), "60");
+  const cue = within(screen.getByRole("listitem", { name: /Checkpoint .*178/ }));
+  await user.type(cue.getByLabelText("Heat %"), "55");
+  await user.click(screen.getByRole("radio", { name: "Changes only" }));
+  expect(screen.queryByRole("listitem", { name: /Checkpoint/ })).toBeNull();
+  expect(screen.getAllByLabelText("Heat %")[1]).toHaveValue(55);
+  await user.click(screen.getByRole("button", { name: "Add step" }));
+  await user.selectOptions(screen.getAllByLabelText("Trigger")[2]!, "FC");
+  await user.type(screen.getByLabelText("After FC · s"), "64");
+  await user.selectOptions(screen.getAllByLabelText("Milestone")[2]!, "DROP");
+  await user.click(screen.getByRole("button", { name: "Save plan" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
+  const link = await screen.findByRole("link", { name: "Edit plan" });
+  const saved = await call<Plan>("GET", "/api" + link.getAttribute("href"));
+  expect(saved.rows).toHaveLength(3);
+  expect(saved.rows[1]!.time).toMatchObject({ kind: "BT", c: 178 });
+  expect(saved.sheet?.checkpoints).toEqual({ pattern: "5-058", startC: 165, endC: 198 });
+});
