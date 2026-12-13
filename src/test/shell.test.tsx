@@ -81,6 +81,20 @@ describe("the shell", () => {
     expect(screen.queryByRole("button", { name: "Save roast" })).not.toBeInTheDocument();
   });
 
+  it("opens Batches pending info to a visitor, read only", async () => {
+    server.use(http.get("*/api/session", () => HttpResponse.json({ canEdit: false })));
+    renderApp("/pending");
+    expect(await screen.findByRole("heading", { name: "Batches pending info" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "View only" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "+ Record next roast" })).not.toBeInTheDocument();
+  });
+
+  it("takes a visitor from an editor to the page it edits", async () => {
+    server.use(http.get("*/api/session", () => HttpResponse.json({ canEdit: false })));
+    const { router } = renderApp("/green-lots/lot-1/edit");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/green-lots/lot-1"));
+  });
+
   it("hides Plan a roast, Record roast and the roaster editing buttons from a visitor", async () => {
     server.use(http.get("*/api/session", () => HttpResponse.json({ canEdit: false })));
     renderApp("/roasters");

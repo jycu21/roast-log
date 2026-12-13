@@ -4,6 +4,7 @@ import { api } from "../../../shared/api/client";
 import type { Lot } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
+import { useCanEdit } from "../../../shared/session/can-edit";
 import { LoadFailed, PageBand, h2Style } from "../../../shared/ui/poster/page";
 import { dtrFraction, restDays } from "../../../entities/roast-log/maths";
 import {
@@ -48,6 +49,7 @@ export function LotPage({ lotId }: { lotId: string }) {
   const spec = lotResource(lotId);
   const { resource, reload } = useResource(spec.load, spec.key);
   const { roasters } = useCurrentRoaster();
+  const canEdit = useCanEdit();
 
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
@@ -146,7 +148,7 @@ export function LotPage({ lotId }: { lotId: string }) {
               </div>
               <span className="lbl">{plannedLine(plan)}</span>
               <div style={{ display: "flex", gap: 8, marginTop: "auto" }}>
-                <Link to="/plans/$planId" params={{ planId: plan.id }} className="btn2" style={{ flex: 1, height: 44 }}>Edit plan</Link>
+                <Link to="/plans/$planId" params={{ planId: plan.id }} className="btn2" style={{ flex: 1, height: 44 }}>{canEdit ? "Edit plan" : "View plan"}</Link>
                 <Link to="/record" search={{ lotId }} className="btn" style={{ flex: 1, height: 44 }}>Record roast</Link>
               </div>
             </div>

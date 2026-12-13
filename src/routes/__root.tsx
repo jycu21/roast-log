@@ -2,10 +2,11 @@ import {
   Link,
   Outlet,
   createRootRoute,
+  useRouter,
   useRouterState,
 } from "@tanstack/react-router";
 import { CurrentRoasterProvider } from "../shared/roaster/current-roaster";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { AccountIcon, BeanIcon, CupIcon, LogIcon, RoasterIcon, SearchIcon } from "../shared/ui/poster/icons";
 import { AppErrorBoundary } from "../shared/errors/app-error-boundary";
 import { RouteNotFound } from "../shared/ui/route-states";
@@ -29,8 +30,13 @@ const SECTIONS = [
 /** Pages that are a form: on a phone they drop the tab bar and pin their own buttons to the bottom. */
 const FORM_PAGE = /^\/(record|plans\/|roasts\/[^/]+\/record|cupping\/new|green-lots\/new|green-lots\/[^/]+\/edit)/;
 
-/** Pages that only create or change things. A visitor (view only) gets a sign-in note instead. */
-const EDIT_ONLY = /^\/(record|pending|plans\/new|plans\/[^/]+\/record|roasts\/[^/]+\/(record|cupping)|cupping\/new|green-lots\/new|green-lots\/[^/]+\/edit)/;
+/**
+ * View only: every page that shows something opens, with its saving parts
+ * hidden by the page. A blank form for something new has nothing to show, so a
+ * visitor gets a sign-in note; editing something that exists becomes its page.
+ */
+const NEW_ONLY = /^\/(record|plans\/new|cupping\/new|green-lots\/new)\/?$/;
+const EDITOR = /^\/(roasts|green-lots|plans)\/([^/]+)\/(record|edit)\/?$/;
 
 export const Route = createRootRoute({
   component: RootShell,
@@ -109,7 +115,7 @@ function ApplicationShell() {
           style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 28 }}
         >
           <CanEditProvider value={!viewOnly}>
-            {viewOnly && EDIT_ONLY.test(pathname) ? <ViewOnlyNote /> : <Outlet />}
+            {viewOnly && NEW_ONLY.test(pathname) ? <ViewOnlyNote /> : viewOnly && EDITOR.test(pathname) ? <ToViewPage pathname={pathname} /> : <Outlet />}
           </CanEditProvider>
         </main>
       </div>
@@ -120,6 +126,15 @@ function ApplicationShell() {
       </nav>
     </div>
   );
+}
+
+/** A visitor who follows a link into an editor lands on the page it edits. */
+function ToViewPage({ pathname }: { pathname: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    router.history.replace(pathname.replace(EDITOR, "/$1/$2"));
+  }, [router, pathname]);
+  return null;
 }
 
 function ViewOnlyNote() {

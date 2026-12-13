@@ -536,7 +536,7 @@ body {
   .shell-icons { margin-left: auto; display: flex; gap: 6px; }
   .view-only { align-self: center; padding: 6px 12px; border: 1px solid currentColor; border-radius: 999px; font-size: 13px; white-space: nowrap; }
   /* View only: links into pages that create or change things. Buttons are hidden by the screens themselves. */
-  .view-only-mode :is(a[href^="/record"], a[href^="/pending"], a[href^="/plans/"], a[href^="/cupping/new"], a[href^="/green-lots/new"], a[href^="/green-lots/"][href$="/edit"], a[href^="/roasts/"][href*="/record"], a[href^="/roasts/"][href*="/cupping"]) { display: none !important; }
+  .view-only-mode :is(a[href^="/record"], a[href^="/plans/new"], a[href^="/plans/"][href*="/record"], a[href^="/cupping/new"], a[href^="/green-lots/new"], a[href^="/green-lots/"][href$="/edit"], a[href^="/roasts/"][href*="/record"], a[href^="/roasts/"][href*="/cupping"]) { display: none !important; }
   .shell-nav { flex: 1 1 200px; max-width: 232px; display: flex; flex-direction: column; gap: 4px; }
   .nav-add { margin-top: 20px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 3px; border: 1px solid var(--ink-text); font-size: 14px; font-weight: 500; }
   .tab-bar { display: none; }
