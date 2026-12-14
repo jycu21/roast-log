@@ -52,22 +52,10 @@ export const quickLots = (
 export const startingGrams = (sizes: readonly number[], plan: Plan | null): number | null =>
   plan !== null ? plan.grams : sizes.length === 0 ? null : Math.max(...sizes);
 
-export type PendingStatus = "Needs weight" | "Needs details";
-
-export const pendingStatus = (roast: Pick<RoastSummary, "roastedGrams">): PendingStatus =>
-  roast.roastedGrams === null ? "Needs weight" : "Needs details";
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** 12 Dec · 3 roasts · 2 need roasted weight */
-export const pendingLine = (roasts: readonly Pick<RoastSummary, "roastedGrams">[], day: string | null): string => {
-  const needWeight = roasts.filter((r) => pendingStatus(r) === "Needs weight").length;
-  return [
-    day === null ? null : shortDay(day),
-    plural(roasts.length, "roast", "roasts"),
-    `${needWeight} ${needWeight === 1 ? "needs" : "need"} roasted weight`,
-  ].filter(Boolean).join(" · ");
-};
+/** 12 Dec · 3 roasts pending */
+export const pendingLine = (roasts: readonly unknown[], day: string | null): string =>
+  [day === null ? null : shortDay(day), `${roasts.length} ${roasts.length === 1 ? "roast" : "roasts"} pending`]
+    .filter(Boolean).join(" · ");
 
 /** Drafts by roast day, newest day first and newest roast first within it. */
 export const byDay = <T extends Pick<RoastSummary, "roastDate" | "roastedAt">>(roasts: readonly T[]): { day: string; roasts: T[] }[] => {

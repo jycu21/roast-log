@@ -2,7 +2,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { api } from "../../../shared/api/client";
+import { http, HttpResponse } from "msw";
 import { renderApp } from "../../../test/render";
+import { server } from "../../../test/server";
 import { withRealApi } from "../../../test/real-api";
 import type { Lot, Plan, RoastRecord, Roaster, RunSheetRow } from "../../../shared/api/contracts";
 
@@ -80,27 +82,26 @@ describe("plan, record, and the lot", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
     expect(await screen.findByRole("heading", { level: 1, name: "Batches pending info" })).toBeInTheDocument();
-    expect(screen.getByText("Needs weight")).toBeInTheDocument();
+    expect(screen.getByText("Pending info")).toBeInTheDocument();
+    expect(screen.getByText(/ · 1 roast pending$/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Roasted weight · g")).toBeNull();
+    expect(screen.getByRole("link", { name: "Finish details · 1" })).toBeInTheDocument();
+    const [draft] = (await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records?drafts=1")).roasts;
+
+    await user.click(screen.getByRole("link", { name: /R-001/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "R-001" })).toBeInTheDocument();
     const weight = screen.getByLabelText("Roasted weight · g");
     await user.type(weight, "1000");
-    expect(screen.getByRole("alert")).toHaveTextContent("Roasted weight must be less than 1000 g.");
+    await user.click(screen.getByRole("button", { name: "Save & finish later" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Roasted weight must be less than 1000 g.");
     await user.clear(weight);
     await user.type(weight, "862");
-    expect(screen.getByText("(1000 − 862) ÷ 1000 = 13.80%")).toBeInTheDocument();
-    expect(screen.getByText("Needs details")).toBeInTheDocument();
-    await user.tab();
-    const [draft] = (await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records?drafts=1")).roasts;
-    await waitFor(async () => expect((await call<RoastRecord>("GET", `/api/roast-records/${draft!.id}`)).roastedGrams).toBe(862));
-
-    await user.click(screen.getByRole("link", { name: "Finish details · 1" }));
-    expect(await screen.findByRole("heading", { level: 1, name: "R-001" })).toBeInTheDocument();
     expect(screen.getByLabelText("Actual charge BT · °C")).toHaveValue("");
     expect(screen.getByRole("button", { name: "Don't know" })).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "Followed the plan" }));
     expect(screen.getByLabelText("Actual charge BT · °C")).toHaveValue("");
     await user.type(screen.getByLabelText("First crack BT · °C"), "199");
     expect(screen.getByRole("link", { name: /^Batches pending info \/ Rwanda Inzovu Peaberry · plan for \d\d [A-Z][a-z]{2} \/$/ })).toBeInTheDocument();
-    expect(screen.getByLabelText("Roasted weight · g")).toHaveValue("862");
 
     await user.type(screen.getByRole("textbox", { name: "Dry end" }), "4:52");
     await user.type(screen.getByRole("textbox", { name: "First crack" }), "8:34");
@@ -188,6 +189,16 @@ describe("plan, record, and the lot", () => {
     expect(saves.mock.calls[0]![0]).toMatchObject({ planId: null, requestId: expect.any(String) });
     expect((await api.openPlans())).toHaveLength(2);
     expect(await api.draftRoasts()).toHaveLength(1);
+  });
+
+  it("links a visitor's pending card to the read-only roast", async () => {
+    server.use(http.get("*/api/session", () => HttpResponse.json({ canEdit: false })));
+    const { lot, roaster } = await setUp();
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00Z",
+    });
+    renderApp("/pending");
+    expect(await screen.findByRole("link", { name: /R-001/ })).toHaveAttribute("href", `/roasts/${draft.id}`);
   });
 
   it("deletes a draft, which puts its weight back", async () => {

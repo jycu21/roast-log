@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Lot, Plan } from "../../../shared/api/contracts";
-import { byDay, finishOrder, nextRoastNumber, nthToday, parseGrams, pendingLine, pendingStatus, planOptions, quickLots, startingGrams } from "./pending";
+import { byDay, finishOrder, nextRoastNumber, nthToday, parseGrams, pendingLine, planOptions, quickLots, startingGrams } from "./pending";
 
 const lot = (id: string, stockGrams: number | null) => ({ id, name: id, stockGrams }) as Lot;
 const plan = (lotId: string, roasterId = "m10", grams = 1000) =>
@@ -40,15 +40,9 @@ describe("quick record lots", () => {
 });
 
 describe("pending batches", () => {
-  it("needs a weight, then details", () => {
-    expect(pendingStatus({ roastedGrams: null })).toBe("Needs weight");
-    expect(pendingStatus({ roastedGrams: 876.4 })).toBe("Needs details");
-  });
-
   it("writes the label line", () => {
-    expect(pendingLine([{ roastedGrams: 876.4 }, { roastedGrams: null }, { roastedGrams: null }], "2026-12-12"))
-      .toBe("12 Dec · 3 roasts · 2 need roasted weight");
-    expect(pendingLine([{ roastedGrams: null }], null)).toBe("1 roast · 1 needs roasted weight");
+    expect(pendingLine([{}, {}, {}], "2026-12-12")).toBe("12 Dec · 3 roasts pending");
+    expect(pendingLine([{}], null)).toBe("1 roast pending");
   });
 
   it("groups drafts by day, newest first, and finishes them in roast order", () => {
