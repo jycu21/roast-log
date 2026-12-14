@@ -94,12 +94,12 @@ export function TrialComparison({ roast, others }: { roast: RoastRecord; others:
   const observedBT = points.filter(bt => samples.some(s => observed(s, bt) !== "—"));
   return <div className="trial-report">
     <h3>Roast comparison</h3>
-    <p>A dash means missing, unverified or incompatible. Differences alone cannot establish a cause. Scroll across to see more batches.</p>
+    <p>A dash means the value is missing, not confirmed or not comparable. A difference alone does not show the cause. Scroll across to see more batches.</p>
     <div className="trial-scroll"><table>
       {heading("Outcome")}
       <tbody>
         {line("Session", s => s.context || "—")}
-        {line("Execution", s => [s.execution, s.r.evidence?.program,
+        {line("Sheet followed", s => [s.execution, s.r.evidence?.program,
           earlySteps(s.r.sourceRows, s.t.firstCrackTempC).length ? "Review early FC" : ""].filter(Boolean).join(" · "))}
         {line("Sheet changes", s => shown(s.deviations))}
         {line("Actual charge · °C", s => real(s.r) && s.r.evidence?.states.chargeC === "CONFIRMED" ? shown(s.r.chargeC) : "—")}
@@ -115,8 +115,8 @@ export function TrialComparison({ roast, others }: { roast: RoastRecord; others:
     </table></div>
     {others.length > 0 && <Repeatability group={samples.filter(s => group.includes(s.r))} points={checkpoints} />}
     <details open={checkpoints.length > 0}>
-      <summary>Rising BT · elapsed time and interval averages</summary>
-      <p>≈ Estimated. Only two confirmed rising times produce an average. This describes the whole interval, not the controller’s instantaneous RoR. Uncertain timestamps can distort short intervals.</p>
+      <summary>Rising BT · time from charge and averages between temperatures</summary>
+      <p>≈ Estimated. An average needs two confirmed rising times. It covers the whole gap between them, so it is not the RoR the controller shows at a moment. Unsure times can throw off short gaps.</p>
       <div className="trial-scroll"><table>
         {heading("Rising BT · m:ss")}
         <tbody>{intervalPoints.map(bt => line(bt + " °C", s => rising(s, bt)))}</tbody>

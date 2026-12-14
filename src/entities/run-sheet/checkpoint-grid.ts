@@ -3,8 +3,8 @@ import { milestoneOf, type RunSheetRow } from "./run-sheet";
 
 export const PATTERN_LABEL: Record<CheckpointGrid["pattern"], string> = {
   "05": "Every 5 °C",
-  "5-058": "5 °C + extras after 165",
-  "0358": "0, 3, 5, 8 °C",
+  "5-058": "Every 5 °C, plus each one ending in 8 after 165 °C",
+  "0358": "Ends in 0, 3, 5 or 8",
 };
 
 type Bt = Extract<RunSheetRow["time"], { kind: "BT" }>;
@@ -94,6 +94,9 @@ export function projectCheckpoints(rows: readonly RunSheetRow[], grid: Checkpoin
       while (next < points.length && points[next]! <= high) next++;
       previousC = high;
       barrier = false;
+    } else if (t.kind === "EVENT" && t.event === "TURN" && t.offset === 0 && previousC === 0) {
+      // The turning point itself comes before any rising BT, so guides can follow it.
+      // A wait after it (TP+0:30) has no known order against BT, so it stays a barrier.
     } else if (index !== 0 || !(t.kind === "CHARGE" || (t.kind === "CLOCK" && t.seconds === 0))) {
       if (index === tail && !barrier && next < points.length) {
         // For an FC-relative finish the selected range is the pre-FC grid.

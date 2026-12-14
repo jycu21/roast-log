@@ -121,11 +121,11 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
       )}
 
       <details className="card" style={{ minWidth: 0 }}>
-        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Evidence for this roaster · {mine.length} finished · {pending} pending</summary>
-        <p style={{ fontSize: 14, color: "var(--muted)" }}>Each row counts real, completed records with the listed evidence. Only named sessions count. These are descriptive counts, not model readiness scores.</p>
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Recorded data on this roaster · {mine.length} finished · {pending} pending</summary>
+        <p style={{ fontSize: 14, color: "var(--muted)" }}>Each row counts finished roasts that have this data. Only named sessions count. These are counts only. They do not say whether there is enough to learn from.</p>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", minWidth: 520, borderCollapse: "collapse" }}>
-            <thead><tr>{["Evidence", "Roasts", "Lots", "Sessions", "What to check"].map(x => <th className="th" key={x}>{x}</th>)}</tr></thead>
+            <thead><tr>{["Data", "Roasts", "Lots", "Sessions", "What to check"].map(x => <th className="th" key={x}>{x}</th>)}</tr></thead>
             <tbody>{evidenceCounts(mine).map(([name, count, hint]) => <tr key={name}>
               <td className="td">{name}</td><td className="td">{count.n} / {mine.length}</td>
               <td className="td">{count.lots}</td><td className="td">{count.sessions}</td><td className="td">{hint}</td>

@@ -1,64 +1,17 @@
 import type { RoasterControl, RunSheetRow } from "../../../shared/api/contracts";
 import { formatClock } from "../../../entities/run-sheet/run-sheet";
+import { bandLabel, bandsOf, bandY as y, stepPath } from "../../../entities/run-sheet/setting-bands";
 import { settingAt, settingSteps, type Step } from "../lib/roast";
 
 const LEFT = 60;
 const RIGHT = 980;
 const TOP = 20;
-const GAP = 20;
-const FIRST_BAND = 100;
-const BAND = 70;
 const GRID = "rgba(82,169,127,";
 
 export interface ChartRoast {
   rows: readonly RunSheetRow[];
   firstCrackSeconds: number | null;
 }
-
-interface Band {
-  control: RoasterControl;
-  top: number;
-  bottom: number;
-  min: number;
-  max: number;
-  /** One square, in the control's unit. */
-  square: number;
-}
-
-/** At most ten squares a band: Heat 0 to 100 in steps of 5 shows squares of 10. */
-const squareOf = (span: number, step: number) => {
-  let square = step > 0 ? step : span / 10;
-  while (span / square > 10) square *= 2;
-  return square;
-};
-
-const bandsOf = (controls: readonly RoasterControl[], steps: readonly Step[][]): Band[] => {
-  let top = TOP;
-  return controls.map((control, index) => {
-    const values = steps[index]?.map((s) => s.value) ?? [];
-    const dataMin = values.length === 0 ? 0 : Math.min(...values);
-    const dataMax = values.length === 0 ? 1 : Math.max(...values);
-    const min = control.min ?? Math.floor((dataMin - control.step) / control.step) * control.step;
-    const max = control.max ?? Math.ceil((dataMax + control.step) / control.step) * control.step;
-    const height = index === 0 ? FIRST_BAND : BAND;
-    const band = { control, top, bottom: top + height, min, max: max > min ? max : min + 1, square: squareOf(max - min, control.step) };
-    top += height + GAP;
-    return band;
-  });
-};
-
-const y = (band: Band, value: number) =>
-  band.bottom - ((Math.min(band.max, Math.max(band.min, value)) - band.min) / (band.max - band.min)) * (band.bottom - band.top);
-
-const stepPath = (steps: readonly Step[], band: Band, x: (s: number) => number, end: number) => {
-  const shown = steps.filter((step) => step.from <= end);
-  return shown
-    .map((step, index) => {
-      const level = y(band, step.value).toFixed(1);
-      return `${index === 0 ? `M${x(step.from).toFixed(1)} ${level}` : `V${level}`}H${x(shown[index + 1]?.from ?? end).toFixed(1)}`;
-    })
-    .join("");
-};
 
 /** Where the plan held a different setting from the roast, as separate stretches. */
 const differences = (actual: readonly Step[], planned: readonly Step[], end: number) => {
@@ -91,7 +44,7 @@ export function SettingsChart({
   const stepsOf = (rows: readonly RunSheetRow[], fc: number | null) => controls.map((c) => settingSteps(rows, c.id, fc));
   const actual = stepsOf(roast.rows, roast.firstCrackSeconds);
   const plan = planned === null ? null : stepsOf(planned, roast.firstCrackSeconds);
-  const bands = bandsOf(controls, actual);
+  const bands = bandsOf(controls, actual.map((steps) => steps.map((s) => s.value)), { top: TOP, first: 100, rest: 70, gap: 20 });
   const height = (bands.at(-1)?.bottom ?? TOP) + 30;
   const stop = milestones.dropSeconds ?? end;
 
@@ -107,7 +60,7 @@ export function SettingsChart({
       <g fontFamily="Geist,sans-serif" fontSize="12" fill="#5E5C55">
         {bands.map((band) => (
           <text key={band.control.id} x="0" y={band.top + 14}>
-            {(band.control.unit === "" || band.control.unit === "level" ? band.control.name : `${band.control.name} ${band.control.unit}`).toUpperCase()}
+            {bandLabel(band.control).toUpperCase()}
           </text>
         ))}
         {Array.from({ length: Math.floor(end / 120) + 1 }, (_, i) => i * 120).map((s) => (

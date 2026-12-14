@@ -573,8 +573,11 @@ body {
     .form-page:has(.form-bar) { padding-bottom: 0; }
     .form-page .form-bar { margin: 0 -16px; padding-left: 16px !important; padding-right: 16px !important; }
     /* With the keyboard open a fixed bar jumps around, so it sits at the end of the form instead. */
-    body:has(input:focus, textarea:focus, select:focus) .form-page .band-actions { position: static; padding: 12px 0; border-top: 0; }
+    /* Not on Plan: moving the bar on blur lost taps on Save, so Plan's bar stays pinned and the page keeps room to scroll a field clear of it. */
+    body:has(input:focus, textarea:focus, select:focus) .form-page .band-actions:not(:has(.plan-band-actions)) { position: static; padding: 12px 0; border-top: 0; }
     body:has(input:focus, textarea:focus, select:focus) .form-page .form-bar { position: static !important; }
+    .form-page:has(.plan-band-actions) { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
+    html:has(.form-page .plan-band-actions) { scroll-padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
   }
   /* Green lots and Cupping lists on a phone. */
   @media (max-width: 767px) {

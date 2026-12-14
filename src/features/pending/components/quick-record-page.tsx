@@ -204,13 +204,13 @@ function QuickRecord({
             </option>)}
           </select>
         </label>}
-        {selected?.sheet && <small>{selected.sheet.objective?.label ?? "Unspecified objective"} · {selected.sheet.nominalGrams == null
-          ? "Unassigned" : `${selected.sheet.nominalGrams} g slot`}{selected.sheet.experimental ? " · Experimental" : ""}</small>}
+        {selected?.sheet && <small>{selected.sheet.objective?.label ?? "No objective"} · {selected.sheet.nominalGrams == null
+          ? "No slot" : `${selected.sheet.nominalGrams} g slot`}{selected.sheet.experimental ? " · Experimental" : ""}</small>}
         {!selected && !needsChoice && choice && <details>
           <summary>Calibration slot · {slot ? "assigned" : "unassigned"}</summary>
-          <label>Associate batch with<select className="in" disabled={savedId !== null || saving}
+          <label>Calibration slot<select className="in" disabled={savedId !== null || saving}
             value={slot} onChange={e => setSlot(e.target.value)}>
-            <option value="">Unassigned</option>
+            <option value="">No slot</option>
             {roaster.sizes.map(size => <option key={size.slotId} value={size.slotId}>{size.grams} g</option>)}
           </select></label>
         </details>}

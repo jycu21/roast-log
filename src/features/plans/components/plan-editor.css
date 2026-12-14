@@ -1,55 +1,159 @@
-/* Plan page, typed sheets: setup first (Charge leads), then the optional checkpoint grid, then the sheet. */
-.plan-setup { display: grid; gap: 10px 12px; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); align-items: end; }
-.plan-setup > label { display: grid; gap: 5px; font-size: 14px; min-width: 0; }
-.plan-setup .in { min-width: 0; height: 44px; }
-.plan-setup .plan-charge .in { border: 2px solid var(--ink); }
-.plan-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
-.plan-notes { display: grid; gap: 5px; font-size: 14px; }
-.plan-locked-setup { margin: 0; font-size: 15px; font-weight: 500; }
-
-.plan-grid { margin: 0; padding: 8px 12px 12px; border: 1px solid var(--line); display: grid; gap: 10px; min-width: 0; }
-.plan-grid legend { padding: 0 4px; }
-.plan-grid-row { display: grid; gap: 8px 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
-.plan-grid-row > label { display: grid; gap: 5px; font-size: 14px; min-width: 0; }
-.plan-grid-row > label:first-child { grid-column: 1 / -1; }
-.plan-grid-row .in { min-width: 0; height: 44px; }
-.plan-grid-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
-.plan-grid-summary .plan-note { flex: 1 1 180px; }
-.plan-grid-actions { display: flex; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
-.plan-grid-actions .btn2 { height: 44px; padding: 0 12px; }
-.plan-sheet-card { container: plan-card / inline-size; min-width: 0; }
-@container plan-card (min-width: 714px) {
-  .plan-setup:has(label:nth-child(6)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .plan-setup > label:nth-child(n+5) { grid-column: span 2; }
-  .plan-grid-row { grid-template-columns: minmax(200px, 1fr) repeat(2, minmax(105px, .6fr)) auto; }
-  .plan-grid-row > label:first-child, .plan-grid-actions { grid-column: auto; }
-}
+/*
+ * Plan a roast. Phone first: Start from, Roast setup, Planned settings and
+ * the Run sheet stack in that order. From 900px the first two sit side by side.
+ */
+.plan-grid, .plan-grid *, .plan-dialog, .plan-dialog * { box-sizing: border-box; }
+.plan-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.plan-card { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.plan-hd { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.plan-hd h2, .plan-dialog-head h2 { margin: 0; font-size: 22px; font-weight: 500; letter-spacing: -.02em; }
+.plan-f { display: grid; gap: 6px; min-width: 0; font-size: 14px; }
+.plan-f .in { min-width: 0; }
+.plan-f .in[aria-invalid] { border-color: var(--error); }
+.plan-f textarea.in { height: auto; padding: 10px 12px; }
 .plan-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.plan-error { margin: 0; font-size: 13px; line-height: 1.4; color: var(--error); }
+.plan-error:empty { display: none; }
+.plan-msg { margin: 16px 0; padding: 12px 16px; border-left: 3px solid var(--ink); background: var(--card); }
+.plan-msg.bad { border-color: var(--error); color: var(--error); }
+.plan-link { min-height: 44px; padding: 0 4px; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--ink-text); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.plan-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
+.plan-check input { width: 20px; height: 20px; accent-color: var(--ink); }
+
+/* The band: View sheet and Save plan, pinned to the bottom on a phone by the form page. */
+.plan-band-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.plan-band-actions > div { display: flex; gap: 8px; }
+.plan-band-note { font-size: 13px; color: var(--muted); }
+
+/* Start from */
+.plan-chosen { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; background: #edf5ed; border: 1px solid #c5d8ca; border-left: 3px solid var(--green); }
+.plan-chosen strong { display: block; margin: 2px 0; font-weight: 600; font-size: 16px; }
+.plan-chosen small { font-size: 13px; color: var(--muted); }
+.plan-src-list { display: grid; gap: 6px; }
+.plan-src-list > .lbl { margin-top: 6px; }
+.plan-src { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; min-height: 52px; padding: 8px 14px; border: 0; border-radius: 3px; background: var(--line-soft); color: var(--ink-text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.plan-src small { font-size: 12px; color: var(--muted); }
+.plan-src[aria-checked="true"] { background: var(--ink-text); color: var(--paper); }
+.plan-src[aria-checked="true"] small { color: #cfcec6; }
+.plan-src:focus-visible, .plan-when:focus-visible, .plan-x:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.plan-others summary, .plan-more summary, .plan-changes summary { min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; cursor: pointer; font-size: 14px; font-weight: 500; }
+.plan-others > .plan-src-list { padding-bottom: 6px; }
+.plan-callout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: #e8f1e9; font-size: 14px; }
+.plan-callout .btn2 { height: 40px; padding: 0 12px; font-size: 14px; }
+.plan-day { margin-top: 4px; }
+
+/* Roast setup */
+.plan-setup { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; align-items: end; }
+.plan-big .in { height: 50px; font-size: 21px; font-weight: 500; border: 2px solid var(--ink); }
+.plan-more { border-top: 1px solid var(--line); }
+.plan-more[open] { display: grid; gap: 12px; padding-bottom: 4px; }
+.plan-sum { font-size: 13px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Planned settings */
+.plan-guides .in { width: auto; max-width: 100%; height: 40px; font-size: 14px; }
+.plan-custom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.plan-custom .plan-f:first-child { grid-column: 1 / -1; }
+.plan-chart-scroll { overflow: hidden; min-width: 0; }
+.plan-chart-scroll svg { display: block; width: 100%; height: auto; touch-action: manipulation; }
+.plan-inspect-nav { display: flex; gap: 6px; flex-shrink: 0; }
+.plan-inspect-nav .btn2 { min-width: 44px; min-height: 40px; padding: 0 10px; }
+.plan-chart-band { font: 500 11px "Geist Mono", ui-monospace, monospace; fill: var(--muted); }
+.plan-chart-axis { font: 12px "Geist Mono", ui-monospace, monospace; fill: var(--muted); }
+.plan-chart-axis.on { fill: var(--ink); font-weight: 700; }
+.plan-chart-point { cursor: pointer; outline: none; }
+.plan-chart-point:focus-visible rect, .plan-chart-point:hover rect { stroke: var(--green); stroke-width: 2; }
+.plan-inspect { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; background: #e6f1e7; font-size: 14px; }
+.plan-inspect strong { display: block; }
+
+/* Run sheet */
+.plan-diff { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
+.plan-quiet { color: var(--muted); }
+.plan-changes ul { margin: 0 0 8px; padding-left: 18px; font-size: 14px; line-height: 1.5; }
+.plan-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-tools .btn, .plan-tools .btn2 { height: 44px; padding: 0 14px; font-size: 14px; }
+.plan-mint { background: var(--green-light) !important; }
+.plan-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.plan-seg { display: inline-flex; border: 1px solid var(--ink-text); border-radius: 999px; overflow: hidden; }
+.plan-seg button { min-height: 40px; padding: 0 14px; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--ink-text); cursor: pointer; }
+.plan-seg button[aria-checked="true"] { background: var(--ink-text); color: var(--paper); }
+.plan-steps { --n: 3; min-width: 0; }
+.plan-steps ol { list-style: none; margin: 0; padding: 0; }
+.plan-steps-head, .plan-step { display: grid; grid-template-columns: minmax(92px, 1.6fr) repeat(var(--n), minmax(0, 1fr)) 32px; gap: 6px; align-items: center; }
+.plan-steps-head { padding-bottom: 8px; border-bottom: 1px solid var(--ink); }
+.plan-steps-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-step { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.plan-step .in { height: 42px; padding: 0 6px; background: transparent; }
+.plan-step .in.chg { background: var(--neon); border-color: var(--ink); font-weight: 600; }
+.plan-step .in::placeholder { color: #8f8b82; font-style: italic; }
+.plan-step .in[aria-invalid] { border-color: var(--error); }
+.plan-step.guide { border-bottom-style: dashed; color: var(--muted); }
+.plan-step.guide .in { border-style: dashed; }
+.plan-step.on { background: #e8f1e9; }
+.plan-step.tp { border-top: 1px solid var(--ink); }
+.plan-step.fc { border-top: 2px solid var(--ink); }
+.plan-step.drop { border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); font-weight: 600; }
+.plan-step.ms { background: var(--lime-soft); }
+.plan-when { display: inline-flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; min-height: 42px; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; background: var(--card); color: var(--ink-text); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; min-width: 0; }
+.plan-when span { overflow-wrap: anywhere; }
+.plan-when svg { width: 13px; height: 13px; flex-shrink: 0; fill: none; stroke: #54554a; stroke-width: 1.6; stroke-linejoin: round; }
+.plan-when small { font-size: 9px; }
+.plan-when:hover, .plan-step.on .plan-when { border-color: var(--green-hover); background: #d7efde; }
+.plan-when.ro { cursor: default; border-color: transparent; background: none; }
+.plan-step.guide .plan-when { border-style: dashed; color: var(--muted); font-weight: 500; }
+.plan-step.tp .plan-when { background: #e0f0e6; }
+.plan-cell { text-align: center; }
+.plan-cell.held { color: #8f8b82; font-style: italic; }
+.plan-x { width: 32px; height: 42px; border: 0; background: none; font-size: 20px; color: var(--muted); cursor: pointer; }
+.plan-step-notes { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.plan-gap { padding: 4px 0; font-size: 12px; color: var(--muted); border-bottom: 1px dashed var(--line); }
+.plan-empty { display: grid; gap: 10px; justify-items: start; padding: 20px 16px; border: 1px dashed var(--line); }
+.plan-empty p { margin: 0; max-width: 56ch; }
+.plan-empty-title { font-size: 20px; font-weight: 500; }
 .plan-notices { margin: 0; padding: 0 0 0 10px; list-style: none; border-left: 3px solid var(--ink); font-size: 13px; line-height: 1.4; }
+.plan-strip { margin: 0; padding: 6px 12px; border-left: 3px solid var(--ink); font-size: 14px; }
+.plan-status { display: grid; gap: 4px; padding-top: 12px; border-top: 1.5px solid var(--ink); font-size: 14px; }
 
-/* All checkpoints / Changes only: a two-way switch built from real radios. */
-.plan-seg { display: inline-flex; justify-self: start; max-width: 100%; border: 1px solid var(--ink-text); border-radius: 999px; overflow: hidden; }
-.plan-seg label { position: relative; display: flex; align-items: center; min-height: 44px; padding: 0 16px; font-size: 13px; cursor: pointer; white-space: nowrap; }
-.plan-seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.plan-seg label:has(input:checked) { background: var(--ink-text); color: var(--paper); }
-.plan-seg label:has(input:focus-visible) { outline: 2px solid currentColor; outline-offset: -5px; }
+/* Step dialog and confirmations */
+body:has(.plan-dialog-back) { overflow: hidden; }
+.plan-dialog-back { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(23, 22, 15, .45); }
+.plan-dialog { width: min(100%, 480px); max-height: 100%; overflow: auto; overscroll-behavior: contain; padding: 20px; background: var(--card); color: var(--ink-text); display: grid; gap: 12px; }
+.plan-dialog-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.plan-dialog-note { margin: 0; color: var(--muted); }
+.plan-step-form { display: grid; gap: 12px; }
+.plan-pair { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+.plan-span { grid-column: 1 / -1; }
+.plan-ctrls { display: grid; gap: 10px; }
+.plan-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.plan-dialog-actions .btn, .plan-dialog-actions .btn2 { height: 44px; padding: 0 14px; font-size: 14px; }
+.plan-dialog-left { display: flex; gap: 6px; margin-right: auto; }
 
-/* A 390px phone: give the sheet the width instead of the card padding. */
-@media (max-width: 520px) {
-  .plan-sheet-card { padding: 16px 12px; }
-  .plan-seg label { padding: 0 12px; }
+@media (min-width: 900px) {
+  .plan-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; }
+  .plan-wide { grid-column: 1 / -1; }
+  .plan-hd h2 { font-size: 24px; }
+  .plan-steps-head, .plan-step { grid-template-columns: minmax(160px, 1.6fr) repeat(var(--n), minmax(64px, 1fr)) 44px; gap: 12px; }
+  .plan-x { width: 44px; }
+  .plan-when { font-size: 14px; padding: 0 10px; }
+  .plan-custom { grid-template-columns: minmax(200px, 1fr) repeat(2, minmax(90px, .5fr)) auto; }
+  .plan-custom .plan-f:first-child { grid-column: auto; }
 }
-
-
-/* Moving the top bar into the flow on focus shifts the tap target between
-   pointer down and click. Hide it only while using a keyboard or picker. */
 @media (max-width: 767px) {
-  body:has(input:focus, textarea:focus, select:focus) .form-page:has(.plan-sheet-card) .band-actions {
-    position: fixed;
-    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--ink);
-  }
-  .form-page:has(.plan-sheet-card):has(input:focus:not([type="radio"], [type="checkbox"]), textarea:focus, select:focus) .band-actions {
-    visibility: hidden;
-  }
+  .plan-card { padding: 14px; }
+  .plan-band-note { display: none; }
+  .plan-band-actions { align-items: stretch; width: 100%; }
+  .plan-band-actions > div { display: grid; grid-template-columns: 1fr 1.5fr; }
+  .plan-setup .lbl { font-size: 10px; }
+  .plan-guides { width: 100%; }
+  .plan-guides .in { width: 100%; }
+  /* Run sheet headings wrap at spaces in full instead of cutting off, and sit on the rule. */
+  .plan-steps-head { align-items: end; }
+  .plan-steps-head span { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: break-word; text-wrap: balance; font-size: 10px; letter-spacing: 0; line-height: 1.25; }
+  /* Step dialog: the trigger (and Drop by) get the full width so their names show in full. */
+  .plan-dialog { padding: 16px; }
+  .plan-step-form > .plan-pair:first-child { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 365px) {
+  .plan-steps-head, .plan-step { grid-template-columns: minmax(78px, 1.4fr) repeat(var(--n), minmax(0, 1fr)) 28px; gap: 4px; }
+  .plan-x { width: 28px; }
+  .plan-dialog-back { padding: 8px; }
 }

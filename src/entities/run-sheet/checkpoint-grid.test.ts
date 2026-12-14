@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CheckpointGridSchema, type CheckpointGrid, type RunSheetRow } from "../../shared/api/contracts";
-import { authoredSteps, checkpointTemperatures, projectCheckpoints } from "./checkpoint-grid";
+import { PATTERN_LABEL, authoredSteps, checkpointTemperatures, preCrackSteps, projectCheckpoints } from "./checkpoint-grid";
 import { heldSetting, resolveSheetTime } from "./run-sheet";
 
 const grid: CheckpointGrid = { pattern: "0358", startC: 165, endC: 180 };
@@ -48,6 +48,36 @@ describe("planning checkpoints", () => {
     const view = project([charge, bt(165, 80), { ...bt(168), watchFor: "check" }, bt(169),
       { ...bt(170), targetSeconds: 320 }, { ...bt(173), milestone: "DRY_END" }, bt(175, 75), bt(178), drop]);
     expect(cues(view.rows.filter(r => !view.passiveIds.has(r.id)))).toEqual(["CHARGE", 165, 168, 169, 170, 173, 175, "FC"]);
+  });
+
+  it("places guides after a turning point, which always comes before rising BT", () => {
+    const turn = row("tp", { kind: "EVENT", event: "TURN", offset: 0 }, 70);
+    const view = project([charge, turn, bt(175, 60), drop]);
+    expect(cues(view.rows)).toEqual(["CHARGE", "EVENT", 165, 168, 170, 173, 175, 178, 180, "FC"]);
+    expect(authoredSteps(view, view.rows)).toEqual([charge, turn, bt(175, 60), drop]);
+    // A turning point after a rising BT is out of order, so it still blocks guides after it.
+    expect(project([charge, bt(166), turn, bt(175), drop]).notices.join()).toContain("no clear position");
+    // A wait after the turning point has no known order against BT, so guides before the next BT have no place.
+    const later = row("tp30", { kind: "EVENT", event: "TURN", offset: 30 }, 70);
+    const waited = project([charge, later, bt(175, 60), drop]);
+    expect(cues(waited.rows)).toEqual(["CHARGE", "EVENT", 175, 178, 180, "FC"]);
+    expect(waited.notices.join()).toContain("no clear position");
+  });
+
+  it("describes each pattern by what it shows", () => {
+    expect(PATTERN_LABEL["5-058"]).toBe("Every 5 °C, plus each one ending in 8 after 165 °C");
+    expect(PATTERN_LABEL["0358"]).toBe("Ends in 0, 3, 5 or 8");
+    expect(checkpointTemperatures({ pattern: "5-058", startC: 160, endC: 180 })).toEqual([160, 165, 168, 170, 175, 178, 180]);
+  });
+
+  it("skips only BT ↑ steps above first crack when it comes early, never a later BT or the Drop", () => {
+    const fc = row("fc", { kind: "EVENT", event: "FIRST_CRACK", offset: 0 });
+    const after = bt(200);
+    const dropAtBT = { ...bt(205), id: "dropbt", milestone: "DROP" as const };
+    const window = row("window", { kind: "WINDOW", probe: "BT", low: 168, high: 174, action: "Observe" });
+    expect([...preCrackSteps([charge, bt(160), window, fc, after, dropAtBT])]).toEqual(["b160", "window"]);
+    // A drop by BT before any first crack step is never skipped.
+    expect([...preCrackSteps([charge, bt(160), dropAtBT, fc])]).toEqual(["b160"]);
   });
 
   it("never crosses a window, hard limit, drop or a mixed cue with unknown order", () => {

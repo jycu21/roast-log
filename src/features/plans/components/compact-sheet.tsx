@@ -4,10 +4,18 @@ import type { Plan, Roaster } from "../../../shared/api/contracts";
 import { validateManualSheet } from "../../../entities/run-sheet/manual-sheet";
 import { MILESTONE_LABEL, formatClock, formatSheetTime, heldSetting, milestoneOf } from "../../../entities/run-sheet/run-sheet";
 import { PATTERN_LABEL, preCrackSteps, projectCheckpoints } from "../../../entities/run-sheet/checkpoint-grid";
+import { panelName } from "../../../entities/run-sheet/setting-bands";
 import "./compact-sheet.css";
 
-export function CompactSheet({ plan, lot, roaster, close }: {
-  plan: Plan; lot: string; roaster: Roaster; close: () => void;
+const STATUS: Record<string, string> = { Executable: "Ready to roast", "Needs review": "Check before roasting", Invalid: "Fix before roasting" };
+
+/**
+ * The run sheet to roast from, read only. Actions only shows the steps that
+ * change something, plus events, targets, notes and drop. `unsaved` is for a
+ * plan still being edited, and `checks` are what the editor still wants checked.
+ */
+export function CompactSheet({ plan, lot, roaster, close, unsaved = false, checks = [] }: {
+  plan: Plan; lot: string; roaster: Roaster; close: () => void; unsaved?: boolean; checks?: readonly string[];
 }) {
   useEffect(() => {
     const root = document.getElementById("root");
@@ -16,33 +24,32 @@ export function CompactSheet({ plan, lot, roaster, close }: {
     root.inert = true;
     return () => { root.inert = wasInert; };
   }, []);
-  const [changesOnly, setChangesOnly] = useState(true);
+  const [actionsOnly, setActionsOnly] = useState(true);
   const viewName = useId();
   const sheet = plan.sheet;
   const machine = sheet?.machine ?? roaster;
   const limit = sheet?.maxDropC;
   const result = validateManualSheet(machine, plan.rows, plan.chargeC, limit ?? null);
-  const issues = [...result.errors, ...result.review];
-  if (!sheet) issues.push("Legacy plan without a controller snapshot.");
-  if (sheet && sheet.configRevision !== roaster.configRevision) issues.push("Controller settings changed since this revision.");
-  if (sheet?.slotId && !roaster.sizes.some(size => size.slotId === sheet.slotId)) issues.push("The recorded slot has been removed.");
+  const issues = [...result.errors, ...result.review, ...checks];
+  if (!sheet) issues.push("Older plan without the roaster's saved controls.");
+  if (sheet && !unsaved && sheet.configRevision !== roaster.configRevision) issues.push("The roaster's controls changed after this revision.");
+  if (sheet?.slotId && !roaster.sizes.some(size => size.slotId === sheet.slotId)) issues.push("The calibration slot was removed.");
+  const slotGrams = sheet?.nominalGrams ?? roaster.sizes.find(size => size.slotId === sheet?.slotId)?.grams ?? null;
   const drum = machine.controls.find(c => c.id === roaster.id + ":drum" && c.name === "Drum");
   const controls = machine.controls.filter(c => c !== drum);
-  const header = (id: string, name: string) => id === roaster.id + ":heat" && name === "Heat"
-    ? "Fire" : id === roaster.id + ":air" && name === "Air" ? "Fan" : name;
   const initial = drum && plan.rows[0]?.settings[drum.id];
   const constant = drum && initial != null && plan.rows.every((_, i) => heldSetting(plan.rows, i, drum.id) === initial);
 
-  // Held settings always come from the full projection; the filter only chooses which of its rows print.
+  // Held settings always come from the full grid. The filter only chooses which of its rows print.
   const grid = sheet?.checkpoints;
   const projection = grid ? projectCheckpoints(plan.rows, grid, machine.btProbe ?? "BT", limit ?? null) : null;
   const all = projection?.rows ?? plan.rows;
-  // Only simplify the read-only copy. Retain events, cues, explicit
-  // limits and targets, including a repeat that could reset after FC.
+  // Only the read-only copy is simplified. Events, cues, limits and targets
+  // stay, and so does a repeat that could reset a setting after FC.
   const preFC = preCrackSteps(all);
   const hidden = new Set<string>();
   all.forEach((row, i) => {
-    if (!changesOnly || i === 0 || row.time.kind !== "BT" || milestoneOf(row) ||
+    if (!actionsOnly || i === 0 || row.time.kind !== "BT" || milestoneOf(row) ||
         row.stage || row.watchFor || row.targetC != null || row.targetSeconds != null) return;
     if (Object.entries(row.settings).every(([id, value]) =>
       value == null || ((!preFC.size || preFC.has(row.id)) && heldSetting(all, i - 1, id) === value))) hidden.add(row.id);
@@ -59,7 +66,7 @@ export function CompactSheet({ plan, lot, roaster, close }: {
     const drumStep = drum && !constant && (before < 0 || heldSetting(all, before, drum.id) !== heldSetting(all, i, drum.id));
     return (
       <tr key={row.id} className={[mark === "DROP" && "drop-step", virtual && "cp-row"].filter(Boolean).join(" ") || undefined}>
-        <td>{mark === "DROP" && <strong>Drop · </strong>}{virtual && <span className="vh">Checkpoint </span>}{formatSheetTime(row.time)}
+        <td>{mark === "DROP" && <strong>Drop · </strong>}{virtual && <span className="vh">Guide </span>}{formatSheetTime(row.time)}
           {preFC.has(row.id) && <small className="before-fc">Before FC only</small>}
           {drumStep && <small>{drum.name} {heldSetting(all, i, drum.id) ?? "?"} {drum.unit}</small>}</td>
         {controls.map(c => {
@@ -71,7 +78,7 @@ export function CompactSheet({ plan, lot, roaster, close }: {
         })}
         <td>{[mark && mark !== "DROP" && formatSheetTime(row.time) !== MILESTONE_LABEL[mark]
           && row.stage !== MILESTONE_LABEL[mark] ? MILESTONE_LABEL[mark] : null, row.stage, row.targetSeconds == null ? null : formatClock(row.targetSeconds),
-          row.targetC == null ? null : `${row.targetC} °C`, row.watchFor].filter(Boolean).join(" · ") || (virtual ? "Hold" : "—")}</td>
+          row.targetC == null ? null : `${row.targetC} °C`, row.watchFor].filter(Boolean).join(" · ") || (virtual ? "Hold" : "")}</td>
       </tr>);
   });
 
@@ -80,38 +87,42 @@ export function CompactSheet({ plan, lot, roaster, close }: {
       <article className="paper-sheet">
         <nav><button className="btn2" autoFocus onClick={close}>Back to plan</button>
           <button className="btn" onClick={() => window.print()}>Print sheet</button></nav>
-        <div className="sheet-kicker">Roast Log · {machine.name} · Revision {plan.revision ?? 0}</div>
+        <div className="sheet-kicker">Roast Log · {machine.name} · {unsaved ? "Not saved yet" : `Revision ${plan.revision ?? 0}`}</div>
         <h1>{lot}</h1>
-        <p>{sheet?.objective?.label ?? "Unspecified objective"} · {sheet?.experimental ? "Experimental · " : ""}
-          {issues.length ? "Needs review" : "Executable"}</p>
+        <p>{sheet?.objective?.label ?? "No objective"} · {sheet?.experimental ? "Experimental · " : ""}
+          {issues.length ? STATUS["Needs review"] : STATUS[result.status]}</p>
         {issues.length > 0 && <aside>{issues.join(" ")}</aside>}
-        <p className="sheet-setup"><strong>Charge {plan.chargeC == null ? "unknown" : plan.chargeC + " °C"}</strong>
-          {limit != null && <> · <strong>Limit {limit} °C</strong></>}
-          <br />{sheet?.nominalGrams == null ? "Unassigned" : `${sheet.nominalGrams} g slot`} · {plan.grams} g planned
-          · Probe {machine.btProbe ?? "unverified"}
+        <p className="sheet-setup"><strong>Charge {plan.chargeC == null ? "not set" : plan.chargeC + " °C"}</strong>
+          {limit != null && <> · <strong>Drop limit {limit} °C</strong></>}
+          <br />{plan.grams} g green batch · {slotGrams == null ? "No slot" : `${slotGrams} g slot`}
+          · BT probe {machine.btProbe ?? "not confirmed"}
           {constant && <span> · {drum.name} {initial}{drum.unit === "level" ? "" : " " + drum.unit}</span>}
-          {grid && <><br />Grid {grid.startC}–{grid.endC} °C · {PATTERN_LABEL[grid.pattern]}</>}</p>
+          {grid && <><br />Guides {grid.startC}–{grid.endC} °C · {PATTERN_LABEL[grid.pattern]}</>}</p>
         {canFilter && <div className="sheet-filter">
           <div role="radiogroup" aria-label="Show steps">
-            <label><input type="radio" name={viewName} checked={!changesOnly} onChange={() => setChangesOnly(false)} /> All checkpoints</label>
-            <label><input type="radio" name={viewName} checked={changesOnly} onChange={() => setChangesOnly(true)} /> Changes only</label>
+            <label><input type="radio" name={viewName} checked={actionsOnly} onChange={() => setActionsOnly(true)} /> Actions only</label>
+            <label><input type="radio" name={viewName} checked={!actionsOnly} onChange={() => setActionsOnly(false)} /> Full grid</label>
           </div>
         </div>}
         {canFilter && <p className="sheet-shown" aria-live="polite">
-          {changesOnly ? `Changes only · ${all.length - shown.length} hold rows hidden` : "All checkpoints shown"}</p>}
+          {actionsOnly ? `Showing only the steps where you change a setting, plus events, notes and Drop. ${all.length - shown.length} rows that keep the same settings are hidden.`
+            : "Every guide and step shown"}</p>}
         {projection && projection.notices.length > 0 && <ul className="sheet-notices">
           {projection.notices.map((line, i) => <li key={i}>{line}</li>)}</ul>}
         <table>
           <thead>
-            {limit != null && <tr><th className="hard-limit" colSpan={span}>Drop by {limit} °C even if the target time comes later.</th></tr>}
-            {preFC.size > 0 && <tr><th className="fc-rule" colSpan={span}><strong>Early first crack</strong> · Skip remaining pre-FC steps. Follow the FC cue. “Hold” keeps the last setting actually used.</th></tr>}
-            <tr><th>Trigger</th>{controls.map(c => <th key={c.id}>{header(c.id, c.name)}<small>{c.unit}</small></th>)}<th>Target</th></tr>
+            {limit != null && <tr><th className="hard-limit" colSpan={span}>Drop by {limit} °C even if a step says later.</th></tr>}
+            {preFC.size > 0 && <tr><th className="fc-rule" colSpan={span}><strong>Early first crack</strong> · Skip the steps marked Before FC only and go to the FC steps. Keep any BT ↑ step after FC and the Drop step. Hold keeps the last setting you actually used.</th></tr>}
+            <tr><th>Trigger</th>{controls.map(c => {
+              const panel = panelName(c, roaster.id);
+              return <th key={c.id}>{panel ?? c.name}<small>{panel ? `${c.name} ${c.unit}` : c.unit}</small></th>;
+            })}<th>Target</th></tr>
           </thead>
           <tbody>{body}</tbody>
         </table>
-        <p className="sheet-key">↑ Rising BT · Hold keeps the preceding setting · ? Unknown
-          {projection && <> · <i>Italic</i> checkpoint showing the setting it holds</>}<br />
-          Follow the printed order. If a cue has passed or an event arrives early, review the remaining steps manually. Hard limits always take priority.</p>
+        <p className="sheet-key">↑ rising bean temperature · Hold keeps the setting above · ? not known
+          {projection && <> · <i>Italic</i> rows are guides showing the setting they hold</>}<br />
+          Follow the steps in order. If a cue has passed or an event comes early, check the steps still to come. The drop limit always comes first.</p>
         {sheet?.notes && <section><h2>Sheet notes</h2><div className="sheet-notes">{sheet.notes}</div></section>}
       </article>
     </div>, document.body,

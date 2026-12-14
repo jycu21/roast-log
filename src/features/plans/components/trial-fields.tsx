@@ -44,7 +44,7 @@ export function TrialFields({ review, change, turn, drop }: Props & { turn: numb
         </div>;
       })}
       {trace.conflicts.size > 0 && <p role="alert">Check the sequence at {[...trace.conflicts].join(", ")} °C. Conflicting times are excluded.</p>}
-      <p>Only confirmed crossings contribute to interval averages. Edit sources under Observations.</p>
+      <p>Only confirmed times count towards the averages between temperatures. Change where a reading came from under Observations.</p>
     </details>
     <details>
       <summary>Session context · optional</summary>

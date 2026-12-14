@@ -289,8 +289,8 @@ function RecordEditor({
       />
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
 
-      {roast.sheet && <small>{roast.sheet.objective?.label ?? "Unspecified objective"} · {roast.sheet.nominalGrams == null
-        ? "Unassigned" : `${roast.sheet.nominalGrams} g slot`}{roast.sheet.experimental ? " · Experimental" : ""}</small>}
+      {roast.sheet && <small>{roast.sheet.objective?.label ?? "No objective"} · {roast.sheet.nominalGrams == null
+        ? "No slot" : `${roast.sheet.nominalGrams} g slot`}{roast.sheet.experimental ? " · Experimental" : ""}</small>}
       <ScheduleReview mode={review.mode} revision={linked} conflict={differs || exceptions}
         choose={mode => {
           if (mode === review.mode) return;
@@ -341,7 +341,7 @@ function RecordEditor({
         <div style={{ flex: "3 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ background: "var(--lime-soft)", padding: "20px 24px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
             <h2 style={cardTitle}>Milestones</h2>
-            {roast.dryEndConflict && <small role="alert">Dry end differs from a legacy marker. Review the recorded time.</small>}
+            {roast.dryEndConflict && <small role="alert">Dry end does not match an older marker on this roast. Check the recorded time.</small>}
             {plan && <small>Target · {[
               plan.chargeC === null ? null : `Charge ${plan.chargeC} °C`,
               planned?.dryEndSeconds == null ? null : `Dry end ${formatClock(planned.dryEndSeconds)}`,
@@ -406,7 +406,7 @@ function RecordEditor({
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
             <h2 style={cardTitle}>{plan && !differs ? "Plan instructions" : "As-roasted run sheet"}</h2>
             {plan && <small>Instruction times are cues. Record observed times separately.</small>}
-            {rows.length > 0 && review.mode === "UNKNOWN" && <small>Unverified settings</small>}
+            {rows.length > 0 && review.mode === "UNKNOWN" && <small>Settings not confirmed</small>}
           </div>
           <RunSheetTable
             manual={!!plan?.sheet} probe={roast.sheet?.machine?.btProbe ?? roaster.btProbe}
@@ -449,7 +449,7 @@ function RecordEditor({
               onChange={e => setReview({ ...review, completeManualSheet: e.target.checked })} /> Confirm entered sheet complete</label>}
           <details>
             <summary>Measurement sources and estimates</summary>
-            <label>Execution method
+            <label>How the roast was run
               <select className="in" value={review.method ?? ""} onChange={e =>
                 setReview({ ...review, method: (e.target.value || undefined) as ExecutionReview["method"] })}>
                 <option value="">Unknown</option><option value="MANUAL">Manual</option><option value="PROGRAM">Controller program</option>
@@ -458,7 +458,7 @@ function RecordEditor({
             {review.method === "PROGRAM" && <label>Program name
               <input className="in" value={review.program ?? ""} onChange={e => setReview({ ...review, program: e.target.value })} />
             </label>}
-            <p>Plan values stay on the reference sheet. Untouched legacy readings have unknown reliability.</p>
+            <p>Planned values stay on the plan and are never saved as readings. Older readings that were never checked are marked Unknown.</p>
             <div style={pairGrid}>
               {(Object.keys(keys) as Field[]).filter(k => values[k] !== "").map(k => {
                 const key = keys[k];

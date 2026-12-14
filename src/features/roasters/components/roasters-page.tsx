@@ -317,13 +317,14 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
         Add control
       </button>}
       <small>Optional allowed values further restrict the step. Separate numbers with commas. Check the drum display and units on the controller.</small>
-      <label>BT probe ID · optional<input className="in" value={probe} readOnly={!canEdit} placeholder="As shown on the controller"
+      <label>Bean temperature probe name · optional<input className="in" value={probe} readOnly={!canEdit} placeholder="e.g. BT"
         onChange={e => setProbe(e.target.value)} /></label>
+      <small>Use the name shown on the controller display. No serial number needed.</small>
       {canEdit && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, false)}>Save as unverified</button>
+        <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, false)}>Save without confirming</button>
         <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, true)}>Confirm controller settings</button>
       </div>}
-      <small>{roaster.verified ? "Operator confirmed" : "Controller unverified"} · Revision {roaster.configRevision ?? 0}</small>
+      <small>{roaster.verified ? "Confirmed on the roaster" : "Not confirmed on the roaster yet"} · Revision {roaster.configRevision ?? 0}</small>
     </div>
   );
 }

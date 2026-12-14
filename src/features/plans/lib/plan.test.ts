@@ -1,6 +1,31 @@
 import { describe, expect, it } from "vitest";
-import type { LotProfile, RoastSummary, Roaster } from "../../../shared/api/contracts";
-import { parseCharge, planSources, planStarts, roastSources, sourceWord, startingGrams } from "./plan";
+import type { LotProfile, RoastSummary, Roaster, RunSheetRow } from "../../../shared/api/contracts";
+import { checkpointTemperatures } from "../../../entities/run-sheet/checkpoint-grid";
+import { defaultGrid, gridFits, gridPresets, M10_GRID, parseCharge, planSources, planStarts, presetKey, roastSources, sourceWord, startingGrams } from "./plan";
+
+describe("temperature guides", () => {
+  it("gives the M10 its 135 to 198 °C preset, and other roasters none", () => {
+    expect(checkpointTemperatures(M10_GRID)).toEqual([135, 140, 145, 150, 155, 160, 165, 168, 170, 175, 178, 180, 185, 188, 190, 195, 198]);
+    expect(gridPresets({ name: "Kaleido M10" }).map((p) => p.key)).toEqual(["m10", "m10-130", "none"]);
+    expect(checkpointTemperatures(gridPresets({ name: "Kaleido M10" })[1]!.grid!)[0]).toBe(130);
+    expect(defaultGrid({ name: "Kaleido M10" })).toEqual(M10_GRID);
+    expect(gridPresets({ name: "Kaleido M2" }).map((p) => p.key)).toEqual(["none"]);
+    expect(defaultGrid({ name: "Kaleido M2" })).toBeUndefined();
+  });
+
+  it("names a saved grid by its preset, or as a custom range", () => {
+    const presets = gridPresets({ name: "Kaleido M10" });
+    expect(presetKey(presets, M10_GRID)).toBe("m10");
+    expect(presetKey(presets, undefined)).toBe("none");
+    expect(presetKey(presets, { pattern: "05", startC: 130, endC: 195 })).toBe("custom");
+  });
+
+  it("only places guides on a sheet without times after charge", () => {
+    const row = (time: RunSheetRow["time"]) => ({ id: JSON.stringify(time), time, stage: "", watchFor: "", settings: {} });
+    expect(gridFits([row({ kind: "CLOCK", seconds: 0 }), row({ kind: "BT", probe: "BT", c: 150 })])).toBe(true);
+    expect(gridFits([row({ kind: "CHARGE" }), row({ kind: "CLOCK", seconds: 285 })])).toBe(false);
+  });
+});
 
 const sheet = [{ id: "a", time: { kind: "CLOCK" as const, seconds: 0 }, stage: "Charge", watchFor: "", settings: {} }];
 const roaster: Roaster = {

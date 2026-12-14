@@ -46,12 +46,14 @@ describe("plan, record, and the lot", () => {
 
     expect(await screen.findByRole("heading", { level: 1, name: "Plan · 1000 g" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Machine default · 1000 g/ })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByLabelText("Charge °C")).toHaveValue("214");
-    const heat = screen.getAllByRole("textbox", { name: "Heat" })[2]!;
+    expect(screen.getByText(/First roast of this lot/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Charge temp · °C")).toHaveValue("214");
+    const heat = screen.getByRole("textbox", { name: "Heat % · 6:30" });
     await user.clear(heat);
-    await user.type(heat, "60{Enter}");
-    expect(await screen.findByRole("textbox", { name: "Heat, changed from 65" })).toHaveValue("60");
+    await user.type(heat, "60");
+    expect(await screen.findByRole("textbox", { name: "Heat %, changed from 65 · 6:30" })).toHaveValue("60");
     expect(screen.getByText("Heat: 65 → 60")).toBeInTheDocument();
+    expect(screen.getByText(/change from machine default/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save and record" })).not.toBeInTheDocument();
     expect(screen.getByText("Choose this plan when you record the roast.")).toBeInTheDocument();
 
@@ -205,31 +207,46 @@ describe("plan, record, and the lot", () => {
     expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).stockGrams).toBe(10000);
   });
 
+  /** Opens a step from its trigger button, and returns the dialog. */
+  const openStep = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(await screen.findByRole("button", { name: `Edit ${name}` }));
+    return within(screen.getByRole("dialog"));
+  };
+
   it("fills blank steps with the stage above once a later step gets a stage", async () => {
     const user = userEvent.setup();
     const { lot } = await setUp();
     renderApp(`/plans/new?lotId=${lot.id}`);
-    const stages = async () => (await screen.findAllByRole("combobox", { name: "Stage" })) as HTMLInputElement[];
-    await user.clear((await stages())[1]!);
-    await user.clear((await stages())[2]!);
-    expect((await stages()).map((input) => input.value)).toEqual(["Charge", "", "", "First crack", "Drop"]);
-    await user.type((await stages())[2]!, "Maillard");
-    expect((await stages()).map((input) => input.value)).toEqual(["Charge", "Charge", "Maillard", "First crack", "Drop"]);
-    expect((await stages())[0]).toHaveAttribute("list");
+    let step = await openStep(user, "4:45");
+    await user.clear(step.getByLabelText("Stage"));
+    await user.click(step.getByRole("button", { name: "Apply changes" }));
+    step = await openStep(user, "6:30");
+    await user.clear(step.getByLabelText("Stage"));
+    await user.click(step.getByRole("button", { name: "Apply changes" }));
+    step = await openStep(user, "6:30");
+    await user.type(step.getByLabelText("Stage"), "Maillard");
+    await user.click(step.getByRole("button", { name: "Apply changes" }));
+    const notes = (label: string) => within(screen.getByRole("listitem", { name: label })).queryByText(/./, { selector: "small" })?.textContent;
+    expect(notes("Step 2 · 4:45")).toBe("Charge");
+    expect(notes("Step 3 · 6:30")).toBe("Maillard");
   });
 
-  it("moves a step up or down the plan's run sheet", async () => {
+  it("moves a step earlier or later from its dialog", async () => {
     const user = userEvent.setup();
     const { lot } = await setUp();
     const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
 
-    expect(await screen.findByRole("button", { name: "Move Charge up" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Move Drop down" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Move Maillard up" }));
-    expect(screen.getAllByRole("combobox", { name: "Stage" }).map((input) => (input as HTMLInputElement).value))
-      .toEqual(["Charge", "Maillard", "Dry end", "First crack", "Drop"]);
-    await user.click(screen.getByRole("button", { name: "Move Maillard down" }));
-    await user.click(screen.getByRole("button", { name: "Move Charge down" }));
+    let step = await openStep(user, "0:00");
+    expect(step.getByRole("button", { name: "Move step earlier" })).toBeDisabled();
+    await user.click(step.getByRole("button", { name: "Cancel" }));
+    step = await openStep(user, "Drop at FC+1:20");
+    expect(step.getByRole("button", { name: "Move step later" })).toBeDisabled();
+    await user.click(step.getByRole("button", { name: "Cancel" }));
+    await user.click((await openStep(user, "6:30")).getByRole("button", { name: "Move step earlier" }));
+    expect(within(screen.getByRole("list", { name: "Run sheet" })).getAllByRole("listitem").map((li) => li.getAttribute("aria-label")))
+      .toEqual(["Step 1 · 0:00", "Step 2 · 6:30", "Step 3 · 4:45", "Step 4 · 8:36", "Step 5 · Drop at FC+1:20"]);
+    await user.click((await openStep(user, "6:30")).getByRole("button", { name: "Move step later" }));
+    await user.click((await openStep(user, "0:00")).getByRole("button", { name: "Move step later" }));
 
     await user.click(screen.getByRole("button", { name: "Save plan" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
@@ -237,11 +254,12 @@ describe("plan, record, and the lot", () => {
     expect(plans[0]!.rows.map((r) => r.stage)).toEqual(["Dry end", "Charge", "Maillard", "First crack", "Drop"]);
   });
 
-  it("lays each step out in two lines on a phone, with every control in view", async () => {
+  it("keeps every control of a step on one line on a phone, with a way to remove it", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === "(max-width: 767px)", media: query, addEventListener: () => {}, removeEventListener: () => {},
     }));
     onTestFinished(() => void vi.unstubAllGlobals());
+    const user = userEvent.setup();
     const { lot } = await setUp();
     renderApp(`/plans/new?lotId=${lot.id}`);
 
@@ -250,10 +268,11 @@ describe("plan, record, and the lot", () => {
     const steps = within(list).getAllByRole("listitem");
     expect(steps).toHaveLength(5);
     const maillard = within(steps[2]!);
-    expect(maillard.getByRole("textbox", { name: "Heat" })).toHaveValue("65");
-    expect(maillard.getByRole("textbox", { name: "Watch for" })).toHaveAttribute("placeholder", "Watch for");
-    expect(maillard.getByRole("button", { name: "Remove Maillard" })).toBeInTheDocument();
-    expect(maillard.queryByRole("button", { name: "Move Maillard up" })).not.toBeInTheDocument();
+    expect(maillard.getByRole("textbox", { name: "Heat % · 6:30" })).toHaveValue("65");
+    expect(maillard.getByRole("textbox", { name: "Air % · 6:30" })).toHaveAttribute("placeholder", "30");
+    expect(maillard.getByRole("textbox", { name: "Drum rpm · 6:30" })).toHaveAttribute("placeholder", "?");
+    await user.click(maillard.getByRole("button", { name: "Remove 6:30" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
   });
 
   it("starts a plan from an earlier roast, taking its steps, charge, roaster and batch size", async () => {
@@ -278,29 +297,44 @@ describe("plan, record, and the lot", () => {
     await roastOn("2026-11-16", 205, 50, 500, other.id);
     const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
 
-    const startFrom = within(await screen.findByRole("radiogroup", { name: "Start from" }));
-    expect(screen.queryByRole("radiogroup", { name: "Batch" })).not.toBeInTheDocument();
+    // With history, the starting sheet shows as one line until Change is chosen.
+    expect(await screen.findByText("Starting sheet")).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Start from" })).not.toBeInTheDocument();
+    const change = () => user.click(screen.getByRole("button", { name: "Change" }));
+    await change();
+    const startFrom = within(screen.getByRole("radiogroup", { name: "Start from" }));
     expect(screen.queryByRole("combobox", { name: "Roaster" })).not.toBeInTheDocument();
-    expect(startFrom.getAllByRole("radio").map((r) => r.textContent)).toEqual([
-      "R-002 · 15 Nov1000 g · Not cupped yet", "R-001 · 14 Nov800 g · Not cupped yet", "R-003 · 16 NovGuji Natural · 500 g · Not cupped yet",
-      "Machine default · 1000 gKaleido M10", "Blank sheet",
+    expect(startFrom.getAllByRole("radio").slice(0, 4).map((r) => r.textContent)).toEqual([
+      "R-002 · 15 Nov1000 g · Not cupped yet", "R-001 · 14 Nov800 g · Not cupped yet",
+      "Machine default · 1000 gKaleido M10", "Blank sheetWrite your own steps",
     ]);
+    // Other coffees fold away under their own heading.
+    expect(startFrom.getByRole("radio", { name: /R-003/ }).closest("details")).toHaveTextContent(/Other coffees and sizes/);
     await user.click(startFrom.getByRole("radio", { name: /R-001/ }));
     await user.click(await screen.findByRole("button", { name: "Use source roaster and size" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Plan · 800 g" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByLabelText("Charge °C")).toHaveValue("210"));
-    await user.click(startFrom.getByRole("radio", { name: /R-002/ }));
+    await waitFor(() => expect(screen.getByLabelText("Charge temp · °C")).toHaveValue("210"));
+    await change();
+    await user.click(screen.getByRole("radio", { name: /R-002/ }));
     await user.click(await screen.findByRole("button", { name: "Use source roaster and size" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Plan · 1000 g" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByLabelText("Charge °C")).toHaveValue("212"));
-    expect(startFrom.getByRole("radio", { name: /R-002/ })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getAllByRole("textbox", { name: "Heat" })[2]).toHaveValue("58");
+    await waitFor(() => expect(screen.getByLabelText("Charge temp · °C")).toHaveValue("212"));
+    expect(screen.getByText("R-002 · 15 Nov")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Heat % · 6:30" })).toHaveValue("58");
 
-    const heat = screen.getAllByRole("textbox", { name: "Heat" })[2]!;
+    const heat = screen.getByRole("textbox", { name: "Heat % · 6:30" });
     await user.clear(heat);
-    await user.type(heat, "60{Enter}");
+    await user.type(heat, "60");
     expect(await screen.findByText("Heat: 58 → 60")).toBeInTheDocument();
-    expect(screen.getByText("changes vs. R-002")).toBeInTheDocument();
+    expect(screen.getByText(/change from R-002/)).toBeInTheDocument();
+
+    // Picking another start now asks first, and keeping the edits changes nothing.
+    await change();
+    await user.click(screen.getByRole("radio", { name: /R-001/ }));
+    expect(screen.getByRole("alertdialog", { name: "Replace your edits with R-001?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Keep my edits" }));
+    expect(screen.getByRole("textbox", { name: "Heat %, changed from 58 · 6:30" })).toHaveValue("60");
+    expect(screen.getByRole("radio", { name: /R-002/ })).toHaveAttribute("aria-checked", "true");
 
     await user.click(screen.getByRole("button", { name: "Save plan" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
@@ -314,14 +348,16 @@ describe("plan, record, and the lot", () => {
     const { lot } = await setUp();
     const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
 
-    expect(screen.queryByRole("group", { name: "Milestone steps" })).not.toBeInTheDocument();
-    const mark = (step: string) => screen.getByRole("combobox", { name: `Milestone for ${step}` });
-    expect(await screen.findByRole("combobox", { name: "Milestone for 8:36 · First crack" })).toHaveDisplayValue("First crack");
-    await user.selectOptions(mark("6:30 · Maillard"), "First crack");
-    expect(mark("6:30 · Maillard")).toHaveDisplayValue("First crack");
-    expect(mark("8:36 · First crack")).toHaveDisplayValue("No milestone");
-    expect(screen.getAllByText("◆ First crack")).toHaveLength(1);
-    await user.selectOptions(mark("4:45 · Dry end"), "No milestone");
+    const mark = async (step: string, to: string) => {
+      const dialog = await openStep(user, step);
+      await user.selectOptions(dialog.getByLabelText("Marks"), to);
+      await user.click(dialog.getByRole("button", { name: "Apply changes" }));
+    };
+    expect(await screen.findByRole("button", { name: "Edit 8:36" })).toHaveTextContent("8:36 · FC");
+    await mark("6:30", "First crack");
+    expect(screen.getByRole("button", { name: "Edit 6:30" })).toHaveTextContent("6:30 · FC");
+    expect(screen.getByRole("button", { name: "Edit 8:36" })).not.toHaveTextContent("FC");
+    await mark("4:45", "Nothing");
 
     await user.click(screen.getByRole("button", { name: "Save plan" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
@@ -426,30 +462,52 @@ it("authors a manual BT plan, checks the controls and opens its saved read-only 
   const user = userEvent.setup();
   const { lot, roaster } = await setUp();
   const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
-  await user.click(await screen.findByRole("radio", { name: "Blank sheet" }));
-  await user.click(screen.getByRole("button", { name: "Edit BT and event triggers" }));
-  await user.selectOptions(screen.getByLabelText("Calibration slot"), roaster.sizes.find(s => s.grams === 500)!.slotId!);
-  await user.type(screen.getByLabelText("Charge °C"), "201");
-  await user.type(screen.getByLabelText("Hard drop limit · °C"), "208");
+  await user.click(await screen.findByRole("radio", { name: /Blank sheet/ }));
+  expect(screen.getByText("No steps yet")).toBeInTheDocument();
+  const halfSlot = roaster.sizes.find(s => s.grams === 500)!;
+  await user.selectOptions(screen.getByLabelText("Calibration slot"), halfSlot.slotId!);
+  // A slot never changes a batch that is already typed.
+  expect(screen.getByLabelText("Green batch · g")).toHaveValue("1000");
+  expect(screen.getByText("Planning 1000 g in the 500 g slot.")).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Charge temp · °C"), "201");
+  await user.type(screen.getByLabelText("Drop limit · °C"), "208");
+  await user.click(screen.getByText("Objective and notes"));
   await user.selectOptions(screen.getByLabelText("Objective"), "New objective");
   await user.type(screen.getByLabelText("Objective label"), "Mature Brazil");
   const notes = "Check displayed units.\nHold until the next cue.";
   await user.type(screen.getByLabelText("Sheet notes"), notes);
-  const add = () => user.click(screen.getByRole("button", { name: "Add step" }));
-  await add();
-  await user.type(screen.getByLabelText("Heat %"), "70");
-  await user.type(screen.getByLabelText("Air %"), "40");
-  const drum = screen.getByLabelText("Drum rpm");
-  await user.type(drum, "65");
+
+  await user.click(screen.getByRole("button", { name: "Add charge settings" }));
+  let dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByLabelText("Trigger")).toHaveValue("CHARGE");
+  await user.type(dialog.getByLabelText("Heat %"), "70");
+  await user.type(dialog.getByLabelText("Air %"), "40");
+  await user.type(dialog.getByLabelText("Drum rpm"), "65");
+  await user.click(dialog.getByRole("button", { name: "Add step" }));
   expect(screen.getByText(/Drum cannot use 65/)).toBeInTheDocument();
+  const drum = screen.getByRole("textbox", { name: "Drum rpm · Charge" });
   await user.clear(drum);
   await user.type(drum, "60");
-  await add();
-  await user.type(screen.getByLabelText("Rising BT · °C"), "168");
-  await add();
-  await user.selectOptions(screen.getAllByLabelText("Trigger")[2]!, "FC");
-  await user.type(screen.getByLabelText("After FC · s"), "64");
-  await user.selectOptions(screen.getAllByLabelText("Milestone")[2]!, "DROP");
+  expect(screen.queryByText(/Drum cannot use/)).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "+ Add step" }));
+  dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByLabelText("Trigger")).toHaveValue("BT");
+  await user.type(dialog.getByLabelText("Bean temp · °C"), "212");
+  await user.click(dialog.getByRole("button", { name: "Add step" }));
+  expect(dialog.getByRole("alert")).toHaveTextContent("Keep this below the 208 °C drop limit.");
+  await user.clear(dialog.getByLabelText("Bean temp · °C"));
+  await user.type(dialog.getByLabelText("Bean temp · °C"), "168");
+  await user.click(dialog.getByRole("button", { name: "Add step" }));
+  expect(screen.getByRole("listitem", { name: "Step 2 · BT ↑ 168 °C" })).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "+ Drop" }));
+  dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByLabelText("Drop by")).toHaveValue("FC_PLUS");
+  await user.type(dialog.getByLabelText("Time after FC · m:ss"), "104");
+  await user.click(dialog.getByRole("button", { name: "Add step" }));
+  expect(screen.getByRole("button", { name: "Edit Drop at FC+1:04" })).toBeInTheDocument();
+
   await user.click(screen.getByRole("button", { name: "Save plan" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
   await user.click(await screen.findByRole("link", { name: "Edit plan" }));
@@ -457,9 +515,9 @@ it("authors a manual BT plan, checks the controls and opens its saved read-only 
   const view = within(screen.getByRole("dialog", { name: "Saved run sheet" }));
   expect(view.getByText(/Drop by 208/)).toBeInTheDocument();
   expect(view.getByText(/Check displayed units/).textContent).toBe(notes);
-  expect(view.getByRole("radio", { name: "Changes only" })).toBeChecked();
+  expect(view.getByRole("radio", { name: "Actions only" })).toBeChecked();
   expect(view.queryByText(/168 °C/)).toBeNull();
-  await user.click(view.getByRole("radio", { name: "All checkpoints" }));
+  await user.click(view.getByRole("radio", { name: "Full grid" }));
   expect(view.getByText(/168 °C/)).toBeInTheDocument();
   expect(view.getByText(/Early first crack/)).toBeInTheDocument();
   expect(view.getByText(/FC\+1:04/)).toBeInTheDocument();
@@ -472,27 +530,32 @@ it("turns a guide into a saved BT instruction without saving the other guides", 
   const user = userEvent.setup();
   const { lot } = await setUp();
   const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
-  await user.click(await screen.findByRole("radio", { name: "Blank sheet" }));
-  await user.click(screen.getByRole("button", { name: "Edit BT and event triggers" }));
-  await user.type(screen.getByLabelText("Charge °C"), "201");
-  await user.selectOptions(screen.getByLabelText("Checkpoint pattern"), "5-058");
-  const start = screen.getByLabelText("Grid start · °C");
+  await user.click(await screen.findByRole("radio", { name: /Blank sheet/ }));
+  await user.type(screen.getByLabelText("Charge temp · °C"), "201");
+  // The M10 starts on its own preset. A custom range is one choice away.
+  expect(screen.getByLabelText("Temperature guides")).toHaveValue("m10");
+  await user.selectOptions(screen.getByLabelText("Temperature guides"), "custom");
+  await user.selectOptions(screen.getByLabelText("Pattern"), "5-058");
+  const start = screen.getByLabelText("From · °C");
   await user.clear(start);
   await user.type(start, "165");
-  await user.click(screen.getByRole("button", { name: "Generate checkpoints" }));
-  const first = within(screen.getByRole("listitem", { name: /Step 1 · Charge/ }));
-  await user.type(first.getByLabelText("Heat %"), "70");
-  await user.type(first.getByLabelText("Air %"), "40");
-  await user.type(first.getByLabelText("Drum rpm"), "60");
-  const cue = within(screen.getByRole("listitem", { name: /Checkpoint .*178/ }));
-  await user.type(cue.getByLabelText("Heat %"), "55");
-  await user.click(screen.getByRole("radio", { name: "Changes only" }));
-  expect(screen.queryByRole("listitem", { name: /Checkpoint/ })).toBeNull();
-  expect(screen.getAllByLabelText("Heat %")[1]).toHaveValue(55);
-  await user.click(screen.getByRole("button", { name: "Add step" }));
-  await user.selectOptions(screen.getAllByLabelText("Trigger")[2]!, "FC");
-  await user.type(screen.getByLabelText("After FC · s"), "64");
-  await user.selectOptions(screen.getAllByLabelText("Milestone")[2]!, "DROP");
+  await user.click(screen.getByRole("button", { name: "Show guides" }));
+  await user.click(screen.getByRole("button", { name: "Add charge settings" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(dialog.getByLabelText("Heat %"), "70");
+  await user.type(dialog.getByLabelText("Air %"), "40");
+  await user.type(dialog.getByLabelText("Drum rpm"), "60");
+  await user.click(dialog.getByRole("button", { name: "Add step" }));
+  const guide = within(screen.getByRole("listitem", { name: "Guide BT ↑ 178 °C" }));
+  await user.type(guide.getByRole("textbox", { name: "Heat % · Guide BT ↑ 178 °C" }), "55");
+  expect(screen.getByRole("textbox", { name: "Heat % · BT ↑ 178 °C" })).toHaveValue("55");
+  await user.click(screen.getByRole("radio", { name: "Actions only" }));
+  expect(screen.queryByRole("listitem", { name: /^Guide/ })).toBeNull();
+  expect(screen.getByRole("listitem", { name: "Step 2 · BT ↑ 178 °C" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "+ Drop" }));
+  const drop = within(screen.getByRole("dialog"));
+  await user.type(drop.getByLabelText("Time after FC · m:ss"), "104");
+  await user.click(drop.getByRole("button", { name: "Add step" }));
   await user.click(screen.getByRole("button", { name: "Save plan" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
   const link = await screen.findByRole("link", { name: "Edit plan" });
@@ -500,6 +563,131 @@ it("turns a guide into a saved BT instruction without saving the other guides", 
   expect(saved.rows).toHaveLength(3);
   expect(saved.rows[1]!.time).toMatchObject({ kind: "BT", c: 178 });
   expect(saved.sheet?.checkpoints).toEqual({ pattern: "5-058", startC: 165, endC: 198 });
+});
+
+it("keeps a setting that is not a number on screen, and will not save or show the sheet with it", async () => {
+  const user = userEvent.setup();
+  const { lot } = await setUp();
+  const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
+  const heat = await screen.findByRole("textbox", { name: "Heat % · 6:30" });
+  await user.clear(heat);
+  await user.type(heat, "oops");
+  expect(heat).toHaveValue("oops");
+  expect(heat).toHaveAttribute("aria-invalid", "true");
+  await user.click(screen.getByRole("button", { name: "View sheet" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Fix the settings marked in red.");
+  expect(screen.queryByRole("dialog", { name: "Saved run sheet" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save plan" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Fix the settings marked in red.");
+  expect(router.state.location.pathname).toBe("/plans/new");
+
+  // A charge or drop limit that is not a temperature stops it too.
+  await user.clear(heat);
+  await user.type(heat, "60");
+  const charge = screen.getByLabelText("Charge temp · °C");
+  await user.clear(charge);
+  await user.type(charge, "hot");
+  await user.type(screen.getByLabelText("Drop limit · °C"), "20x");
+  await user.click(screen.getByRole("button", { name: "View sheet" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Check the charge temp, drop limit.");
+  expect(charge).toHaveAttribute("aria-invalid", "true");
+  expect(screen.queryByRole("dialog", { name: "Saved run sheet" })).toBeNull();
+});
+
+it("never hides a guide with a setting that is not a number under Actions only", async () => {
+  const user = userEvent.setup();
+  const { lot } = await setUp();
+  renderApp(`/plans/new?lotId=${lot.id}`);
+  await user.click(await screen.findByRole("radio", { name: /Blank sheet/ }));
+  await user.click(screen.getByRole("button", { name: "Add charge settings" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(dialog.getByLabelText("Heat %"), "70");
+  await user.click(dialog.getByRole("button", { name: "Add step" }));
+  await user.type(screen.getByRole("textbox", { name: "Heat % · Guide BT ↑ 150 °C" }), "x");
+  await user.click(screen.getByRole("radio", { name: "Actions only" }));
+  expect(screen.getByRole("listitem", { name: "Guide BT ↑ 150 °C" })).toBeInTheDocument();
+  expect(screen.queryByRole("listitem", { name: "Guide BT ↑ 155 °C" })).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Heat % · Guide BT ↑ 150 °C" })).toHaveValue("x");
+  expect(screen.getByText(/Showing only the steps where you change a setting/)).toBeInTheDocument();
+});
+
+it("shows a saved plan nobody changed as saved, even when it differs from its start", async () => {
+  const user = userEvent.setup();
+  const { lot, roaster } = await setUp();
+  // An older plan, written on a blank sheet and saved without the roaster's controls.
+  const plan = await call<Plan>("POST", "/api/plans", {
+    lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: "2026-12-12", sourceKind: "BLANK",
+    sourceRoastId: null, sourceRows: [], chargeC: 214, rows: sheet(roaster),
+  });
+  renderApp(`/plans/${plan.id}`);
+  expect(await screen.findByText("Your own steps · 5")).toBeInTheDocument();
+  const open = async () => {
+    await user.click(screen.getByRole("button", { name: "View sheet" }));
+    return within(screen.getByRole("dialog", { name: "Saved run sheet" }));
+  };
+  let view = await open();
+  expect(view.getByText(/Revision \d+/)).toBeInTheDocument();
+  expect(view.getByText(/Older plan without the roaster's saved controls/)).toBeInTheDocument();
+  expect(view.queryByText(/Ready to roast/)).toBeNull();
+  await user.click(view.getByRole("button", { name: "Back to plan" }));
+
+  const charge = screen.getByLabelText("Charge temp · °C");
+  await user.clear(charge);
+  await user.type(charge, "215");
+  view = await open();
+  expect(view.getByText(/Not saved yet/)).toBeInTheDocument();
+  await user.click(view.getByRole("button", { name: "Back to plan" }));
+  // Back to what was loaded is saved again.
+  await user.clear(charge);
+  await user.type(charge, "214");
+  view = await open();
+  expect(view.getByText(/Revision \d+/)).toBeInTheDocument();
+});
+
+it("keeps the roaster when switching lot", async () => {
+  const user = userEvent.setup();
+  const { roaster, lot } = await setUp();
+  const other = await call<Lot>("POST", "/api/green-lots", {
+    name: "Guji Natural", origin: "Ethiopia", region: null, variety: null, altitudeMinM: null, altitudeMaxM: null, supplier: null,
+    cropYear: null, receivedDate: null, process: "Natural", receivedGrams: null, densityGramsPerLitre: null, moisturePct: null,
+  });
+  const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Lot" }), other.id);
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ lotId: other.id, roasterId: roaster.id }));
+});
+
+it("says what moving to another roaster's sheet changes before it moves the plan", async () => {
+  const user = userEvent.setup();
+  const { lot, roaster } = await setUp();
+  const bench = await call<Roaster>("POST", "/api/roasters", { name: "Bench drum" });
+  const gas = (await call<Roaster>("PUT", `/api/roasters/${bench.id}/controls`, {
+    controls: [{ id: null, name: "Gas", unit: "%", min: 0, max: 100, step: 5 }],
+  })).controls[0]!;
+  await call("PUT", `/api/roasters/${bench.id}/sizes/500`, {
+    chargeC: 200, rows: [{ id: "c", time: { kind: "CHARGE" }, stage: "", watchFor: "", settings: { [gas.id]: 50 } }],
+  });
+  renderApp(`/plans/new?lotId=${lot.id}&roasterId=${roaster.id}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "Plan · 1000 g" })).toBeInTheDocument();
+  const slot = roaster.sizes.find((s) => s.grams === 1000)!.slotId!;
+  await user.selectOptions(screen.getByLabelText("Calibration slot"), slot);
+  expect(screen.getByLabelText("Temperature guides")).toHaveValue("m10");
+  await user.click(screen.getByText(/Other coffees and sizes/));
+  const benchDefault = () => screen.getByRole("radio", { name: /Machine default · 500 g.*Bench drum/ });
+
+  await user.click(benchDefault());
+  const ask = screen.getByRole("alertdialog", { name: "Move this plan to Bench drum?" });
+  expect(ask).toHaveTextContent("The green batch changes from 1000 g to 500 g.");
+  expect(ask).toHaveTextContent("The 1000 g calibration slot is cleared.");
+  expect(ask).toHaveTextContent("Its temperature guides are removed");
+  await user.click(within(ask).getByRole("button", { name: "Keep my edits" }));
+  expect(screen.getByRole("heading", { level: 1, name: "Plan · 1000 g" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Calibration slot")).toHaveValue(slot);
+
+  await user.click(benchDefault());
+  await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Move plan" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Plan · 500 g" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Calibration slot")).toHaveValue("");
+  expect(screen.getByLabelText("Temperature guides")).toHaveValue("none");
 });
 
 

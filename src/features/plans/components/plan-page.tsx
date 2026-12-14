@@ -1,22 +1,29 @@
 import { CompactSheet } from "./compact-sheet";
-import { needsTypedSheet, validateManualSheet } from "../../../entities/run-sheet/manual-sheet";
-import { useId, useState, type CSSProperties, type ReactNode } from "react";
+import { needsTypedSheet, snapshotMachine, validateManualSheet } from "../../../entities/run-sheet/manual-sheet";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, redirect, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { CheckpointGrid, Lot, LotProfile, Plan, PlanFields, RoastSummary, Roaster, RunSheetRow } from "../../../shared/api/contracts";
+import type { CheckpointGrid, Lot, LotProfile, Plan, PlanFields, RoastSummary, Roaster, RunSheetRow, SheetContext } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
-import { ChipSelect } from "../../../shared/ui/poster/chip-select";
-import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
+import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { useCanEdit } from "../../../shared/session/can-edit";
 import { reviewedSheet } from "../../../entities/run-sheet/execution";
-import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
+import { blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { PATTERN_LABEL, preCrackSteps, projectCheckpoints } from "../../../entities/run-sheet/checkpoint-grid";
 import "./plan-editor.css";
-import { changeCountLine, changeLines, diffRunSheet } from "../../../entities/run-sheet/run-sheet";
+import { changeLines, diffRunSheet, heldSetting, milestoneOf } from "../../../entities/run-sheet/run-sheet";
 import { formatDay, lotTitle, parseDay } from "../../../entities/roast-log/display";
-import { parseCharge, planSources, planStarts, roastSources, sourceWord, startingGrams, type PlanSource, type PlanSourceKind, type PlanStart, type RoastSource } from "../lib/plan";
+import {
+  defaultGrid, gridFits, gridPresets, parseCharge, planSources, planStarts, presetKey, roastSources, sourceWord, startingGrams,
+  type PlanSource, type PlanSourceKind, type PlanStart, type RoastSource,
+} from "../lib/plan";
+import { cellRow, stepLabel, type StepKind } from "../lib/steps";
 import { localDay } from "../../../shared/lib/local-day";
+import { ConfirmDialog, type Confirm } from "./plan-dialog";
+import { PlanChart } from "./plan-chart";
+import { PlanSteps } from "./plan-steps";
+import { StepDialog, type StepTarget } from "./step-dialog";
 
 export type PlanTarget =
   | { kind: "new"; lotId: string; grams?: number; roasterId?: string }
@@ -77,10 +84,7 @@ export function PlanPage({ target }: { target: PlanTarget }) {
   const grams = plan?.grams ?? asked ?? startingGrams(roaster, profiles);
   return (
     <PlanEditor key={spec.key} objectives={resource.data.objectives} lot={lot} profiles={profiles} roasts={roasts} roasters={roasters.data} roaster={roaster} plan={plan} grams={grams}
-      lotPicker={plan === null ? (
-        <ChipSelect label="Lot" value={lot.id} options={lots.map((l) => [l.id, lotTitle(l)] as const)} picked
-          onChange={(lotId) => void navigate({ to: "/plans/new", search: { lotId }, replace: true })} />
-      ) : null} />
+      lots={plan === null ? lots : []} openLot={(lotId, onRoaster) => void navigate({ to: "/plans/new", search: { lotId, roasterId: onRoaster }, replace: true })} />
   );
 }
 
@@ -88,25 +92,20 @@ interface SheetStart {
   kind: PlanSourceKind | "ROAST";
   rows: RunSheetRow[];
   roastId: string | null;
+  /** The charge the start came with. Typing another one counts as an edit. */
+  chargeC: number | null;
 }
 
-const startOf = (source: PlanSource): SheetStart => ({ kind: source.kind, rows: source.rows, roastId: source.roastId });
-
-/** How many earlier roasts of other coffees show before "Show older"; this coffee's all show. */
-const RECENT_ROASTS = 3;
+const startOf = (source: PlanSource): SheetStart => ({ kind: source.kind, rows: source.rows, roastId: source.roastId, chargeC: source.chargeC });
+const chargeText = (value: number | null) => (value === null ? "" : String(value));
 
 /** A grid end: whole degrees, 1 to 999. */
 const wholeC = (text: string): number | null => (/^\d{1,3}$/.test(text.trim()) && Number(text) >= 1 ? Number(text) : null);
 
+const STATUS: Record<string, string> = { Executable: "Ready to roast", "Needs review": "Check before roasting", Invalid: "Fix before saving" };
+
 function PlanEditor({
-  objectives, lot,
-  profiles,
-  roasts,
-  roasters,
-  roaster: initialRoaster,
-  plan,
-  grams: initialGrams,
-  lotPicker,
+  objectives, lot, profiles, roasts, roasters, roaster: initialRoaster, plan, grams: initialGrams, lots, openLot,
 }: {
   objectives: Map<string, string>;
   lot: Lot;
@@ -118,8 +117,10 @@ function PlanEditor({
   roaster: Roaster;
   plan: Plan | null;
   grams: number | null;
-  /** Shown above Start from while the plan is new. */
-  lotPicker: ReactNode;
+  /** Lots a new plan can move to. Empty once the plan is saved. */
+  lots: readonly Lot[];
+  /** Opens a new plan for another lot, on the roaster this plan is on. */
+  openLot: (lotId: string, roasterId: string) => void;
 }) {
   const navigate = useNavigate();
   const firstSource = (grams: number | null) => (grams === null ? null : planSources(initialRoaster, grams, profiles)[0]!);
@@ -127,140 +128,272 @@ function PlanEditor({
   const [roasterId, setRoasterId] = useState(initialRoaster.id);
   const roaster = roasters.find((r) => r.id === roasterId) ?? initialRoaster;
   const [start, setStart] = useState<SheetStart>(() =>
-    plan ? { kind: plan.sourceKind, rows: plan.sourceRows, roastId: plan.sourceRoastId } : startOf(firstSource(initialGrams) ?? planSources(initialRoaster, 0, [])[0]!),
+    plan ? { kind: plan.sourceKind, rows: plan.sourceRows, roastId: plan.sourceRoastId, chargeC: plan.chargeC }
+      : startOf(firstSource(initialGrams) ?? planSources(initialRoaster, 0, [])[0]!),
   );
   const [rows, setRows] = useState<RunSheetRow[]>(() => plan?.rows ?? start.rows);
-  const [chargeText, setChargeText] = useState(() => {
-    const charge = plan ? plan.chargeC : (firstSource(initialGrams)?.chargeC ?? null);
-    return charge === null ? "" : String(charge);
-  });
+  const [charge, setCharge] = useState(() => chargeText(plan ? plan.chargeC : start.chargeC));
   const [dayText, setDayText] = useState(() => formatDay(plan?.plannedFor ?? today()));
-  const [invalid, setInvalid] = useState<readonly ("charge" | "day")[]>([]);
+  const [invalid, setInvalid] = useState<readonly ("charge" | "limit" | "day" | "grams")[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [fetching, setFetching] = useState<string | null>(null);
-  const [allRoasts, setAllRoasts] = useState(false);
-
   const [sourceContext, setSourceContext] = useState<{ roasterId: string; grams: number } | null>(null);
-  const selectedRoast = start.kind === "ROAST" ? roasts.find(r => r.id === start.roastId) : null;
-  const differentMachine = !!selectedRoast && selectedRoast.roasterId !== roasterId;
-  const [manual, setManual] = useState(!!plan?.sheet || needsTypedSheet(rows));
-  const typed = manual || needsTypedSheet(rows);
   const [view, setView] = useState(false);
   const [slot, setSlot] = useState(plan?.sheet?.slotId ?? "");
-  const [weight, setWeight] = useState(grams == null ? "" : String(grams));
+  const [weight, setWeight] = useState(initialGrams == null ? "" : String(initialGrams));
   const [notes, setNotes] = useState(plan?.sheet?.notes ?? "");
   const [experimental, setExperimental] = useState(plan?.sheet?.experimental ?? false);
   const [objectiveKey, setObjectiveKey] = useState(plan?.sheet?.objective?.key ?? "");
   const [newKey] = useState(() => crypto.randomUUID());
   const [label, setLabel] = useState(plan?.sheet?.objective?.label ?? "");
   const [limit, setLimit] = useState(plan?.sheet?.maxDropC?.toString() ?? "");
-  const selectedSlot = roaster.sizes.find(s => s.slotId === slot);
   const [reviewed, setReviewed] = useState(false);
+  const [checkpoints, setCheckpoints] = useState<CheckpointGrid | undefined>(() => plan ? plan.sheet?.checkpoints : defaultGrid(initialRoaster));
+  const [gridChosen, setGridChosen] = useState(!!plan?.sheet?.checkpoints);
+  const [custom, setCustom] = useState(() => {
+    const grid = plan?.sheet?.checkpoints;
+    return { pattern: grid?.pattern ?? "05" as CheckpointGrid["pattern"], startC: String(grid?.startC ?? 130), endC: String(grid?.endC ?? 198), open: false };
+  });
+  const [gridError, setGridError] = useState<string | null>(null);
+  const [actionsOnly, setActionsOnly] = useState(false);
+  const [choosing, setChoosing] = useState(() => plan === null && !profiles.length && !roasts.some((r) => r.lotId === lot.id && !r.draft));
+  const [selected, setSelected] = useState<string | null>(null);
+  const [stepTarget, setStepTarget] = useState<StepTarget | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [gridId] = useState(() => `guide-${crypto.randomUUID()}`);
+  // Setting text that is not a number, by step and control. It is never saved, and it blocks Save and View sheet.
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(() => new Map());
+  // A new sheet (another start, Reset) redraws the fields, so no old typing is left on screen.
+  const [sheetKey, setSheetKey] = useState(0);
+  const freshSheet = () => { setDrafts(new Map()); setSheetKey((k) => k + 1); };
+  const draftCell = useCallback((key: string, text: string | null) => setDrafts((was) => {
+    if ((was.get(key) ?? null) === text) return was;
+    const next = new Map(was);
+    if (text === null) next.delete(key); else next.set(key, text);
+    return next;
+  }), []);
+  // Everything a save would send, as loaded. Unsaved means it differs from this, not from the starting sheet.
+  const snapshotOf = () => JSON.stringify([roasterId, weight.trim(), slot, limit.trim(), objectiveKey, label, notes, experimental, dayText.trim(),
+    checkpoints ?? null, gridChosen, start.kind, start.roastId, start.rows, charge.trim(), rows]);
+  const [loaded] = useState(snapshotOf);
+  // The sheet as it is now, for a roast fetched while the user keeps editing.
+  const latest = useRef({ rows, charge });
+  useEffect(() => { latest.current = { rows, charge }; });
+  const request = useRef(0);
+
+  const selectedRoast = start.kind === "ROAST" ? roasts.find(r => r.id === start.roastId) : null;
+  const differentMachine = !!selectedRoast && selectedRoast.roasterId !== roasterId;
+  const selectedSlot = roaster.sizes.find(s => s.slotId === slot);
   const stale = plan?.sheet && plan.sheet.configRevision !== roaster.configRevision;
-  const validation = validateManualSheet(roaster, rows, parseCharge(chargeText) ?? null, parseCharge(limit) ?? null);
   const recorded = plan !== null && plan.roastId !== null;
   const canEdit = useCanEdit();
   const locked = recorded || !canEdit;
   const columns = columnsOf(roaster.controls);
+  const probe = roaster.btProbe ?? "BT";
+  const maxDropC = parseCharge(limit) ?? null;
+  const presets = gridPresets(roaster);
+  const sheetFields = limit.trim() !== "" || slot !== "" || objectiveKey !== "" || notes.trim() !== "" || experimental || gridChosen;
+  // A sheet with BT, event or cue triggers, or any of the fields only a typed sheet keeps, saves its context and is checked.
+  const typed = !!plan?.sheet || needsTypedSheet(rows) || sheetFields;
+  const validation = validateManualSheet(roaster, rows, parseCharge(charge) ?? null, maxDropC);
   const starts = planStarts(roasters, profiles);
   const previous = roastSources(roasts, lot.id);
-  const ownRoasts = previous.filter((r) => r.thisLot);
-  const otherRoasts = previous.filter((r) => !r.thisLot);
-  const shownOthers = allRoasts ? otherRoasts : otherRoasts.slice(0, RECENT_ROASTS);
   const blank = planSources(roaster, 0, [])[0]!;
-  const isStart = (source: PlanStart) => start.kind === source.kind && roasterId === source.roasterId && grams === source.grams;
   const word = sourceWord(start.kind, roasts.find((r) => r.id === start.roastId)?.number);
   const diff = word === null ? null : diffRunSheet(start.rows, rows, columns);
+  const edited = JSON.stringify(rows) !== JSON.stringify(start.rows) || charge.trim() !== chargeText(start.chargeC);
   const day = parseDay(dayText);
-  // The checkpoint grid: opt-in only; it projects reference holds and never edits steps until a setting is typed into one.
-  const savedGrid = plan?.sheet?.checkpoints;
-  const [checkpoints, setCheckpoints] = useState<CheckpointGrid | undefined>(savedGrid ?? undefined);
-  const [gridPattern, setGridPattern] = useState<CheckpointGrid["pattern"]>(savedGrid?.pattern ?? "5-058");
-  const [gridStart, setGridStart] = useState(String(savedGrid?.startC ?? 130));
-  const [gridEnd, setGridEnd] = useState(String(savedGrid?.endC ?? 198));
-  const [gridError, setGridError] = useState<string | null>(null);
-  const [changesOnly, setChangesOnly] = useState(false);
-  const viewName = useId();
-  const maxDropC = parseCharge(limit) ?? null;
-  const projection = typed && checkpoints ? projectCheckpoints(rows, checkpoints, roaster.btProbe ?? "BT", maxDropC) : null;
-  const formGrid = (): CheckpointGrid | null => {
-    const startC = wholeC(gridStart), endC = wholeC(gridEnd);
-    return startC === null || endC === null || startC > endC ? null : { pattern: gridPattern, startC, endC };
-  };
-  const pendingGrid = formGrid();
-  const gridUnchanged = !!checkpoints && !!pendingGrid && pendingGrid.pattern === checkpoints.pattern &&
-    pendingGrid.startC === checkpoints.startC && pendingGrid.endC === checkpoints.endC;
-  const applyGrid = () => {
-    setError(null);
-    if (pendingGrid === null) return setGridError("Use whole degrees from 1 to 999, with the start at or below the end.");
-    setGridError(null);
-    setChangesOnly(false);
-    setCheckpoints(pendingGrid);
-    if (rows.length === 0) setRows([blankRow(columns, { kind: "CHARGE" })]);
-  };
-  const gridLine = (grid: CheckpointGrid) => `Checkpoints ${PATTERN_LABEL[grid.pattern]} · ${grid.startC}–${grid.endC} °C`;
-  const chargeField = (
-    <label className="plan-charge" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <span className={typed ? undefined : "lbl"}>Charge °C</span>
-      <input className="in" inputMode="decimal" value={chargeText} aria-invalid={invalid.includes("charge") || undefined}
-        onChange={(event) => { setChargeText(event.target.value); setInvalid((l) => l.filter((f) => f !== "charge")); }}
-        style={{ fontSize: typed ? 20 : 22, height: typed ? 44 : 52, fontWeight: 600, ...(invalid.includes("charge") ? { borderColor: "var(--error)" } : {}) }} />
-    </label>
-  );
+  const fits = gridFits(rows);
+  const projection = projectCheckpoints(rows, fits ? checkpoints : undefined, probe, maxDropC,
+    (time) => blankRow(columns, time, `${gridId}-${time.c}`));
+  const badRows = new Set([...drafts.keys()].map(cellRow).filter((id) => projection.rows.some((r) => r.id === id)));
+  // A row with a setting that is not a number stays in view, so it is never hidden while it blocks saving.
+  const hidden = actionsOnly ? new Set([...projection.passiveIds].filter((id) => !badRows.has(id))) : new Set<string>();
+  const preFC = preCrackSteps(projection.rows);
+  const currentPreset = presetKey(presets, checkpoints);
+  const customPending = custom.open && (checkpoints === undefined || custom.pattern !== checkpoints.pattern
+    || wholeC(custom.startC) !== checkpoints.startC || wholeC(custom.endC) !== checkpoints.endC);
+  const dirty = snapshotOf() !== loaded;
+  const unsaved = plan === null || dirty;
+  // What still needs a look before the sheet is ready, beyond the sheet's own checks.
+  const checks = [
+    ...(stale && !reviewed ? ["The roaster's controls changed. Check the sheet and tick the box under it."] : []),
+    ...(differentMachine ? ["This sheet comes from another roaster."] : []),
+  ];
 
-  /** A profile, machine default or blank sheet: its steps and charge, and for the first two its roaster and batch size. */
-  const pick = (source: PlanSource | PlanStart) => {
-    setSourceContext(null);
-    setStart(startOf(source));
-    if (needsTypedSheet(source.rows)) setManual(true);
-    setRows(source.rows);
-    setChargeText(source.chargeC === null ? "" : String(source.chargeC));
-    if ("roasterId" in source) {
-      setRoasterId(source.roasterId);
-      setGrams(source.grams);
-      setWeight(String(source.grams));
+  // Where the source list puts each start: this lot, this roaster at this batch, then everything else.
+  const thisLot = [...starts.filter((s) => s.kind === "PROFILE"), ...previous.filter((r) => r.thisLot)];
+  const matching = starts.filter((s) => s.kind === "DEFAULT" && s.roasterId === roasterId && s.grams === grams);
+  const rest = [...previous.filter((r) => !r.thisLot), ...starts.filter((s) => s.kind === "DEFAULT" && !matching.includes(s))];
+  const startName = start.kind === "ROAST" ? (previous.find((r) => r.roastId === start.roastId)?.label ?? "Earlier roast")
+    : start.kind === "BLANK" ? blank.label
+    : (starts.find((s) => s.kind === start.kind && s.roasterId === roasterId && JSON.stringify(s.rows) === JSON.stringify(start.rows))?.label
+      ?? (start.kind === "PROFILE" ? "Lot profile" : "Machine default"));
+  const startDetail = start.kind === "ROAST" ? previous.find((r) => r.roastId === start.roastId)?.detail
+    : start.kind === "BLANK" ? (rows.length ? `Your own steps · ${rows.length}` : "Write your own steps")
+    : starts.find((s) => s.label === startName)?.detail;
+
+  /** Runs `act`, first asking when it would replace steps or a charge typed by hand. */
+  const guard = (act: () => void, title: string, body = "Its steps and charge replace yours. Batch, slot, drop limit, objective and notes stay.") => {
+    if (!edited) return act();
+    setConfirm({ title, body, yes: "Replace", act });
+  };
+
+  /** The guides on another roaster: a preset this roaster has and that one does not is dropped for that roaster's default. */
+  const guidesOn = (next: Roaster) => {
+    const lost = checkpoints !== undefined && presetKey(presets, checkpoints) !== "custom" && presetKey(gridPresets(next), checkpoints) === "custom";
+    return { lost, grid: !gridChosen || lost ? defaultGrid(next) : checkpoints };
+  };
+
+  /** What moving the plan to another roaster or batch changes, said before it happens. */
+  const moveLines = (next: Roaster, nextGrams: number): string[] => [
+    ...(next.id !== roasterId ? [`The plan moves to ${next.name}.`] : []),
+    ...(grams !== null && grams !== nextGrams ? [`The green batch changes from ${grams} g to ${nextGrams} g.`] : []),
+    ...(slot && next.id !== roasterId ? [`The ${selectedSlot ? `${selectedSlot.grams} g ` : ""}calibration slot is cleared.`] : []),
+    ...(next.id !== roasterId && guidesOn(next).lost ? ["Its temperature guides are removed, because they belong to this roaster."] : []),
+  ];
+
+  /** Moves the plan to another roaster or batch. A slot belongs to its roaster, so it only stays on the same one. */
+  const moveTo = (next: Roaster, nextGrams: number) => {
+    const guides = guidesOn(next);
+    setRoasterId(next.id);
+    setGrams(nextGrams);
+    setWeight(String(nextGrams));
+    if (next.id !== roasterId) {
       setSlot("");
       setReviewed(false);
+      setCheckpoints(guides.grid);
+      if (guides.lost) { setGridChosen(false); setCustom((c) => ({ ...c, open: false })); }
     }
   };
 
-  /** The roast as it was roasted, fetched when picked: its steps, charge, roaster and batch size. */
+  /** A profile, machine default or blank sheet: its steps and charge. A profile or default on another roaster moves the plan there. */
+  const pick = (source: PlanSource | PlanStart) => {
+    request.current += 1;
+    setFetching(null);
+    setError(null);
+    setSourceContext(null);
+    freshSheet();
+    setStart(startOf(source));
+    setRows(source.rows);
+    setCharge(chargeText(source.chargeC));
+    setChoosing(false);
+    if ("roasterId" in source) {
+      const next = roasters.find((r) => r.id === source.roasterId);
+      if (next && (source.roasterId !== roasterId || grams === null)) moveTo(next, source.grams);
+      else if (source.grams !== grams) setSourceContext({ roasterId: source.roasterId, grams: source.grams });
+    }
+  };
+
+  /** Picks a start, first saying what it replaces and what moving to its roaster changes. */
+  const choose = (source: PlanSource | PlanStart, title: string) => {
+    const next = "roasterId" in source && source.roasterId !== roasterId ? roasters.find((r) => r.id === source.roasterId) : undefined;
+    const moves = next && "grams" in source ? moveLines(next, source.grams) : [];
+    if (!moves.length) return guard(() => pick(source), title);
+    setConfirm({
+      title: edited ? title : `Move this plan to ${next!.name}?`,
+      body: [edited ? "Its steps and charge replace yours." : "", ...moves, "Drop limit, objective and notes stay."].filter(Boolean).join(" "),
+      yes: edited ? "Replace" : "Move plan", act: () => pick(source),
+    });
+  };
+
+  /** The roast as it was roasted, fetched when picked: its steps and charge. Its roaster and batch only when asked. */
   const pickRoast = async (source: RoastSource) => {
+    const id = ++request.current;
+    const before = latest.current;
     setFetching(source.roastId);
     try {
       const record = await api.roastRecord(source.roastId);
+      if (id !== request.current) return;
       const sheet = record.rows.map(({ why: _why, ...row }) => row);
       if (sheet.length === 0) return setError(`${source.number} has no run sheet to start from.`);
-      setError(null);
-      setStart({ kind: "ROAST", rows: sheet, roastId: source.roastId });
-      if (record.sheet || needsTypedSheet(sheet)) setManual(true);
-      setRows(sheet);
-      setChargeText(record.chargeC === null ? "" : String(record.chargeC));
-      setSourceContext(record.roasterId && record.chargeGrams && roasters.some(r => r.id === record.roasterId)
-        ? { roasterId: record.roasterId, grams: record.chargeGrams } : null);
+      const apply = () => {
+        setError(null);
+        freshSheet();
+        setStart({ kind: "ROAST", rows: sheet, roastId: source.roastId, chargeC: record.chargeC });
+        setRows(sheet);
+        setCharge(chargeText(record.chargeC));
+        setChoosing(false);
+        setSourceContext(record.roasterId && record.chargeGrams && roasters.some(r => r.id === record.roasterId)
+          ? { roasterId: record.roasterId, grams: record.chargeGrams } : null);
+      };
+      // Edits made while it loaded are not replaced without asking.
+      const now = latest.current;
+      if (now.rows !== before.rows || now.charge !== before.charge)
+        setConfirm({ title: `Replace your edits with ${source.number}?`, body: "You changed the sheet while it was loading. Its steps and charge replace yours.", yes: "Replace", act: apply });
+      else apply();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      if (id === request.current) setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setFetching(null);
+      if (id === request.current) setFetching(null);
     }
   };
 
+  const chooseGrid = (key: string) => {
+    setGridError(null);
+    setGridChosen(true);
+    setActionsOnly(false);
+    if (key === "custom") return setCustom((c) => ({ ...c, open: true }));
+    setCustom((c) => ({ ...c, open: false }));
+    setCheckpoints(presets.find((p) => p.key === key)?.grid ?? undefined);
+  };
+  const applyCustom = () => {
+    const startC = wholeC(custom.startC), endC = wholeC(custom.endC);
+    if (startC === null || endC === null || startC > endC) return setGridError("Use whole degrees from 1 to 999, with the start at or below the end.");
+    setGridError(null);
+    setCheckpoints({ pattern: custom.pattern, startC, endC });
+  };
+
+  const addStep = (kind: StepKind = "BT") => setStepTarget({ row: null, kind: rows.length ? kind : "CHARGE" });
+  const editRow = (row: RunSheetRow) => {
+    if (!projection.virtualIds.has(row.id)) return setStepTarget({ row: rows.find((r) => r.id === row.id) ?? null });
+    if (row.time.kind === "BT") setStepTarget({ row: null, kind: "BT", value: String(row.time.c) });
+  };
+  const turn = rows.find((r) => r.time.kind === "EVENT" && r.time.event === "TURN");
+  const drop = rows.find((r) => milestoneOf(r) === "DROP");
+  const selectedRow = projection.rows.find((r) => r.id === selected) ?? null;
+
+  const sheetContext = (): SheetContext => ({
+    version: 2, slotId: slot || null, objective: objectiveKey ? { key: objectiveKey, label: label.trim() } : null,
+    notes, maxDropC, experimental, configRevision: roaster.configRevision ?? 0,
+    ...(checkpoints && fits ? { checkpoints } : {}),
+  });
+
+  /** What typed text is not yet usable. Nothing is saved or shown as ready until it is fixed. */
+  const typingProblem = (): string | null => {
+    const bad = [...(parseCharge(charge) === undefined ? ["charge" as const] : []), ...(parseCharge(limit) === undefined ? ["limit" as const] : []),
+      ...(day === undefined ? ["day" as const] : []), ...(grams === null ? ["grams" as const] : [])];
+    setInvalid(bad);
+    if (badRows.size) return "Fix the settings marked in red. A setting must be a number, or blank to keep the one above.";
+    if (bad.length) return `Check the ${bad.map((b) => ({ charge: "charge temp", limit: "drop limit", day: "roast day", grams: "green batch" })[b]).join(", ")}.`;
+    if (customPending) return "Press Show guides to use the range you typed, or choose another guide option.";
+    return null;
+  };
+
+  /** A saved plan nobody changed shows as saved, with the controls it was saved with. A plan being edited is checked first. */
+  const viewSheet = () => {
+    setError(null);
+    if (!unsaved || locked) return setView(true);
+    const problem = typingProblem();
+    if (problem) return setError(problem);
+    setView(true);
+  };
+
   const save = async () => {
-    if (typed && checkpoints && !gridUnchanged)
-      return setError("Apply the checkpoint changes or turn off the grid before saving.");
-    if (differentMachine) return setError("Choose the source roaster and size or select a sheet for this roaster.");
-    const chargeC = parseCharge(chargeText);
-    const bad = [...(chargeC === undefined ? ["charge" as const] : []), ...(day === undefined ? ["day" as const] : [])];
-    if (bad.length > 0 || grams === null) return setInvalid(bad);
-    if (typed && (validation.errors.length || (slot && !selectedSlot) || parseCharge(limit) === undefined ||
-        (stale && !reviewed) || (objectiveKey && !label.trim()))) return setError("Review the manual sheet, slot and objective before saving.");
+    setError(null);
+    if (differentMachine) return setError("This sheet comes from another roaster. Use the source roaster and size, or start from a sheet for this roaster.");
+    const chargeC = parseCharge(charge);
+    const problem = typingProblem();
+    if (problem || grams === null) return setError(problem ?? "Check the green batch.");
+    if (typed) {
+      if (slot && !selectedSlot) return setError("The calibration slot was removed. Choose another one or No slot.");
+      if (objectiveKey && !label.trim()) return setError("Name the new objective, or choose No objective.");
+      if (stale && !reviewed) return setError("The roaster's controls changed. Check the sheet and tick the box below it.");
+      if (validation.errors.length) return setError("Fix the run sheet before saving. The problems are listed under it.");
+    }
     const fields: PlanFields = {
-      sheet: typed ? {
-        version: 2, slotId: slot || null, objective: objectiveKey ? { key: objectiveKey, label: label.trim() } : null,
-        notes, maxDropC: parseCharge(limit) ?? null, experimental, configRevision: roaster.configRevision ?? 0,
-        ...(checkpoints ? { checkpoints } : {}),
-      } : undefined,
+      sheet: typed ? sheetContext() : undefined,
       lotId: lot.id, roasterId: roaster.id, grams, plannedFor: day ?? null, sourceKind: start.kind,
       sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: chargeC ?? null, rows,
     };
@@ -274,6 +407,27 @@ function PlanEditor({
     }
   };
 
+  // The sheet as it stands, saved or not, for View sheet.
+  const draft: Plan = {
+    ...(plan ?? { id: "draft", roastId: null, updatedAt: "" }),
+    lotId: lot.id, roasterId: roaster.id, grams: grams ?? 0, plannedFor: day ?? null, sourceKind: start.kind,
+    sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: parseCharge(charge) ?? null, rows,
+    sheet: { ...sheetContext(), machine: snapshotMachine(roaster) },
+    revision: plan?.revision,
+  };
+
+  const sourceButton = (key: string, on: boolean, title: string, detail: string | null, act: () => void) => (
+    <button key={key} type="button" role="radio" aria-checked={on} className="plan-src" onClick={act}>
+      <span>{title}</span>{detail && <small>{detail}</small>}
+    </button>
+  );
+  const startButton = (source: PlanStart) => sourceButton(`${source.kind}:${source.roasterId}:${source.grams}`,
+    start.kind === source.kind && roasterId === source.roasterId && JSON.stringify(start.rows) === JSON.stringify(source.rows),
+    source.label, source.detail, () => choose(source, `Replace your edits with ${source.label}?`));
+  const roastButton = (source: RoastSource) => sourceButton(source.roastId, start.kind === "ROAST" && start.roastId === source.roastId,
+    source.label, fetching === source.roastId ? "Loading…" : source.detail,
+    () => guard(() => void pickRoast(source), `Replace your edits with ${source.number}?`));
+
   return (
     <>
       <PageBand
@@ -281,191 +435,264 @@ function PlanEditor({
         title={grams === null ? "Plan" : `Plan · ${grams} g`}
         below={`${roaster.name} · for ${day ? formatDay(day) : dayText}`}
         actions={
-          locked ? undefined : (
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
-              <button type="button" className="btn" disabled={saving || grams === null} onClick={() => void save()}>Save plan</button>
-              <span style={{ fontSize: 13, color: "var(--muted)" }}>Choose this plan when you record the roast.</span>
+          <div className="plan-band-actions">
+            <div>
+              <button type="button" className="btn2" onClick={viewSheet}>View sheet</button>
+              {!locked && <button type="button" className="btn" disabled={saving} onClick={() => void save()}>Save plan</button>}
             </div>
-          )
+            {!locked && <span className="plan-band-note">Choose this plan when you record the roast.</span>}
+          </div>
         }
       />
-      {plan && <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn2" onClick={() => setView(true)}>View sheet</button>
-        <small>Saved revision {plan.revision ?? 0} · Save edits before printing.</small>
-      </div>}
-      {view && plan && <CompactSheet plan={plan} lot={lotTitle(lot)} roaster={roaster} close={() => setView(false)} />}
-      {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
-      {recorded ? <p style={helperStyle}>This plan is locked. Its roast is recorded.</p> : null}
-      <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
-        <div className="card plan-sheet-card" style={{ flex: "999 1 620px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-            <h2 style={h2Style}>Run sheet</h2>
-            <span style={{ fontSize: 14, color: "var(--muted)" }}><strong>Targets</strong> · Use FC+ times (e.g. FC+0:20) to follow the real first crack.</span>
-          </div>
-          {!locked && !typed && <button type="button" className="btn2" onClick={() => setManual(true)}>Edit BT and event triggers</button>}
-          {locked && <p className="plan-locked-setup">
-            Charge {chargeText ? `${chargeText} °C` : "unknown"}
-            {typed && limit ? ` · Drop by ${limit} °C` : ""}{typed && checkpoints ? ` · ${gridLine(checkpoints)}` : ""}
-          </p>}
-          {typed && !locked && <>
-            <div className="plan-setup" role="group" aria-label="Roast setup">
-              {chargeField}
-              <label className="plan-limit">Hard drop limit · °C<input type="number" className="in" step="any" value={limit} onChange={e => setLimit(e.target.value)} /></label>
-              <label>Calibration slot<select className="in" value={slot} onChange={e => {
-                const size = roaster.sizes.find(s => s.slotId === e.target.value);
-                setSlot(e.target.value);
-                if (size) { setGrams(size.grams); setWeight(String(size.grams)); }
+      {view && (plan !== null && (!unsaved || locked)
+        ? <CompactSheet plan={plan} lot={lotTitle(lot)} roaster={roasters.find((r) => r.id === plan.roasterId) ?? roaster} close={() => setView(false)} />
+        : <CompactSheet plan={draft} lot={lotTitle(lot)} roaster={roaster} unsaved checks={checks} close={() => setView(false)} />)}
+      {confirm && <ConfirmDialog confirm={confirm} close={() => setConfirm(null)} />}
+      {stepTarget && <StepDialog target={stepTarget} rows={rows} controls={roaster.controls} probe={probe} maxDropC={maxDropC} machine={roaster.name}
+        close={() => setStepTarget(null)}
+        apply={(next, id) => { setRows(next); setSelected(id || null); setStepTarget(null); }} />}
+      {error ? <p role="alert" className="plan-msg bad">{error}</p> : null}
+      {recorded ? <p className="plan-msg">This plan is locked because its roast is recorded.</p> : null}
+
+      <div className="plan-grid">
+        <section className="card plan-card" aria-labelledby="plan-start">
+          <div className="plan-hd"><h2 id="plan-start">Start from</h2>
+            {choosing && thisLot.length > 0 && <button type="button" className="plan-link" onClick={() => setChoosing(false)}>Close</button>}</div>
+          {lots.length > 0 && !locked && <label className="plan-f"><span className="lbl">Lot</span>
+            <select className="in" value={lot.id} onChange={(event) => {
+              const next = event.target.value;
+              if (dirty || edited)
+                setConfirm({ title: `Switch to ${lots.find((l) => l.id === next) ? lotTitle(lots.find((l) => l.id === next)!) : "another lot"}?`,
+                  body: `This plan is not saved. Switching lot discards it. The new plan stays on ${roaster.name}.`, yes: "Switch lot", act: () => openLot(next, roasterId) });
+              else openLot(next, roasterId);
+            }}>
+              {lots.map((l) => <option key={l.id} value={l.id}>{lotTitle(l)}</option>)}
+            </select></label>}
+          {!choosing || locked ? (
+            <div className="plan-chosen">
+              <div>
+                <span className="lbl">Starting sheet</span>
+                <strong>{startName}</strong>
+                {startDetail && <small>{startDetail}</small>}
+              </div>
+              {!locked && <button type="button" className="plan-link" onClick={() => setChoosing(true)}>Change</button>}
+            </div>
+          ) : (
+            <div role="radiogroup" aria-label="Start from" className="plan-src-list">
+              {thisLot.length ? <span className="lbl">This lot</span>
+                : <p className="plan-note">{matching.length ? "First roast of this lot. Start from a machine default, or write your own steps on a blank sheet."
+                  : rest.length ? "First roast of this lot. Write your own steps on a blank sheet, or start from another coffee or size below."
+                    : "First roast of this lot. Write your own steps on a blank sheet."}</p>}
+              {thisLot.map((s) => ("thisLot" in s ? roastButton(s) : startButton(s)))}
+              {matching.length > 0 && <span className="lbl">{roaster.name} · {grams} g</span>}
+              {matching.map(startButton)}
+              {(thisLot.length > 0 || matching.length > 0) && <span className="lbl">Or</span>}
+              {sourceButton("blank", start.kind === "BLANK", blank.label, "Write your own steps",
+                () => guard(() => pick(blank), "Start from a blank sheet?", "Your steps and charge are cleared. Batch, slot, drop limit, objective and notes stay."))}
+              {rest.length > 0 && <details className="plan-others" open={rest.some((s) => "thisLot" in s && start.kind === "ROAST" && start.roastId === s.roastId)}>
+                <summary>Other coffees and sizes · {rest.length}</summary>
+                <div className="plan-src-list">{rest.map((s) => ("thisLot" in s ? roastButton(s) : startButton(s)))}</div>
+              </details>}
+            </div>
+          )}
+          {sourceContext && (sourceContext.roasterId !== roasterId || sourceContext.grams !== grams) && !locked && (
+            <div className="plan-callout">
+              <span>The source was {sourceContext.grams} g{sourceContext.roasterId !== roasterId ? ` on ${roasters.find((r) => r.id === sourceContext.roasterId)?.name}` : ""}. Check the settings for {grams ?? "your"} g.</span>
+              <button type="button" className="btn2" onClick={() => {
+                const next = roasters.find((r) => r.id === sourceContext.roasterId);
+                const act = () => { if (next) moveTo(next, sourceContext.grams); setSourceContext(null); };
+                // Losing a slot or guides is said first. A batch change alone is what the button says.
+                const loses = !!next && next.id !== roasterId && (slot !== "" || guidesOn(next).lost);
+                if (!loses) return act();
+                setConfirm({ title: `Move this plan to ${next.name}?`, body: [...moveLines(next, sourceContext.grams), "Steps, charge, drop limit, objective and notes stay."].join(" "),
+                  yes: "Move plan", act });
+              }}>Use source roaster and size</button>
+            </div>
+          )}
+          {differentMachine && <p className="plan-error">This sheet comes from another roaster. Check its controls before you use it.</p>}
+          {selectedRoast && !reviewedSheet(selectedRoast.evidence) &&
+            <p className="plan-note">It is not confirmed that {selectedRoast.number} followed this sheet. Check the settings before you use them.</p>}
+          <label className="plan-f plan-day"><span className="lbl">Roast day</span>
+            <input className="in" value={dayText} disabled={locked} aria-invalid={invalid.includes("day") || undefined}
+              onChange={(event) => { setDayText(event.target.value); setInvalid((l) => l.filter((f) => f !== "day")); }} /></label>
+        </section>
+
+        <section className="card plan-card" aria-labelledby="plan-setup">
+          <div className="plan-hd"><h2 id="plan-setup">Roast setup</h2><span className="lbl">{roaster.name}</span></div>
+          <div className="plan-setup">
+            <label className="plan-f plan-big"><span className="lbl">Charge temp · °C</span>
+              <input className="in" inputMode="decimal" value={charge} disabled={locked} aria-invalid={invalid.includes("charge") || undefined}
+                onChange={(event) => { setCharge(event.target.value); setInvalid((l) => l.filter((f) => f !== "charge")); }} /></label>
+            <label className="plan-f plan-big plan-limit"><span className="lbl">Drop limit · °C</span>
+              <input className="in" inputMode="decimal" placeholder="None" value={limit} disabled={locked} aria-describedby="plan-limit-note"
+                aria-invalid={invalid.includes("limit") || undefined}
+                onChange={(event) => { setLimit(event.target.value); setInvalid((l) => l.filter((f) => f !== "limit")); }} /></label>
+            <label className="plan-f"><span className="lbl">Green batch · g</span>
+              <input className="in" inputMode="decimal" value={weight} disabled={locked} aria-invalid={invalid.includes("grams") || undefined}
+                onChange={(event) => {
+                  setWeight(event.target.value);
+                  const value = Number(event.target.value);
+                  setGrams(event.target.value.trim() !== "" && value > 0 ? value : null);
+                  setInvalid((l) => l.filter((f) => f !== "grams"));
+                }} /></label>
+            <label className="plan-f"><span className="lbl">Calibration slot</span>
+              <select className="in" value={slot} disabled={locked} onChange={(event) => {
+                setSlot(event.target.value);
+                const size = roaster.sizes.find((s) => s.slotId === event.target.value);
+                // Only an empty batch takes the slot's weight. A typed batch stays as typed.
+                if (size && grams === null) { setGrams(size.grams); setWeight(String(size.grams)); }
               }}>
-                <option value="">Unassigned</option>
+                <option value="">No slot</option>
                 {slot && !selectedSlot && <option value={slot}>Removed slot · choose again</option>}
-                {roaster.sizes.map(s => <option key={s.slotId} value={s.slotId}>{s.grams} g</option>)}
+                {roaster.sizes.filter((s) => s.slotId).map((s) => <option key={s.slotId} value={s.slotId}>{s.grams} g</option>)}
               </select></label>
-              <label>Intended grams<input type="number" className="in" step="0.01" min="0.01" value={weight}
-                onChange={e => { setWeight(e.target.value); setGrams(e.target.valueAsNumber > 0 ? e.target.valueAsNumber : null); }} /></label>
-              <label>Objective<select className="in" value={objectiveKey} onChange={e => {
-                setObjectiveKey(e.target.value); setLabel(objectives.get(e.target.value) ?? "");
-              }}>
-                <option value="">Unspecified</option>
-                {Array.from(objectives, ([key, title]) => <option key={key} value={key}>{title}</option>)}
-                <option value={newKey}>New objective</option>
-              </select></label>
-              {objectiveKey && <label>Objective label<input className="in" value={label} onChange={e => setLabel(e.target.value)} /></label>}
+          </div>
+          <p className="plan-note" id="plan-limit-note">
+            {maxDropC !== null ? `Hard limit. Drop by ${maxDropC} °C even if a step says later. ` : ""}
+            Green batch is the coffee you plan to charge. The slot is optional. It groups batches on this roaster so you can compare like with like.
+          </p>
+          {selectedSlot && grams !== null && selectedSlot.grams !== grams && (
+            <div className="plan-callout">
+              <span>Planning {grams} g in the {selectedSlot.grams} g slot.</span>
+              {!locked && <button type="button" className="btn2" onClick={() => { setGrams(selectedSlot.grams); setWeight(String(selectedSlot.grams)); }}>Use {selectedSlot.grams} g</button>}
             </div>
-            {selectedSlot && selectedSlot.grams !== grams && <small>Intended weight differs from the selected {selectedSlot.grams} g slot.</small>}
-            <label className="plan-check"><input type="checkbox" checked={experimental} onChange={e => setExperimental(e.target.checked)} /> Experimental plan</label>
-            <fieldset className="plan-grid">
-              <legend className="lbl">BT checkpoints · optional</legend>
-              <p className="plan-note">{gridPattern === "5-058" && "Every 5 °C through 165, then add 168, 178, 188, 198… "}
-                Type a setting at a checkpoint to add an instruction. Empty checkpoints only show holds.</p>
-              <div className="plan-grid-row">
-                <label>Checkpoint pattern<select className="in" value={gridPattern} onChange={e => setGridPattern(e.target.value as CheckpointGrid["pattern"])}>
-                  {(Object.keys(PATTERN_LABEL) as CheckpointGrid["pattern"][]).map(p => <option key={p} value={p}>{PATTERN_LABEL[p]}</option>)}
+          )}
+          <details className="plan-more">
+            <summary>Objective and notes <span className="plan-sum">
+              {[objectiveKey ? (label || "New objective") : "", experimental ? "Experimental" : "", notes.trim() ? "Notes" : ""].filter(Boolean).join(" · ") || "Optional"}
+            </span></summary>
+            <div className="plan-setup">
+              <label className="plan-f"><span className="lbl">Objective</span>
+                <select className="in" value={objectiveKey} disabled={locked} onChange={(event) => {
+                  setObjectiveKey(event.target.value); setLabel(objectives.get(event.target.value) ?? "");
+                }}>
+                  <option value="">No objective</option>
+                  {Array.from(objectives, ([key, title]) => <option key={key} value={key}>{title}</option>)}
+                  <option value={newKey}>New objective</option>
                 </select></label>
-                <label>Grid start · °C<input className="in" inputMode="numeric" value={gridStart} aria-invalid={wholeC(gridStart) === null || undefined}
-                  onChange={e => { setGridStart(e.target.value); setGridError(null); }} /></label>
-                <label>Grid end · °C<input className="in" inputMode="numeric" value={gridEnd} aria-invalid={wholeC(gridEnd) === null || undefined}
-                  onChange={e => { setGridEnd(e.target.value); setGridError(null); }} /></label>
-                <div className="plan-grid-actions">
-                  <button type="button" className="btn2" disabled={gridUnchanged} onClick={applyGrid}>
-                    {checkpoints ? "Update grid" : "Generate checkpoints"}</button>
-                  {checkpoints && <button type="button" className="btn2" onClick={() => { setCheckpoints(undefined); setChangesOnly(false); setGridError(null); }}>Turn off</button>}
-                </div>
-              </div>
-              <div className="plan-grid-summary">
-                {checkpoints && <div role="radiogroup" aria-label="Checkpoint view" className="plan-seg">
-                  <label><input type="radio" name={viewName} checked={!changesOnly} onChange={() => setChangesOnly(false)} />All checkpoints</label>
-                  <label><input type="radio" name={viewName} checked={changesOnly} onChange={() => setChangesOnly(true)} />Changes only</label>
-                </div>}
-                <p className="plan-note" aria-live="polite" style={gridError ? errorStyle : undefined}>
-                  {gridError ?? (checkpoints && !gridUnchanged ? "Choose Update grid to apply your changes." : projection && checkpoints
-                    ? `${gridLine(checkpoints)} · ${projection.virtualIds.size} hold rows · ${changesOnly ? `${projection.passiveIds.size} hidden, nothing deleted` : "all shown"}`
-                    : "Off. The sheet shows only the steps you entered.")}
-                </p>
-              </div>
-              {projection && projection.notices.length > 0 && <ul className="plan-notices">
-                {projection.notices.map((line, i) => <li key={i}>{line}</li>)}
-              </ul>}
-            </fieldset>
-            <label className="plan-notes">Sheet notes<textarea className="in" rows={2} style={{ height: "auto", padding: 12 }} value={notes}
-              placeholder="Optional instructions for the phone and printed sheet" onChange={e => setNotes(e.target.value)} /></label>
-            {stale && <label><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} />
-              I reviewed this sheet against the changed controller configuration.</label>}
-            <div aria-live="polite"><strong>{validation.status} · {roaster.btProbe ?? "BT probe unverified"}</strong>
-              {[...validation.errors, ...validation.review].map((line, i) => <div key={i} style={validation.errors.includes(line) ? errorStyle : helperStyle}>{line}</div>)}
+              {objectiveKey && <label className="plan-f"><span className="lbl">Objective label</span>
+                <input className="in" value={label} disabled={locked} onChange={(event) => setLabel(event.target.value)} /></label>}
             </div>
-          </>}
-          {typed && preCrackSteps(rows).size > 0 && <p className="plan-notices">BT steps before first crack apply only until FC. If it comes early, skip the remaining pre-FC steps and follow the FC cue.</p>}
-          <RunSheetTable manual={typed} probe={roaster.btProbe} columns={columns} rows={rows} onChange={locked ? undefined : setRows} diffs={diff?.rows} catalogue
-            checkpointView={typed && !locked ? { grid: checkpoints, changesOnly, maxDropC } : undefined} />
-        </div>
-        {locked ? null : (
-          <aside style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16, position: "sticky", top: 24 }}>
-            <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {lotPicker}
-              {sourceContext && (sourceContext.roasterId !== roasterId || sourceContext.grams !== grams) &&
-                <button type="button" className="btn2" onClick={() => {
-                  setRoasterId(sourceContext.roasterId);
-                  setGrams(sourceContext.grams);
-                  setWeight(String(sourceContext.grams));
-                  setSlot("");
-                  setReviewed(false);
-                }}>Use source roaster and size</button>}
-              <span className="lbl">Start from</span>
-              <p style={{ ...helperStyle, margin: 0 }}>Earlier roasts supply steps and charge. Use the source roaster and size only when you choose to.</p>
-              {differentMachine && <p style={helperStyle}>This sheet uses a different roaster. Check its controls before use.</p>}
-              {selectedRoast && !reviewedSheet(selectedRoast.evidence) &&
-                <p style={helperStyle}>Execution unverified. Review these settings before using them as a target.</p>}
-              <div role="radiogroup" aria-label="Start from" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {starts.filter((source) => source.kind === "PROFILE").map((source) => (
-                  <SourceButton key={`${source.roasterId}:${source.grams}`} on={isStart(source)} label={source.label} detail={source.detail} onPick={() => pick(source)} />
-                ))}
-                {ownRoasts.length + shownOthers.length > 0 ? <span className="lbl" style={{ marginTop: 6 }}>Earlier roasts</span> : null}
-                {[...ownRoasts, ...shownOthers].map((source) => (
-                  <SourceButton key={source.roastId} on={start.kind === "ROAST" && start.roastId === source.roastId} label={source.label}
-                    detail={fetching === source.roastId ? "Loading…" : source.detail} onPick={() => void pickRoast(source)} />
-                ))}
-                {otherRoasts.length > shownOthers.length ? (
-                  <button type="button" className="chip" style={{ alignSelf: "flex-start" }} onClick={() => setAllRoasts(true)}>
-                    Show {otherRoasts.length - shownOthers.length} older
-                  </button>
-                ) : null}
-                <span className="lbl" style={{ marginTop: 6 }}>Or start with</span>
-                {starts.filter((source) => source.kind === "DEFAULT").map((source) => (
-                  <SourceButton key={`${source.roasterId}:${source.grams}`} on={isStart(source)} label={source.label} detail={source.detail} onPick={() => pick(source)} />
-                ))}
-                <SourceButton on={start.kind === "BLANK"} label={blank.label} detail={blank.detail} onPick={() => pick(blank)} />
-              </div>
-              {typed ? null : chargeField}
-              <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span className="lbl">Roast day</span>
-                <input className="in" value={dayText} aria-invalid={invalid.includes("day") || undefined}
-                  onChange={(event) => { setDayText(event.target.value); setInvalid((l) => l.filter((f) => f !== "day")); }}
-                  style={invalid.includes("day") ? { borderColor: "var(--error)" } : undefined} />
-              </label>
+            <label className="plan-check"><input type="checkbox" checked={experimental} disabled={locked} onChange={(event) => setExperimental(event.target.checked)} /> Experimental plan</label>
+            <label className="plan-f"><span className="lbl">Sheet notes</span>
+              <textarea className="in" rows={2} value={notes} disabled={locked} placeholder="Reminders for the phone and printed sheet"
+                onChange={(event) => setNotes(event.target.value)} /></label>
+          </details>
+        </section>
+
+        <section className="card plan-card plan-wide" aria-labelledby="plan-chart">
+          <div className="plan-hd">
+            <h2 id="plan-chart">Planned settings</h2>
+            {!locked && <label className="plan-guides"><span className="vh">Temperature guides</span>
+              <select className="in" value={custom.open ? "custom" : currentPreset} onChange={(event) => chooseGrid(event.target.value)}>
+                {presets.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+                <option value="custom">Custom range</option>
+              </select></label>}
+          </div>
+          {custom.open && !locked && (
+            <div className="plan-custom">
+              <label className="plan-f"><span className="lbl">Pattern</span>
+                <select className="in" value={custom.pattern} onChange={(event) => setCustom((c) => ({ ...c, pattern: event.target.value as CheckpointGrid["pattern"] }))}>
+                  {(Object.keys(PATTERN_LABEL) as CheckpointGrid["pattern"][]).map((p) => <option key={p} value={p}>{PATTERN_LABEL[p]}</option>)}
+                </select></label>
+              <label className="plan-f"><span className="lbl">From · °C</span>
+                <input className="in" inputMode="numeric" value={custom.startC} onChange={(event) => setCustom((c) => ({ ...c, startC: event.target.value }))} /></label>
+              <label className="plan-f"><span className="lbl">To · °C</span>
+                <input className="in" inputMode="numeric" value={custom.endC} onChange={(event) => setCustom((c) => ({ ...c, endC: event.target.value }))} /></label>
+              <button type="button" className="btn2" onClick={applyCustom}>Show guides</button>
+              {gridError && <p role="alert" className="plan-error">{gridError}</p>}
             </div>
-            {diff === null || word === null ? null : (
-              <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-                  <span style={{ fontSize: 48, lineHeight: 0.9, fontWeight: 500, letterSpacing: "-.04em" }}>{diff.changes.length}</span>
-                  <span style={{ fontSize: 15, fontWeight: 500 }}>{changeCountLine(diff.changes.length, word).slice(String(diff.changes.length).length + 1)}</span>
-                </div>
-                {diff.changes.length === 0 ? null : (
-                  <ul style={{ margin: 0, padding: 0, listStyle: "none", fontSize: 14, lineHeight: 1.5, display: "flex", flexDirection: "column", gap: 4 }}>
-                    {changeLines(diff.changes, columns, word).map((line, index) => (
-                      <li key={index} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span aria-hidden="true" className="chg" style={{ width: 9, height: 9, outline: "1px solid var(--ink)", flexShrink: 0 }} />
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <button type="button" className="btn2" style={{ alignSelf: "flex-start", height: 44 }} disabled={diff.changes.length === 0} onClick={() => setRows(start.rows)}>
-                  Reset changes
-                </button>
+          )}
+          <p className="plan-note">
+            Step order, equally spaced. This is not a time scale. Select a point to see or edit its settings.
+            {checkpoints && !fits ? " Guides need a sheet without times from charge, so they are off for this sheet." : ""}
+          </p>
+          <PlanChart controls={roaster.controls} rows={projection.rows} guides={projection.virtualIds} selected={selected} select={setSelected} roasterId={roaster.id} />
+          {projection.rows.length === 0 && <p className="plan-note">The chart shows once the sheet has a step.</p>}
+          {selectedRow && (() => {
+            const index = projection.rows.indexOf(selectedRow);
+            return (
+              <div className="plan-inspect">
+                <div><strong>{stepLabel(selectedRow)}</strong>
+                  <span>{roaster.controls.map((c) => {
+                    const value = heldSetting(projection.rows, index, c.id);
+                    const own = selectedRow.settings[c.id] != null;
+                    return `${c.name} ${value ?? "?"}${c.unit === "%" ? "%" : ""}${own || value === null ? "" : " held"}`;
+                  }).join(" · ")}</span></div>
+                <span className="plan-inspect-nav">
+                  <button type="button" className="btn2" aria-label="Previous step" disabled={index <= 0}
+                    onClick={() => setSelected(projection.rows[index - 1]!.id)}>‹</button>
+                  <button type="button" className="btn2" aria-label="Next step" disabled={index >= projection.rows.length - 1}
+                    onClick={() => setSelected(projection.rows[index + 1]!.id)}>›</button>
+                  {!locked && <button type="button" className="plan-link" onClick={() => editRow(selectedRow)}>
+                    {projection.virtualIds.has(selectedRow.id) ? "Add step here" : "Edit step"}</button>}
+                </span>
               </div>
-            )}
-          </aside>
-        )}
-      </section>
+            );
+          })()}
+        </section>
+
+        <section className="card plan-card plan-wide" aria-labelledby="plan-sheet">
+          <div className="plan-hd">
+            <h2 id="plan-sheet">Run sheet</h2>
+            {diff && word && (diff.changes.length > 0 ? (
+              <span className="plan-diff"><strong>{diff.changes.length}</strong> {diff.changes.length === 1 ? "change" : "changes"} from {word}
+                {!locked && <button type="button" className="plan-link" onClick={() =>
+                  setConfirm({ title: `Reset to ${word}?`, body: "Your step and charge edits are replaced with the starting sheet.", yes: "Reset",
+                    act: () => { freshSheet(); setRows(start.rows); setCharge(chargeText(start.chargeC)); } })}>Reset</button>}</span>
+            ) : <span className="plan-diff plan-quiet">Same as {word}</span>)}
+          </div>
+          {diff && word && diff.changes.length > 0 && (
+            <details className="plan-changes"><summary>See changes</summary>
+              <ul>{changeLines(diff.changes, columns, word).map((line, i) => <li key={i}>{line}</li>)}</ul></details>
+          )}
+          {!locked && (
+            <div className="plan-tools">
+              <button type="button" className="btn" onClick={() => addStep()}>+ Add step</button>
+              {rows.length > 0 && <button type="button" className="btn2 plan-mint" onClick={() => turn ? setStepTarget({ row: turn }) : addStep("TP")}>
+                {turn ? "Edit turning point" : "+ Turning point"}</button>}
+              {rows.length > 0 && <button type="button" className="btn2" onClick={() => drop ? setStepTarget({ row: drop }) : addStep("DROP")}>
+                {drop ? "Edit drop" : "+ Drop"}</button>}
+            </div>
+          )}
+          {projection.virtualIds.size > 0 && (
+            <div className="plan-bar">
+              <div role="radiogroup" aria-label="Run sheet view" className="plan-seg">
+                <button type="button" role="radio" aria-checked={!actionsOnly} onClick={() => setActionsOnly(false)}>Full grid</button>
+                <button type="button" role="radio" aria-checked={actionsOnly} onClick={() => setActionsOnly(true)}>Actions only</button>
+              </div>
+              <span className="plan-note">{actionsOnly
+                ? "Showing only the steps where you change a setting, plus events and Drop. Guides and steps that keep the same settings are hidden. Nothing is deleted."
+                : "Dotted rows are guides. They keep the settings above until you type one."}</span>
+            </div>
+          )}
+          {rows.length === 0 ? (
+            <div className="plan-empty">
+              <p className="plan-empty-title">No steps yet</p>
+              <p>Begin with the settings you charge with, for each control on {roaster.name}. Then add a step for each change you plan, at a bean temperature or a time. A blank setting keeps the one above.</p>
+              {!locked && <button type="button" className="btn" onClick={() => setStepTarget({ row: null, kind: "CHARGE" })}>Add charge settings</button>}
+            </div>
+          ) : (<>
+            <p className="plan-note">Tap a trigger to change it. TP is the turning point. BT ↑ is rising bean temperature. FC+ counts from first crack. Grey values are held from above.</p>
+            <PlanSteps key={sheetKey} projection={projection} controls={roaster.controls} roasterId={roaster.id} diffs={diff?.rows} hidden={hidden}
+              selected={selected} select={setSelected} drafts={drafts} draft={draftCell}
+              edit={locked ? undefined : editRow} change={locked ? undefined : (next) => { setRows(next); setError(null); }} />
+          </>)}
+          {projection.notices.length > 0 && <ul className="plan-notices">{projection.notices.map((line, i) => <li key={i}>{line}</li>)}</ul>}
+          {preFC.size > 0 && <p className="plan-strip">Steps marked Before FC only apply until first crack. If it comes early, skip those and go to the FC steps. BT ↑ steps after FC and the Drop step still apply.</p>}
+          {maxDropC !== null && <p className="plan-strip"><strong>Drop limit · {maxDropC} °C.</strong> Drop by this bean temperature even if a step says later.</p>}
+          {rows.length > 0 && !drop && <p className="plan-note">No Drop step yet. Add one to say when to drop: by FC+ time, BT ↑ or time from charge.</p>}
+          {typed && (
+            <div className="plan-status" aria-live="polite">
+              <strong>{validation.status === "Executable" && (checks.length > 0 || badRows.size > 0) ? STATUS["Needs review"] : STATUS[validation.status] ?? validation.status}</strong>
+              {" · "}{roaster.btProbe ? `BT probe ${roaster.btProbe}` : "BT probe not confirmed"}
+              {[...validation.errors, ...validation.review, ...checks].map((line, i) => <div key={i} className={validation.errors.includes(line) ? "plan-error" : "plan-note"}>{line}</div>)}
+            </div>
+          )}
+          {stale && !locked && <label className="plan-check"><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />
+            I checked this sheet against the changed roaster controls.</label>}
+        </section>
+      </div>
     </>
   );
 }
-
-function SourceButton({ on, label, detail, onPick }: { on: boolean; label: string; detail: string | null; onPick: () => void }) {
-  return (
-    <button type="button" role="radio" aria-checked={on} onClick={onPick} style={sourceStyle(on)}>
-      {detail === null ? label : (
-        <>
-          <span style={{ fontWeight: 500 }}>{label}</span>
-          <span style={on ? { fontSize: 12, opacity: 0.75 } : { fontSize: 12, color: "var(--muted)" }}>{detail}</span>
-        </>
-      )}
-    </button>
-  );
-}
-
-const sourceStyle = (on: boolean): CSSProperties => ({
-  minHeight: 52, padding: "8px 14px", border: 0, borderRadius: 3, textAlign: "left", fontSize: 15, cursor: "pointer",
-  display: "flex", flexDirection: "column", justifyContent: "center", gap: 2,
-  background: on ? "var(--ink-text)" : "var(--line-soft)", color: on ? "var(--paper)" : "var(--ink-text)",
-});
