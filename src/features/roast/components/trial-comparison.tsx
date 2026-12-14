@@ -1,8 +1,9 @@
+import type { ReactNode } from "react";
 import type { RoastRecord } from "../../../shared/api/contracts";
 import { compatible, controlsAt, earlySteps, gridFor, observationBT, real, repeatReason, spread, targets, trajectory } from "../../../entities/run-sheet/trial";
 import { diffRunSheet, formatClock } from "../../../entities/run-sheet/run-sheet";
 import { reviewedSheet } from "../../../entities/run-sheet/execution";
-import { restDays } from "../../../entities/roast-log/maths";
+import { dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
 import "./trial-comparison.css";
 
 const shown = (value: number | null | undefined) => value == null ? "—" : String(+value.toFixed(2));
@@ -12,6 +13,24 @@ const clock = (value: number | null | undefined) => value == null ? "—" : form
 function duration(seconds: number) {
   const [whole, fraction] = shown(seconds).split(".");
   return formatClock(Number(whole)) + (fraction ? "." + fraction : "");
+}
+
+/** What was typed in, confirmed or not. Only for showing in grey: every
+ * calculation here still reads targets(), which keeps confirmed values only. */
+function recorded(r: RoastRecord) {
+  const positive = (value: number | null | undefined) => value != null && value > 0 ? value : null;
+  const dryEnd = r.dryEndConflict ? null : positive(r.dryEndSeconds);
+  const fc = positive(r.firstCrackSeconds), drop = positive(r.dropSeconds);
+  const ordered = (dryEnd == null || fc == null || dryEnd < fc) &&
+    (drop == null || ((fc == null || fc < drop) && (dryEnd == null || dryEnd < drop)));
+  const loss = weightLossFraction(positive(r.chargeGrams), positive(r.roastedGrams));
+  return {
+    dryEndSeconds: ordered ? dryEnd : null, firstCrackSeconds: ordered ? fc : null, dropSeconds: ordered ? drop : null,
+    maillardSeconds: ordered && dryEnd != null && fc != null ? fc - dryEnd : null,
+    developmentSeconds: ordered && fc != null && drop != null ? drop - fc : null,
+    firstCrackTempC: positive(r.firstCrackTempC), dropTempC: positive(r.dropTempC), chargeC: positive(r.chargeC),
+    weightLossPct: loss == null ? null : loss * 100,
+  };
 }
 
 function sample(r: RoastRecord) {
@@ -28,10 +47,13 @@ function sample(r: RoastRecord) {
   const deviations = real(r) && reviewedSheet(e) && r.rows.length && r.sourceRows.length && r.sheet?.machine
     ? diffRunSheet(r.sourceRows, r.rows, r.sheet.machine.controls.map(c => ({ id: c.id, label: c.name }))).changes.length
     : null;
-  return { r, t, trace: trajectory(r), gain, rest, context, execution, deviations,
+  const raw = recorded(r);
+  const rawGain = raw.dropTempC != null && raw.firstCrackTempC != null ? raw.dropTempC - raw.firstCrackTempC : null;
+  return { r, t, raw, rawGain, trace: trajectory(r), gain, rest, context, execution, deviations,
     score: real(r) && r.cuppedOn && rest != null ? r.score : null };
 }
 type Sample = ReturnType<typeof sample>;
+type Cell = { node: ReactNode; empty: boolean };
 type Metric = [string, (s: Sample) => number | null | undefined, ("s" | "°C" | "%" | "points")];
 
 const metrics: Metric[] = [
@@ -47,12 +69,12 @@ const metrics: Metric[] = [
   ["Cupping score", s => s.score, "points"],
 ];
 
-function Repeatability({ group, points }: { group: Sample[]; points: number[] }) {
-  if (group.length < 2) return <p>Tick at least one other roast of this same plan to see how consistent they are. Both need Followed the plan, the same roaster size and goal, and controls checked on the Roasters page.</p>;
+function Repeatability({ group, points, leftOut }: { group: Sample[]; points: number[]; leftOut: string[] }) {
   const rests = new Set(group.filter(s => s.score != null).map(s => s.rest));
   const rows: Metric[] = [...metrics, ...points.map((bt): Metric => ["Time to " + bt + " °C", s => s.trace.valid.get(bt), "s"])];
   return <details open>
     <summary>How consistent · {group.length} matching roasts</summary>
+    {leftOut.map(line => <p key={line}>{line}</p>)}
     <p>Uses the ticked roasts with the same setup, goal and plan. Each line only uses Exact readings. Spread is how far a roast usually lands from the average. Some of it can come from batch order in a session.</p>
     <div className="trial-scroll"><table>
       <thead><tr>{["Measure", "Roasts", "Average", "Low–high", "Range", "Spread"].map(x => <th key={x}>{x}</th>)}</tr></thead>
@@ -71,9 +93,69 @@ function Repeatability({ group, points }: { group: Sample[]; points: number[] })
 export function TrialComparison({ roast, others }: { roast: RoastRecord; others: RoastRecord[] }) {
   const records = [roast, ...others];
   const samples = records.map(r => ({ ...sample(r), reason: repeatReason(roast, r) }));
+  // A roast with its own problem shows that problem, not the base roast's.
+  const leftOut = new Map<string, string[]>();
+  for (const s of samples) {
+    const reason = repeatReason(s.r, s.r) ?? s.reason;
+    if (reason !== null) leftOut.set(reason, [...leftOut.get(reason) ?? [], s.r.number]);
+  }
   const points = gridFor(records);
   const group = samples.filter(s => s.reason === null);
   const heading = (title: string) => <thead><tr><th>{title}</th>{records.map(r => <th key={r.id}>{r.number}</th>)}</tr></thead>;
+  const value = (confirmed: number | null | undefined, typed: number | null | undefined, show: (v: number) => string): Cell =>
+    confirmed != null ? { node: show(confirmed), empty: false }
+      : typed != null ? { node: <span className="unconfirmed" title="Not confirmed">{show(typed)}</span>, empty: false }
+        : { node: "—", empty: true };
+  const text = (shownText: string): Cell => ({ node: shownText, empty: shownText === "—" });
+  const m = (seconds: number) => formatClock(seconds);
+  const groups: [string, [string, (s: typeof samples[number]) => Cell][]][] = [
+    ["How it was roasted", [
+      ["Session", s => text(s.context || "—")],
+      ["Followed the plan", s => text([s.execution, s.r.evidence?.program,
+        earlySteps(s.r.sourceRows, s.t.firstCrackTempC).length ? "FC came early, check steps" : ""].filter(Boolean).join(" · "))],
+      ["Steps changed", s => text(shown(s.deviations))],
+      ["Goal", s => text(s.r.sheet?.objective?.label ?? "—")],
+      ["Charge BT · °C", s => value(real(s.r) && s.r.evidence?.states.chargeC === "CONFIRMED" ? s.r.chargeC : null, s.raw.chargeC, v => shown(v))],
+    ]],
+    ["Timeline · m:ss", [
+      ["Drying", s => value(s.t.dryEndSeconds, s.raw.dryEndSeconds, m)],
+      ["Maillard", s => value(s.t.maillardSeconds, s.raw.maillardSeconds, m)],
+      ["First crack", s => value(s.t.firstCrackSeconds, s.raw.firstCrackSeconds, m)],
+      ["Development", s => value(s.t.developmentSeconds, s.raw.developmentSeconds, m)],
+      ["Drop", s => value(s.t.dropSeconds, s.raw.dropSeconds, m)],
+    ]],
+    ["Temperatures · °C", [
+      ["First crack BT", s => value(s.t.firstCrackTempC, s.raw.firstCrackTempC, v => shown(v))],
+      ["BT rise after FC", s => value(s.gain, s.rawGain, v => shown(v))],
+      ["Drop BT", s => value(s.t.dropTempC, s.raw.dropTempC, v => shown(v))],
+    ]],
+    ["Result", [
+      ["DTR · %", s => {
+        const dtr = (fc: number | null, drop: number | null) => { const f = dtrFraction(fc, drop); return f == null ? null : f * 100; };
+        return value(dtr(s.t.firstCrackSeconds, s.t.dropSeconds), dtr(s.raw.firstCrackSeconds, s.raw.dropSeconds), v => v.toFixed(1));
+      }],
+      ["Weight loss · %", s => value(s.t.weightLossPct, s.raw.weightLossPct, v => shown(v))],
+      ["Agtron · bean / ground", ({ r }) => {
+        const parts = (["bean", "ground"] as const).map(k => value(real(r) && r.evidence?.states[k] === "CONFIRMED" ? r.colour[k] : null, r.colour[k], v => shown(v)));
+        return { node: <>{parts[0]!.node} / {parts[1]!.node}</>, empty: parts.every(p => p.empty) };
+      }],
+      ["Cupping score · points", s => text(shown(s.score))],
+      ["Rest days", s => text(shown(s.rest))],
+      ["Tasting", s => text(real(s.r) ? s.r.verdict ?? "—" : "—")],
+    ]],
+  ];
+  const empty: string[] = [];
+  const tables = groups.map(([title, rows]) => {
+    const filled = rows.map(([name, read]) => [name, samples.map(read)] as const).filter(([name, cells]) => {
+      if (cells.every(c => c.empty)) { empty.push(name.split(" · ")[0]!); return false; }
+      return true;
+    });
+    return filled.length === 0 ? null : <div className="trial-scroll" key={title}><table>
+      {heading(title)}
+      <tbody>{filled.map(([name, cells]) => <tr key={name}><th scope="row">{name}</th>
+        {cells.map((c, i) => <td key={samples[i]!.r.id}>{c.node}</td>)}</tr>)}</tbody>
+    </table></div>;
+  });
   const line = (name: string, read: (s: typeof samples[number]) => string) => <tr key={name}><th scope="row">{name}</th>
     {samples.map(s => <td key={s.r.id}>{read(s)}</td>)}</tr>;
   const rising = (s: Sample, bt: number) => {
@@ -100,29 +182,21 @@ export function TrialComparison({ roast, others }: { roast: RoastRecord; others:
   };
   const observedBT = points.filter(bt => samples.some(s => observed(s, bt) !== "—"));
   return <div className="trial-report">
-    <h3>Roast comparison</h3>
-    <p>A dash means missing, not checked, or a different setup. A difference doesn't show the cause on its own. Scroll sideways for more roasts.</p>
-    <p>Same setup means same lot, roaster size, BT probe and controls, with controls checked against the roaster.</p>
-    <div className="trial-scroll"><table>
-      {heading("Outcome")}
-      <tbody>
-        {line("Session", s => s.context || "—")}
-        {line("Followed the plan", s => [s.execution, s.r.evidence?.program,
-          earlySteps(s.r.sourceRows, s.t.firstCrackTempC).length ? "FC came early, check steps" : ""].filter(Boolean).join(" · "))}
-        {line("Steps changed", s => shown(s.deviations))}
-        {line("Actual charge BT · °C", s => real(s.r) && s.r.evidence?.states.chargeC === "CONFIRMED" ? shown(s.r.chargeC) : "—")}
-        {line("Setup", s => compatible(roast, s.r) ? "Same" : "Reference only")}
-        {line("Goal", s => s.r.sheet?.objective?.label ?? "—")}
-        {others.length > 0 && line("How consistent", s => s.reason ?? (group.length > 1 ? "Included" : "Needs another match"))}
-        {metrics.map(([name, read, unit]) => line(name + (unit === "s" ? " · m:ss" : " · " + unit), s =>
-          unit === "s" ? clock(read(s)) : shown(read(s))))}
-        {line("Agtron · bean / ground", ({ r }) => (["bean", "ground"] as const)
-          .map(k => real(r) && r.evidence?.states[k] === "CONFIRMED" ? shown(r.colour[k]) : "—").join(" / "))}
-        {line("Rest days", s => shown(s.rest))}
-        {line("Tasting", s => real(s.r) ? s.r.verdict ?? "—" : "—")}
-      </tbody>
-    </table></div>
-    <Repeatability group={group} points={checkpoints} />
+    {others.length === 0 && samples[0]!.context && <p>Session · {samples[0]!.context}</p>}
+    {others.length > 0 && <>
+      <h3>Roast comparison</h3>
+      <p>Grey values are recorded but not confirmed, so How consistent leaves them out. A dash means nothing was recorded.</p>
+      {tables}
+      {empty.length > 0 && <p className="trial-note">Nothing recorded yet for these roasts: {empty.join(", ")}. Each one shows as a row once a ticked roast has it.</p>}
+      {group.length < 2 && <div className="trial-box">
+        <strong>How consistent · needs 2 matching roasts</strong>
+        {[...leftOut].map(([reason, numbers]) => <p key={reason}>Left out · {reason}: {numbers.join(", ")}</p>)}
+        <p>Roasts match when they follow the same plan with Followed the plan picked, on the same roaster size with the same goal, and the roaster's controls are checked on the Roasters page.</p>
+      </div>}
+      <p className="trial-note">A difference doesn't show the cause on its own. Scroll sideways for more roasts.</p>
+    </>}
+    {group.length >= 2 && <Repeatability group={group} points={checkpoints}
+      leftOut={[...leftOut].map(([reason, numbers]) => `Left out · ${reason}: ${numbers.join(", ")}`)} />}
     <details open={checkpoints.length > 0}>
       <summary>Time to each BT and rate of rise</summary>
       <p>≈ means rough. Rate of rise needs 2 Exact times. It's the average over the whole gap, so it won't match the RoR on the roaster screen at any one moment. A rough time can throw off a short gap.</p>

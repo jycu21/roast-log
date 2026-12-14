@@ -840,7 +840,7 @@ it("blocks unfinished times on both saves and stores Extra readings and long ses
   expect((await api.roastRecord(roast.id)).evidence).toMatchObject({
     observations: [{ seconds: 245, state: "CONFIRMED" }], session: { gapSeconds: 7209 },
   });
-  expect(await screen.findByText("120:09 gap")).toBeInTheDocument();
+  expect(await screen.findByText("Session · 120:09 gap")).toBeInTheDocument();
 });
 
 it("suggests the previous batch on this roaster and saves an edited session without copying its gap or warm-up", async () => {

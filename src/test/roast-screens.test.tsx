@@ -95,7 +95,7 @@ describe("the roast page", () => {
     test.sheet!.experimental = true;
     other.sheet!.objective = { key: "espresso", label: "Espresso" };
     render(<TrialComparison roast={current} others={[test, other]} />);
-    expect(screen.getByRole("row", { name: "How consistent Included Included Different goal" })).toBeInTheDocument();
+    expect(screen.getByText("Left out · Different goal: R-003")).toBeInTheDocument();
     expect(screen.getByText("How consistent · 2 matching roasts")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: "Drop · m:ss 2 9:50.5 9:50–9:51 0:01 0:00.71" })).toBeInTheDocument();
   });
@@ -106,11 +106,36 @@ describe("the roast page", () => {
     renderApp(`/roasts/${first.id}`);
     const other = await screen.findByRole("checkbox", { name: "Compare R-002" });
     await user.click(other);
-    const row = await screen.findByRole("row", { name: "How consistent No linked plan No linked plan" });
-    expect(within(row).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["No linked plan", "No linked plan"]);
-    expect(screen.queryByText(/matching roasts/)).toBeNull();
+    const left = await screen.findByText("Left out · No linked plan: R-001, R-002");
+    expect(screen.getByText("How consistent · needs 2 matching roasts")).toBeInTheDocument();
+    expect(screen.queryByText(/^How consistent · \d+ matching roasts$/)).toBeNull();
     await user.click(other);
-    expect(row).not.toBeInTheDocument();
+    expect(left).not.toBeInTheDocument();
+  });
+
+  it("hides the comparison until another roast is ticked", async () => {
+    const { first } = await setUp();
+    const { rerender } = render(<TrialComparison roast={first} others={[]} />);
+    expect(screen.queryByRole("heading", { name: "Roast comparison" })).toBeNull();
+    expect(screen.queryByText(/^Session ·/)).toBeNull();
+    rerender(<TrialComparison roast={{ ...first, evidence: { ...first.evidence!, session: { id: "14 Dec morning", position: 2, previous: "R-001", gapSeconds: 300 } } }} others={[]} />);
+    expect(screen.getByText("Session · 14 Dec morning · #2 · after R-001 · 5:00 gap")).toBeInTheDocument();
+    expect(screen.queryByText(/^Grey values/)).toBeNull();
+  });
+
+  it("groups the comparison, greys values that aren't confirmed, and folds rows with nothing in them", async () => {
+    const { first, second } = await setUp();
+    render(<TrialComparison roast={first} others={[second]} />);
+    expect(screen.getByText("Grey values are recorded but not confirmed, so How consistent leaves them out. A dash means nothing was recorded.")).toBeInTheDocument();
+    const groups = screen.getAllByRole("table").slice(0, 4).map(table => within(table).getAllByRole("columnheader")[0]!.textContent);
+    expect(groups).toEqual(["How it was roasted", "Timeline · m:ss", "Temperatures · °C", "Result"]);
+    const fc = screen.getByRole("row", { name: "First crack 8:40 8:40" });
+    for (const cell of within(fc).getAllByRole("cell")) expect(cell.querySelector(".unconfirmed")).not.toBeNull();
+    expect(screen.getByRole("row", { name: "Drop BT 201 201" })).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Weight loss · % 13.8 13.8" })).toBeInTheDocument();
+    expect(screen.queryByRole("row", { name: /^Session/ })).toBeNull();
+    expect(screen.queryByRole("row", { name: /^Setup/ })).toBeNull();
+    expect(screen.getByText(/^Nothing recorded yet for these roasts: Session, /)).toBeInTheDocument();
   });
 
   it("deletes a finished roast after asking, and goes back to the log", async () => {
