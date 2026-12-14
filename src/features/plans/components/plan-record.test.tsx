@@ -214,6 +214,12 @@ describe("plan, record, and the lot", () => {
     expect(weights).toHaveStyle({ flex: "1 1 100%" });
     expect(screen.getByText("Only about settings. Times and temperatures you read go in Roast moments.")).toBeInTheDocument();
     const moments = screen.getByRole("region", { name: "Roast moments" });
+    const after = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const how = screen.getByRole("region", { name: "How you roasted it" });
+    expect(how).toContainElement(screen.getByRole("region", { name: "Did you follow the plan" }));
+    expect(within(how).getByRole("heading", { level: 3, name: "Steps you used" })).toBeInTheDocument();
+    expect(after(moments, weights) && after(weights, how)).toBe(true);
+    expect(after(how, screen.getByText("Time at each BT · optional"))).toBe(true);
     for (const label of ["Actual charge BT · °C", "Turning point time", "Turning point BT · °C", "Dry end", "Dry end BT · °C",
       "First crack", "First crack BT · °C", "Drop", "Drop BT · °C"]) expect(within(moments).getByLabelText(label)).toBeInTheDocument();
 

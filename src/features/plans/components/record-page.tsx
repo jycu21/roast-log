@@ -317,12 +317,6 @@ function RecordEditor({
 
       {roast.sheet && <small>{roast.sheet.objective?.label ?? "No goal"} · {roast.sheet.nominalGrams == null
         ? "No set size" : `${roast.sheet.nominalGrams} g size`}{roast.sheet.experimental ? " · Test roast" : ""}</small>}
-      <ScheduleReview mode={review.mode} revision={linked} conflict={differs || exceptions}
-        choose={mode => {
-          if (mode === review.mode) return;
-          setReview(r => ({ ...r, mode, completeManualSheet: false }));
-          setRemaining(false);
-        }} />
       {plan && number_("charge") !== plan.grams && (roast.evidence?.weightReview || number_("charge") !== grams) &&
         <label><input type="checkbox" checked={weightConfirmed} onChange={e => setWeightConfirmed(e.target.checked)} />
           {number_("charge") == null ? "Check the green weight." : `You charged ${number_("charge")} g, but the plan is for ${plan.grams} g.`} Tick to keep this roast on the plan. Leave unticked to look at it later.</label>}
@@ -402,10 +396,6 @@ function RecordEditor({
             </div>
           </section>
           {skipped.length > 0 && <p role="alert">First crack came at or before {skipped.length} pre-FC {skipped.length === 1 ? "step" : "steps"}. Check what you actually did and record any skipped changes. The saved plan stays intact.</p>}
-          <TrialFields review={review} change={setReview}
-            suggested={roast.evidence?.session === undefined && !!session && review.session === session}
-            turn={review.states.turningPointSeconds === "CONFIRMED" ? clock("tp") : null}
-            drop={review.states.dropSeconds === "CONFIRMED" ? clock("drop") : null} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
             <section aria-labelledby="weights-title" className="card" style={{ ...pairCard, flex: "1 1 100%" }}>
               <h2 id="weights-title" style={cardTitle}>Weights</h2>
@@ -434,9 +424,16 @@ function RecordEditor({
       </section>
 
       <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-            <h2 style={cardTitle}>{plan && !differs ? "Plan steps" : "Steps you used"}</h2>
+        <section aria-labelledby="how-title" className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <h2 id="how-title" style={cardTitle}>How you roasted it</h2>
+          <ScheduleReview plain mode={review.mode} revision={linked} conflict={differs || exceptions}
+            choose={mode => {
+              if (mode === review.mode) return;
+              setReview(r => ({ ...r, mode, completeManualSheet: false }));
+              setRemaining(false);
+            }} />
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
+            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>{plan && !differs ? "Plan steps" : "Steps you used"}</h3>
             {plan && <small>Step times are from the plan. Put the actual times in Roast moments.</small>}
             {rows.length > 0 && review.mode === "UNKNOWN" && <small>Settings not known</small>}
           </div>
@@ -509,7 +506,11 @@ function RecordEditor({
               })}
             </div>
           </details>
-        </div>
+        </section>
+        <TrialFields review={review} change={setReview}
+          suggested={roast.evidence?.session === undefined && !!session && review.session === session}
+          turn={review.states.turningPointSeconds === "CONFIRMED" ? clock("tp") : null}
+          drop={review.states.dropSeconds === "CONFIRMED" ? clock("drop") : null} />
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <span style={{ fontSize: 22, fontWeight: 500 }}>Roast notes</span>

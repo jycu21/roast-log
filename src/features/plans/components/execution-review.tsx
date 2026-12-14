@@ -10,13 +10,15 @@ const choices: Record<ExecutionMode, string> = {
   UNKNOWN: "Don't know",
 };
 
-export function ScheduleReview({ mode, choose, revision, conflict }: {
+export function ScheduleReview({ mode, choose, revision, conflict, plain = false }: {
   mode: ExecutionMode;
   choose: (mode: ExecutionMode) => void;
   revision: number | null;
   conflict: boolean;
+  /** Inside another card: no card of its own. */
+  plain?: boolean;
 }) {
-  return <section className="card" aria-label="Did you follow the plan">
+  return <section className={plain ? undefined : "card"} aria-label="Did you follow the plan">
     <strong>{revision === null ? "Settings you used" : `Did you follow plan v${revision}?`}</strong>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBlock: 10 }}>
       {(Object.keys(choices) as ExecutionMode[]).map(key =>
