@@ -1,0 +1,17 @@
+.trial-report { font-size: 14px; min-width: 0; font-variant-numeric: tabular-nums; }
+.trial-report h3 { margin: 4px 0; font-size: 19px; }
+.trial-report p { color: var(--muted); line-height: 1.45; margin: 8px 0 14px; }
+.trial-report summary { cursor: pointer; font-size: 15px; font-weight: 600; padding: 14px 0; }
+.trial-report details { border-top: 1px solid var(--line); }
+.trial-scroll { overflow-x: auto; margin-bottom: 14px; }
+.trial-scroll table { border-spacing: 0; width: 100%; }
+.trial-scroll td, .trial-scroll th { padding: 8px; min-width: 94px; max-width: 240px; text-align: right; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.trial-scroll th:first-child { position: sticky; left: 0; text-align: left; background: var(--card); width: 36%; font-weight: 500; }
+.trial-scroll thead th, .trial-scroll thead th:first-child { background: var(--lime-soft); font-weight: 600; }
+.trial-scroll tbody tr:hover td { background: var(--line-soft); }
+
+@media (max-width: 600px) {
+  .trial-scroll td, .trial-scroll th { font-size: 13px; min-width: 72px; padding: 8px 4px; }
+  .trial-scroll th:first-child { min-width: 88px; max-width: 110px; }
+  .trial-scroll { scrollbar-width: thin; }
+}

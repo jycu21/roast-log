@@ -38,6 +38,8 @@ import {
 
 } from "../lib/record";
 
+import { TrialFields } from "./trial-fields";
+import { earlySteps } from "../../../entities/run-sheet/trial";
 import { Observations, ScheduleReview } from "./execution-review";
 
 const photosOf = async (roastId: string): Promise<StripPhoto[]> =>
@@ -126,7 +128,7 @@ function RecordEditor({
   const [review, setReview] = useState<ExecutionReview>(() => ({
     mode: roast.evidence?.mode ?? "UNKNOWN", states: roast.evidence?.states ?? {},
     observations: roast.evidence?.observations ?? [], sourceRefs: roast.evidence?.sourceRefs,
-    completeManualSheet: roast.evidence?.completeManualSheet,
+    session: roast.evidence?.session, completeManualSheet: roast.evidence?.completeManualSheet,
     method: roast.evidence?.method, program: roast.evidence?.program,
   }));
   const [remaining, setRemaining] = useState(review.mode === "CHANGED");
@@ -154,6 +156,8 @@ function RecordEditor({
   const [notes, setNotes] = useState(roast.notes);
   const [invalid, setInvalid] = useState<readonly Field[]>([]);
   const [photos, setPhotos] = useState<readonly StripPhoto[]>(firstPhotos);
+  const [selectedPhoto, setSelectedPhoto] = useState<string>();
+  const photo = photos.find(p => p.id === selectedPhoto) ?? photos[0];
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -163,6 +167,7 @@ function RecordEditor({
   const clock = (field: Field) => parseClock(values[field]) ?? null;
   const number_ = (field: Field) => parseCharge(values[field]) ?? null;
   const milestones = { dryEndSeconds: clock("dryEnd"), firstCrackSeconds: clock("firstCrack"), dropSeconds: clock("drop") };
+  const skipped = earlySteps(start.rows, review.states.firstCrackTempC === "CONFIRMED" ? number_("fcBT") : null);
   const planned = plan === null ? null : plannedMilestones(start.rows, milestones.firstCrackSeconds);
   const inherited = plan && !differs && roast.evidence?.mode === "FOLLOWED" && review.mode !== "FOLLOWED";
   const shown = plan && !rows.length ? template : rows;
@@ -177,7 +182,7 @@ function RecordEditor({
       const key = keys[field];
       const sourceRefs = { ...r.sourceRefs };
       delete sourceRefs[key];
-      return { ...r, sourceRefs: Object.keys(sourceRefs).length ? sourceRefs : undefined,
+      return { ...r, sourceRefs: r.sourceRefs ? sourceRefs : undefined,
         states: { ...r.states, [key]: !value.trim() ? "UNKNOWN" : r.states[key] === "ESTIMATED" ? "ESTIMATED" : "CONFIRMED" } };
     });
     setValues((current) => ({ ...current, [field]: value }));
@@ -298,7 +303,29 @@ function RecordEditor({
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <aside style={{ flex: "2 1 400px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
-            <PhotoStrip photos={photos} onAdd={(files) => void addPhotos(files)} adding={adding} />
+            <PhotoStrip photos={photos} onAdd={(files) => void addPhotos(files)} adding={adding} onSelect={setSelectedPhoto} />
+            {photo && <details className="photo-check">
+              <summary>Review readings against photo {photos.indexOf(photo) + 1}</summary>
+              <p>Enter readings in the form, then check each value against the selected photo. Leave unreadable fields unknown. This never confirms a run sheet.</p>
+              {(Object.keys(keys) as Field[]).filter(k => values[k].trim()).map(k => {
+                const key = keys[k], ref = "photo:" + photo.id;
+                const linkedPhoto = review.sourceRefs?.[key] === ref;
+                return <label key={key}><span>{labels[k]}<strong>{values[k]}</strong></span>
+                  <select className="in" aria-label={labels[k] + " photo review"}
+                    value={linkedPhoto ? review.states[key] ?? "UNKNOWN" : ""}
+                    onChange={e => {
+                      const state = e.target.value as ExecutionReview["states"][string];
+                      const refs = { ...review.sourceRefs };
+                      if (state === "UNKNOWN") delete refs[key]; else refs[key] = ref;
+                      setReview({ ...review, states: { ...review.states, [key]: state }, sourceRefs: refs });
+                    }}>
+                    <option disabled value="">{review.states[key] === "CONFIRMED" ? "Other source" : "Unchecked"}</option>
+                    <option value="CONFIRMED">Confirmed</option><option value="ESTIMATED">Estimated</option>
+                    <option value="UNKNOWN">Unknown</option>
+                  </select>
+                </label>;
+              })}
+            </details>}
             <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 6px 6px" }}>
               <h2 style={cardTitle}>At the drop</h2>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 }}>
@@ -346,6 +373,9 @@ function RecordEditor({
               </div>
             </div>
           </div>
+          {skipped.length > 0 && <p role="alert">First crack came at or before {skipped.length} pre-FC {skipped.length === 1 ? "step" : "steps"}. Check what you actually did and record any skipped changes. The saved plan stays intact.</p>}
+          <TrialFields review={review} change={setReview} turn={review.states.turningPointSeconds === "CONFIRMED" ? clock("tp") : null}
+            drop={review.states.dropSeconds === "CONFIRMED" ? clock("drop") : null} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
             <div className="card" style={pairCard}>
               <h2 style={cardTitle}>Weigh</h2>
@@ -402,7 +432,13 @@ function RecordEditor({
                 : null}
           />
           {plan && changing && !differs && <small>Edit the changed instructions above, or add a known setting with its observed BT or time below.</small>}
+          <h3 style={{ margin: 0, fontSize: 16 }}>Observations</h3>
           <Observations review={review} change={next => {
+            // Independent BT times and their sources do not change execution attestation.
+            const interventions = (e: ExecutionReview) => e.observations.filter(o =>
+              o.stepId != null || o.controlId != null || o.value != null);
+            const before = interventions(review), after = interventions(next);
+            if (before.length === after.length && before.every((o, i) => o === after[i])) return setReview(next);
             setRemaining(false);
             setReview({ ...next, mode: next.mode === "FOLLOWED" ? "PARTIAL" : next.mode });
           }} controls={controls} steps={start.rows} />

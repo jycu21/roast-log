@@ -252,7 +252,7 @@ const toSummary = (row: RoastRow): RoastSummary => {
   const realCompleted = row.real_source === 1 && ["RESTING", "READY", "CUPPED"].includes(row.status);
   const targets = confirmedTargets(measurements, realCompleted);
   return {
-    ...measurements,
+    ...measurements, realCompleted,
     id: row.roast_id,
     sheet: row.sheet_json ? SheetContextSchema.parse(JSON.parse(row.sheet_json)) : undefined,
     intendedGrams: row.intended_grams,
@@ -600,6 +600,7 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       if (review?.completeManualSheet && (!fields.rows.length || linked || mode !== "PARTIAL"))
         throw new RoastBookError("INVALID_ACTION", "Confirm only a manually entered sheet.");
       const evidence = ExecutionEvidenceSchema.parse({
+        session: review?.session === undefined ? previous?.session : review.session,
         method: review?.method, program: review?.method === "PROGRAM" ? review.program : undefined,
         version: 1, mode, states: { ...previous?.states, ...review?.states },
         observations: review?.observations ?? previous?.observations ?? [],

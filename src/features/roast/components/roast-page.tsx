@@ -14,6 +14,8 @@ import { chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phase
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import { useCanEdit } from "../../../shared/session/can-edit";
+import { TrialComparison } from "./trial-comparison";
+import { sameBatch as inBatch, compatible } from "../../../entities/run-sheet/trial";
 import { SettingsChart } from "./settings-chart";
 
 const load = (roastId: string) => async () => {
@@ -108,15 +110,16 @@ function RoastView({
     const last = lastStepSeconds(rows, firstCrack);
     return last === null ? null : last + 30;
   };
+  const overlays = Object.values(compared).filter(r => compatible(roast, r) && reviewedSheet(r.evidence));
   const end = chartEnd([
     roast.dropSeconds, pastLast(roast.rows, roast.firstCrackSeconds), pastLast(planned ?? [], roast.firstCrackSeconds),
-    ...Object.values(compared).flatMap((r) => [r.dropSeconds, pastLast(r.rows, r.firstCrackSeconds)]),
+    ...overlays.flatMap((r) => [r.dropSeconds, pastLast(r.rows, r.firstCrackSeconds)]),
   ]);
   const unplaced = unplacedSteps(roast.rows, roast.firstCrackSeconds) + unplacedSteps(planned ?? [], roast.firstCrackSeconds)
-    + Object.values(compared).reduce((total, r) => total + unplacedSteps(r.rows, r.firstCrackSeconds), 0);
+    + overlays.reduce((total, r) => total + unplacedSteps(r.rows, r.firstCrackSeconds), 0);
   const sheetDiff = !complete || roast.sourceKind === null || roast.sourceKind === "BLANK"
     ? null : diffRunSheet(roast.sourceRows, roast.rows, columns, { firstCrackSeconds: roast.firstCrackSeconds });
-  const sameBatch = lotRoasts.filter((r) => r.roasterId === roast.roasterId && r.chargeGrams === roast.chargeGrams);
+  const sameBatch = lotRoasts.filter(r => inBatch(roast, r));
   const planSearch = { lotId: roast.lotId, ...(roast.chargeGrams === null ? {} : { grams: roast.chargeGrams }), ...(roast.roasterId === null ? {} : { roasterId: roast.roasterId }) };
   const profileButton = (primary: boolean) => (
     <button type="button" className={primary ? "btn" : "btn2"} disabled={roast.savedAsProfile} style={primary ? { alignSelf: "flex-start" } : undefined}
@@ -210,7 +213,7 @@ function RoastView({
             </small>
             {evidence?.observations.map((o, i) => <small key={i} style={{ gridColumn: "span 3" }}>
               {[controls.find(c => c.id === o.controlId)?.name ?? o.controlId, o.value, o.btC == null ? null : bt(o.btC),
-                o.seconds == null ? null : clockText(o.seconds), o.state.toLowerCase(), o.source].filter(v => v != null).join(" · ")}
+                o.crossing?.toLowerCase(), o.seconds == null ? null : clockText(o.seconds), o.state.toLowerCase(), o.source].filter(v => v != null).join(" · ")}
             </small>)}
           </div>
         </div>
@@ -248,7 +251,7 @@ function RoastView({
             controls={controls}
             roast={roast}
             planned={planned}
-            compared={Object.values(compared)}
+            compared={overlays}
             milestones={roast}
             end={end}
           />}
@@ -298,15 +301,16 @@ function RoastView({
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
           <h2 style={h2Style}>This lot</h2>
           <span style={{ fontSize: 14, color: "var(--muted)" }}>
-            Showing {[roast.roasterName, roast.chargeGrams === null ? null : `${roast.chargeGrams} g`].filter(Boolean).join(" · ")} roasts. Select roasts to compare.
+            Showing {[roast.roasterName, roast.sheet?.slotId ? "same calibration slot" : roast.chargeGrams === null ? null : `${roast.chargeGrams} g`].filter(Boolean).join(" · ")} roasts. Select roasts to compare.
           </span>
         </div>
+        {!roast.sheet?.slotId && <small>Unassigned · equal weights are shown for context only.</small>}
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse" }}>
             <thead>
               <tr>
                 <th className="th" style={{ width: 44 }}><span className="vh">Compare</span></th>
-                {["Roast", "Charge", "FC", "Drop", "DTR", "Loss", "SCA", "Rested"].map((h) => <th key={h} className="th">{h}</th>)}
+                {["Roast", "Actual g", "Charge", "FC", "Drop", "DTR", "Loss", "SCA", "Rested"].map((h) => <th key={h} className="th">{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -323,6 +327,7 @@ function RoastView({
                     <td className="td" style={{ fontWeight: 600 }}>
                       {self ? `${other.number} · this` : <Link to="/roasts/$roastId" params={{ roastId: other.id }}>{other.number}</Link>}
                     </td>
+                    <td className="td">{other.chargeGrams ?? BLANK}</td>
                     <td className="td">{other.chargeC ?? BLANK}</td>
                     <td className="td">{clockText(other.firstCrackSeconds)}</td>
                     <td className="td">{clockText(other.dropSeconds)}</td>
@@ -336,6 +341,7 @@ function RoastView({
             </tbody>
           </table>
         </div>
+        <TrialComparison roast={roast} others={Object.values(compared)} />
         <p style={{ margin: 0, ...muted }}>One cupping per roast. Scores can move 1–2 points between sessions, so treat small gaps as noise.</p>
       </section>
 

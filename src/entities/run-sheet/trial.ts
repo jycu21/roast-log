@@ -1,0 +1,163 @@
+import type { Observation, RoastRecord, RoastSummary, RunSheetRow } from "../../shared/api/contracts";
+import { confirmedTargets } from "./checkpoint-evidence";
+import { checkpointTemperatures, preCrackSteps } from "./checkpoint-grid";
+import { changedInstructions, reviewedSheet } from "./execution";
+import { heldSetting, milestoneOf } from "./run-sheet";
+
+export const observationBT = [130, 150, 165, 175, 185, 195];
+const gridBT = checkpointTemperatures({ pattern: "5-058", startC: 130, endC: 198 });
+
+export const real = (r: RoastSummary) => !r.draft && r.realCompleted === true;
+export const targets = (r: RoastSummary) => confirmedTargets(r, real(r));
+
+export function sameBatch(a: RoastSummary, b: RoastSummary) {
+  if (a.id === b.id) return true;
+  if (a.draft || b.draft || !a.roasterId || a.roasterId !== b.roasterId || a.lotId !== b.lotId) return false;
+  const slot = a.sheet?.slotId;
+  if (slot || b.sheet?.slotId) return !!slot && slot === b.sheet?.slotId;
+  // Descriptive legacy view only. No implied calibration.
+  return a.chargeGrams != null && a.chargeGrams === b.chargeGrams;
+}
+
+export function compatible(a: RoastSummary, b: RoastSummary) {
+  const m = a.sheet?.machine, n = b.sheet?.machine;
+  return sameBatch(a, b) && !!a.sheet?.slotId && !!m?.verified && !!n?.verified && !!m.btProbe &&
+    m.btProbe === n.btProbe && a.sheet.configRevision === b.sheet?.configRevision &&
+    m.controls.length === n.controls.length && m.controls.every(c => n.controls.some(d => c.id === d.id && c.unit === d.unit));
+}
+
+/** A conflicting or impossible crossing stays visible for correction, outside calculations. */
+export function progression(observations: readonly Observation[], turn?: number | null, drop?: number | null) {
+  const times = new Map<number, Set<number>>();
+  const estimates = new Map<number, number>();
+  for (const o of observations) {
+    if (o.crossing !== "RISING" || o.btC == null || o.seconds == null) continue;
+    if (o.state === "ESTIMATED") { estimates.set(o.btC, o.seconds); continue; }
+    const group = times.get(o.btC) ?? new Set<number>();
+    group.add(o.seconds);
+    times.set(o.btC, group);
+  }
+  const valid = new Map<number, number>(), conflicts = new Set<number>();
+  for (const [bt, values] of times) {
+    const [time] = values;
+    if (values.size !== 1 || time == null || time <= (turn ?? 0) || bt <= 0 || (drop != null && time > drop))
+      conflicts.add(bt);
+    else valid.set(bt, time);
+  }
+  const ordered = [...valid].sort(([a], [b]) => a - b);
+  // Check both sides of each crossing, including non-adjacent inversions.
+  let latest = -Infinity, earliest = Infinity;
+  for (let i = 0; i < ordered.length; i++) {
+    const [a, start] = ordered[i]!, [b, end] = ordered[ordered.length - 1 - i]!;
+    if (start <= latest) conflicts.add(a);
+    if (end >= earliest) conflicts.add(b);
+    latest = Math.max(latest, start);
+    earliest = Math.min(earliest, end);
+  }
+  for (const bt of conflicts) valid.delete(bt);
+  // Only the named endpoints contribute. Never fill a missing standard interval.
+  function average(fromC: number, toC: number) {
+    const start = valid.get(fromC), end = valid.get(toC);
+    if (start == null || end == null || end <= start || toC <= fromC) return null;
+    return (toC - fromC) * 30 / (end - start);
+  }
+  return { valid, estimates, conflicts, average };
+}
+
+export function trajectory(r: RoastSummary) {
+  const e = real(r) ? r.evidence : null;
+  return progression(e?.observations ?? [], e?.states.turningPointSeconds === "CONFIRMED" ? r.turningPointSeconds : null,
+    e?.states.dropSeconds === "CONFIRMED" ? r.dropSeconds : null);
+}
+
+export function gridFor(records: readonly RoastRecord[]) {
+  const points = new Set(gridBT);
+  for (const r of records) {
+    if (r.sheet?.checkpoints) for (const c of checkpointTemperatures(r.sheet.checkpoints)) points.add(c);
+    for (const row of [...r.sourceRows, ...r.rows]) if (row.time.kind === "BT") points.add(row.time.c);
+    for (const o of r.evidence?.observations ?? []) if (o.crossing === "RISING" && o.btC != null) points.add(o.btC);
+  }
+  return [...points].sort((a, b) => a - b);
+}
+
+export function earlySteps(rows: readonly RunSheetRow[], fc: number | null) {
+  const before = preCrackSteps(rows);
+  return rows.filter(({ time, id }) => fc != null && before.has(id) &&
+    ((time.kind === "BT" && time.c >= fc) || (time.kind === "WINDOW" && time.high >= fc)));
+}
+
+/** Effective reviewed instructions only. Never forward-fill sparse observations
+ * or place an elapsed cue, window or FC-relative instruction on a BT axis. */
+export function controlsAt(r: RoastRecord, c: number) {
+  const machine = r.sheet?.machine;
+  if (!real(r) || !reviewedSheet(r.evidence) || !machine?.verified || !machine.btProbe || !r.rows.length) return null;
+  const t = targets(r);
+  if (r.evidence?.weightReview || r.rows.some(row => row.time.kind === "BT" && row.time.probe !== machine.btProbe)) return null;
+  if ((t.firstCrackTempC != null && c >= t.firstCrackTempC) || (t.dropTempC != null && c >= t.dropTempC)) return null;
+  let last = -1;
+  for (const [i, row] of r.rows.entries()) {
+    const cue = row.time;
+    if (i === 0 && (cue.kind === "CHARGE" || (cue.kind === "CLOCK" && cue.seconds === 0))) { last = i; continue; }
+    if (cue.kind !== "BT" || cue.probe !== machine.btProbe) break;
+    if (cue.c > c) break;
+    if (milestoneOf(row) === "DROP" || milestoneOf(row) === "FIRST_CRACK") return null;
+    last = i;
+    if (cue.c === c) break;
+  }
+  if (last < 0) return null;
+  const here = r.rows[last]!.time;
+  const next = r.rows[last + 1]?.time;
+  if (!(here.kind === "BT" && here.c === c) &&
+      !(next?.kind === "BT" && next.probe === machine.btProbe && next.c > c) &&
+      !((next?.kind === "FC" || (next?.kind === "EVENT" && next.event === "FIRST_CRACK")) && t.firstCrackTempC != null))
+    return null;
+  return machine.controls.map(ctrl => heldSetting(r.rows, last, ctrl.id));
+}
+
+// Repeated plans are separate immutable revisions. Match reviewed instructions
+// semantically, ignoring per-copy row IDs and editor display preferences.
+function reference(r: RoastRecord) {
+  const e = r.evidence;
+  if (!real(r) || !r.planId || e?.mode !== "FOLLOWED" || e.weightReview || !r.rows.length ||
+      e.plannedChargeC == null || e.planRevision == null || !r.sourceRows.length || changedInstructions(r.sourceRows, r.rows) ||
+      earlySteps(r.rows, targets(r).firstCrackTempC).length) return null;
+  return JSON.stringify([e.plannedChargeC, e.method, e.program, r.sheet?.objective?.key, r.sheet?.maxDropC, r.sheet?.notes,
+    r.sourceRows.map(row => [row.time, milestoneOf(row), row.targetC, row.targetSeconds, row.watchFor, row.stage,
+      Object.entries(row.settings).filter(([, v]) => v != null).sort(([a], [b]) => a.localeCompare(b))])]);
+}
+
+export function repeats(records: readonly RoastRecord[]) {
+  const first = records[0];
+  if (!first) return [];
+  const key = reference(first);
+  return key ? records.filter(r => compatible(first, r) && reference(r) === key) : [];
+}
+
+export function spread(values: readonly (number | null | undefined)[]) {
+  const xs = values.filter((x): x is number => x != null && Number.isFinite(x));
+  if (xs.length < 2) return null;
+  const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
+  return { n: xs.length, mean, low: Math.min(...xs), high: Math.max(...xs),
+    sd: Math.sqrt(xs.reduce((sum, x) => sum + (x - mean) ** 2, 0) / (xs.length - 1)) };
+}
+
+export function evidenceCounts(records: readonly RoastSummary[]) {
+  const rows = records.filter(real);
+  const count = (test: (r: RoastSummary) => boolean) => {
+    const eligible = rows.filter(test);
+    return { n: eligible.length, lots: new Set(eligible.map(r => r.lotId)).size,
+      sessions: new Set(eligible.map(r => r.evidence?.session?.id).filter(Boolean)).size };
+  };
+  return [
+    ["First crack BT", count(r => targets(r).firstCrackTempC != null), "Confirm FC temperature"],
+    ["Drying", count(r => targets(r).dryEndSeconds != null), "Confirm dry end"],
+    ["Maillard", count(r => targets(r).maillardSeconds != null), "Confirm dry end and FC"],
+    ["Development", count(r => targets(r).developmentSeconds != null), "Confirm FC and drop"],
+    ["Weight loss", count(r => targets(r).weightLossPct != null), "Confirm both weights"],
+    ["Rising BT", count(r => trajectory(r).valid.size > 0), "Confirm a rising crossing"],
+    ["Control observations", count(r => compatible(r, r) && !!r.evidence?.observations.some(o =>
+      o.state === "CONFIRMED" && o.value != null && r.sheet?.machine?.controls.some(c => c.id === o.controlId) &&
+      (o.seconds != null || (o.btC != null && o.crossing === "RISING")))), "Record a setting with time or rising BT in a verified slot"],
+    ["Dated scores", count(r => r.cuppedOn != null && r.score != null), "Record a tasting when available"],
+  ] as const;
+}

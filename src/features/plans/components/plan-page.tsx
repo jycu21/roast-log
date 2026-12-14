@@ -11,7 +11,7 @@ import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../..
 import { useCanEdit } from "../../../shared/session/can-edit";
 import { reviewedSheet } from "../../../entities/run-sheet/execution";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
-import { PATTERN_LABEL, projectCheckpoints } from "../../../entities/run-sheet/checkpoint-grid";
+import { PATTERN_LABEL, preCrackSteps, projectCheckpoints } from "../../../entities/run-sheet/checkpoint-grid";
 import "./plan-editor.css";
 import { changeCountLine, changeLines, diffRunSheet } from "../../../entities/run-sheet/run-sheet";
 import { formatDay, lotTitle, parseDay } from "../../../entities/roast-log/display";
@@ -176,7 +176,7 @@ function PlanEditor({
   // The checkpoint grid: opt-in only; it projects reference holds and never edits steps until a setting is typed into one.
   const savedGrid = plan?.sheet?.checkpoints;
   const [checkpoints, setCheckpoints] = useState<CheckpointGrid | undefined>(savedGrid ?? undefined);
-  const [gridPattern, setGridPattern] = useState<CheckpointGrid["pattern"]>(savedGrid?.pattern ?? "05");
+  const [gridPattern, setGridPattern] = useState<CheckpointGrid["pattern"]>(savedGrid?.pattern ?? "5-058");
   const [gridStart, setGridStart] = useState(String(savedGrid?.startC ?? 130));
   const [gridEnd, setGridEnd] = useState(String(savedGrid?.endC ?? 198));
   const [gridError, setGridError] = useState<string | null>(null);
@@ -374,6 +374,7 @@ function PlanEditor({
               {[...validation.errors, ...validation.review].map((line, i) => <div key={i} style={validation.errors.includes(line) ? errorStyle : helperStyle}>{line}</div>)}
             </div>
           </>}
+          {typed && preCrackSteps(rows).size > 0 && <p className="plan-notices">BT steps before first crack apply only until FC. If it comes early, skip the remaining pre-FC steps and follow the FC cue.</p>}
           <RunSheetTable manual={typed} probe={roaster.btProbe} columns={columns} rows={rows} onChange={locked ? undefined : setRows} diffs={diff?.rows} catalogue
             checkpointView={typed && !locked ? { grid: checkpoints, changesOnly, maxDropC } : undefined} />
         </div>

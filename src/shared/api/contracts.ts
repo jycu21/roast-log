@@ -2251,6 +2251,7 @@ export type ExecutionMode = z.infer<typeof ExecutionModeSchema>;
 
 // Observations can be sparse. A measured BT has no implied clock position.
 export const ObservationSchema = z.object({
+  crossing: z.enum(["RISING", "FALLING"]).optional(),
   stepId: z.string().min(1).nullable(),
   controlId: z.string().min(1).nullable(),
   value: z.number().nullable(),
@@ -2262,6 +2263,15 @@ export const ObservationSchema = z.object({
   .refine(o => o.value === null || o.controlId !== null, "Choose the observed control.");
 export type Observation = z.infer<typeof ObservationSchema>;
 export const ExecutionReviewSchema = z.object({
+  // Operator-entered only. Legacy timestamps may be entry times.
+  session: z.object({
+    id: z.string().trim().max(120).optional(),
+    position: z.number().int().positive().optional(),
+    previous: z.string().trim().max(120).optional(),
+    gapSeconds: z.number().int().nonnegative().optional(),
+    previousDropC: z.number().positive().optional(),
+    soak: z.string().trim().max(500).optional(),
+  }).nullable().optional(),
   mode: ExecutionModeSchema,
   states: z.record(z.string(), FieldStateSchema),
   observations: z.array(ObservationSchema),
@@ -2335,6 +2345,7 @@ export const SaveRoastedWeightRequestSchema = z.object({
   requestId: RequestId.optional(), revision: Revision.optional(), roastedGrams: GramsSchema.nullable() });
 
 export const RoastSummarySchema = z.object({
+  realCompleted: z.boolean().optional(),
   sheet: SheetContextSchema.optional(),
   intendedGrams: GramsSchema.nullable().optional(),
   ...AdditionalMeasurements,

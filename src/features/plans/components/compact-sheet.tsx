@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import type { Plan, Roaster } from "../../../shared/api/contracts";
 import { validateManualSheet } from "../../../entities/run-sheet/manual-sheet";
 import { MILESTONE_LABEL, formatClock, formatSheetTime, heldSetting, milestoneOf } from "../../../entities/run-sheet/run-sheet";
-import { PATTERN_LABEL, projectCheckpoints } from "../../../entities/run-sheet/checkpoint-grid";
+import { PATTERN_LABEL, preCrackSteps, projectCheckpoints } from "../../../entities/run-sheet/checkpoint-grid";
 import "./compact-sheet.css";
 
 export function CompactSheet({ plan, lot, roaster, close }: {
@@ -16,7 +16,7 @@ export function CompactSheet({ plan, lot, roaster, close }: {
     root.inert = true;
     return () => { root.inert = wasInert; };
   }, []);
-  const [changesOnly, setChangesOnly] = useState(false);
+  const [changesOnly, setChangesOnly] = useState(true);
   const viewName = useId();
   const sheet = plan.sheet;
   const machine = sheet?.machine ?? roaster;
@@ -37,8 +37,18 @@ export function CompactSheet({ plan, lot, roaster, close }: {
   const grid = sheet?.checkpoints;
   const projection = grid ? projectCheckpoints(plan.rows, grid, machine.btProbe ?? "BT", limit ?? null) : null;
   const all = projection?.rows ?? plan.rows;
-  const hidden = changesOnly && projection ? projection.passiveIds : null;
-  const shown = all.flatMap((row, i) => (hidden?.has(row.id) ? [] : [i]));
+  // Only simplify the read-only copy. Retain events, cues, explicit
+  // limits and targets, including a repeat that could reset after FC.
+  const preFC = preCrackSteps(all);
+  const hidden = new Set<string>();
+  all.forEach((row, i) => {
+    if (!changesOnly || i === 0 || row.time.kind !== "BT" || milestoneOf(row) ||
+        row.stage || row.watchFor || row.targetC != null || row.targetSeconds != null) return;
+    if (Object.entries(row.settings).every(([id, value]) =>
+      value == null || ((!preFC.size || preFC.has(row.id)) && heldSetting(all, i - 1, id) === value))) hidden.add(row.id);
+  });
+  const canFilter = !!grid || all.some(r => r.time.kind === "BT");
+  const shown = all.flatMap((row, i) => (hidden.has(row.id) ? [] : [i]));
   const span = controls.length + 2;
 
   const body = shown.map((i, k) => {
@@ -50,6 +60,7 @@ export function CompactSheet({ plan, lot, roaster, close }: {
     return (
       <tr key={row.id} className={[mark === "DROP" && "drop-step", virtual && "cp-row"].filter(Boolean).join(" ") || undefined}>
         <td>{mark === "DROP" && <strong>Drop · </strong>}{virtual && <span className="vh">Checkpoint </span>}{formatSheetTime(row.time)}
+          {preFC.has(row.id) && <small className="before-fc">Before FC only</small>}
           {drumStep && <small>{drum.name} {heldSetting(all, i, drum.id) ?? "?"} {drum.unit}</small>}</td>
         {controls.map(c => {
           const own = row.settings[c.id];
@@ -80,19 +91,20 @@ export function CompactSheet({ plan, lot, roaster, close }: {
           · Probe {machine.btProbe ?? "unverified"}
           {constant && <span> · {drum.name} {initial}{drum.unit === "level" ? "" : " " + drum.unit}</span>}
           {grid && <><br />Grid {grid.startC}–{grid.endC} °C · {PATTERN_LABEL[grid.pattern]}</>}</p>
-        {projection && <div className="sheet-filter">
+        {canFilter && <div className="sheet-filter">
           <div role="radiogroup" aria-label="Show steps">
             <label><input type="radio" name={viewName} checked={!changesOnly} onChange={() => setChangesOnly(false)} /> All checkpoints</label>
             <label><input type="radio" name={viewName} checked={changesOnly} onChange={() => setChangesOnly(true)} /> Changes only</label>
           </div>
         </div>}
-        {projection && <p className="sheet-shown" aria-live="polite">
+        {canFilter && <p className="sheet-shown" aria-live="polite">
           {changesOnly ? `Changes only · ${all.length - shown.length} hold rows hidden` : "All checkpoints shown"}</p>}
         {projection && projection.notices.length > 0 && <ul className="sheet-notices">
           {projection.notices.map((line, i) => <li key={i}>{line}</li>)}</ul>}
         <table>
           <thead>
             {limit != null && <tr><th className="hard-limit" colSpan={span}>Drop by {limit} °C even if the target time comes later.</th></tr>}
+            {preFC.size > 0 && <tr><th className="fc-rule" colSpan={span}><strong>Early first crack</strong> · Skip remaining pre-FC steps. Follow the FC cue. “Hold” keeps the last setting actually used.</th></tr>}
             <tr><th>Trigger</th>{controls.map(c => <th key={c.id}>{header(c.id, c.name)}<small>{c.unit}</small></th>)}<th>Target</th></tr>
           </thead>
           <tbody>{body}</tbody>

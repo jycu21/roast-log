@@ -131,11 +131,15 @@ describe("Cloudflare runtime roast book", () => {
     expect(drafted.body).toMatchObject({ draft: true, roastedAt: "2026-12-12T10:14:00+08:00", sourceKind: "PLAN" });
     expect((await call("PUT", `/api/roast-records/${roast.id}/roasted-weight`, { roastedGrams: 1000 })).response.status).toBe(409);
     expect((await call("PUT", `/api/roast-records/${roast.id}/roasted-weight`, { roastedGrams: 862 })).body).toMatchObject({ roastedGrams: 862 });
+    const crossing = { crossing: "RISING", btC: 165, seconds: 270, state: "CONFIRMED", controlId: null, stepId: null, value: null };
+    const session = { id: "trial", position: 2, gapSeconds: 480, previous: "R-001" };
     const recorded = await call("PUT", `/api/roast-records/${roast.id}`, {
+      revision: ((await call("GET", `/api/roast-records/${roast.id}`)).body as { revision: number }).revision,
+      review: { mode: "UNKNOWN", observations: [crossing], session, states: {} },
       roastedGrams: 862, dropTempC: 201, dryEndSeconds: 292, firstCrackSeconds: 514, dropSeconds: 596, chargeGrams: 1000, chargeC: 214,
       colour: { bean: 69, ground: null }, sourceKind: "PLAN", sourceRows: sheet, rows: [{ ...sheet[0], why: "" }], notes: "", finish: true,
     });
-    expect(recorded.body).toMatchObject({ draft: false, firstCrackSeconds: 514, dropSeconds: 596, colour: { bean: 69, ground: null } });
+    expect(recorded.body).toMatchObject({ draft: false, realCompleted: true, evidence: { observations: [crossing], session }, firstCrackSeconds: 514, dropSeconds: 596, colour: { bean: 69, ground: null } });
     expect((await call("GET", `/api/plans/${plan.id}`)).body).toMatchObject({ roastId: roast.id });
     expect((await call("PUT", `/api/plans/${plan.id}`, { lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: null,
       sourceKind: "BLANK", sourceRoastId: null, sourceRows: [], chargeC: 200, rows: [] })).response.status).toBe(409);

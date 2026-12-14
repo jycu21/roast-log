@@ -7,8 +7,9 @@ export interface StripPhoto {
 }
 
 /** The roast's photos: one large, thumbnails under it, "+" to add more. Tap the large one to zoom. */
-export function PhotoStrip({ photos, onAdd, adding }: { photos: readonly StripPhoto[]; onAdd: (files: File[]) => void; adding: boolean }) {
-  const [index, setIndex] = useState(0);
+export function PhotoStrip({ photos, onAdd, adding, onSelect }: { onSelect?: (id: string) => void; photos: readonly StripPhoto[]; onAdd: (files: File[]) => void; adding: boolean }) {
+  const [selected, setSelected] = useState<string>();
+  const index = Math.max(0, photos.findIndex(p => p.id === selected));
   const [zoomed, setZoomed] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const shown = photos[Math.min(index, photos.length - 1)];
@@ -27,7 +28,7 @@ export function PhotoStrip({ photos, onAdd, adding }: { photos: readonly StripPh
       )}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         {photos.map((photo, i) => (
-          <button key={photo.id} type="button" aria-label={`Photo ${i + 1}`} aria-pressed={i === index} onClick={() => setIndex(i)}
+          <button key={photo.id} type="button" aria-label={`Photo ${i + 1}`} aria-pressed={i === index} onClick={() => { setSelected(photo.id); onSelect?.(photo.id); }}
             style={{ width: 56, height: 42, padding: 0, border: 0, background: "#0E1311", cursor: "pointer", opacity: i === index ? 1 : 0.7, ...(i === index ? { outline: "2px solid var(--ink)", outlineOffset: 2 } : {}) }}>
             <img src={photo.url} alt="" style={{ width: 56, height: 42, objectFit: "cover", display: "block" }} />
           </button>

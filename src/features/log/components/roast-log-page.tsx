@@ -12,6 +12,7 @@ import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
 import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lossText, lotTitle, percentText, scoreText, shortDay } from "../../../entities/roast-log/display";
+import { evidenceCounts } from "../../../entities/run-sheet/trial";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import {
   COLUMNS, SCORE_FILTERS, filterRoasts, nextSort, sortRoasts, totals,
@@ -119,6 +120,19 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
         </Link>
       )}
 
+      <details className="card" style={{ minWidth: 0 }}>
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Evidence for this roaster · {mine.length} finished · {pending} pending</summary>
+        <p style={{ fontSize: 14, color: "var(--muted)" }}>Each row counts real, completed records with the listed evidence. Only named sessions count. These are descriptive counts, not model readiness scores.</p>
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", minWidth: 520, borderCollapse: "collapse" }}>
+            <thead><tr>{["Evidence", "Roasts", "Lots", "Sessions", "What to check"].map(x => <th className="th" key={x}>{x}</th>)}</tr></thead>
+            <tbody>{evidenceCounts(mine).map(([name, count, hint]) => <tr key={name}>
+              <td className="td">{name}</td><td className="td">{count.n} / {mine.length}</td>
+              <td className="td">{count.lots}</td><td className="td">{count.sessions}</td><td className="td">{hint}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </details>
       <section aria-label="Totals" style={{ borderTop: "1.5px solid var(--ink)", padding: "14px 0 4px", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 28 }}>
         {totals(mine).map((total) => (
           <div key={total.label} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>

@@ -121,3 +121,15 @@ export function authoredSteps<T extends RunSheetRow>(projection: Projection<T>, 
   const guides = new Set(projection.rows.filter(row => projection.virtualIds.has(row.id)));
   return edited.filter(row => !guides.has(row));
 }
+
+/** Only explicit FC cues establish a boundary. A BT target alone never does. */
+export function preCrackSteps(rows: readonly RunSheetRow[]) {
+  const boundary = rows.findIndex(r => r.time.kind === "FC" ||
+    (r.time.kind === "EVENT" && r.time.event === "FIRST_CRACK") || milestoneOf(r) === "FIRST_CRACK");
+  const ids = new Set<string>();
+  for (let i = 0; i < boundary; i++) {
+    const row = rows[i]!;
+    if ((row.time.kind === "BT" || row.time.kind === "WINDOW") && milestoneOf(row) !== "DROP") ids.add(row.id);
+  }
+  return ids;
+}

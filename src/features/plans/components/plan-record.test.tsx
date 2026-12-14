@@ -457,7 +457,11 @@ it("authors a manual BT plan, checks the controls and opens its saved read-only 
   const view = within(screen.getByRole("dialog", { name: "Saved run sheet" }));
   expect(view.getByText(/Drop by 208/)).toBeInTheDocument();
   expect(view.getByText(/Check displayed units/).textContent).toBe(notes);
+  expect(view.getByRole("radio", { name: "Changes only" })).toBeChecked();
+  expect(view.queryByText(/168 °C/)).toBeNull();
+  await user.click(view.getByRole("radio", { name: "All checkpoints" }));
   expect(view.getByText(/168 °C/)).toBeInTheDocument();
+  expect(view.getByText(/Early first crack/)).toBeInTheDocument();
   expect(view.getByText(/FC\+1:04/)).toBeInTheDocument();
   expect(view.queryByRole("textbox")).toBeNull();
   await user.click(view.getByRole("button", { name: "Back to plan" }));
@@ -496,4 +500,62 @@ it("turns a guide into a saved BT instruction without saving the other guides", 
   expect(saved.rows).toHaveLength(3);
   expect(saved.rows[1]!.time).toMatchObject({ kind: "BT", c: 178 });
   expect(saved.sheet?.checkpoints).toEqual({ pattern: "5-058", startC: 165, endC: 198 });
+});
+
+
+it("records optional crossings and session context without attesting execution", async () => {
+  const user = userEvent.setup();
+  const { lot, roaster } = await setUp();
+  const roast = await call<RoastRecord>("POST", "/api/roast-records", {
+    planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 500,
+    roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00Z",
+  });
+  const { router } = renderApp(`/roasts/${roast.id}/record`);
+  await user.click(await screen.findByText("Rising BT observations · optional"));
+  await user.type(screen.getByLabelText("165 °C rising seconds"), "270");
+  expect(screen.getByLabelText("165 °C reliability")).toHaveValue("ESTIMATED");
+  await user.selectOptions(screen.getByLabelText("165 °C reliability"), "CONFIRMED");
+  await user.type(screen.getByLabelText("165 °C rising seconds"), "{Backspace}0");
+  expect(screen.getByLabelText("165 °C reliability")).toHaveValue("ESTIMATED");
+  await user.selectOptions(screen.getByLabelText("165 °C reliability"), "CONFIRMED");
+  await user.type(screen.getByLabelText("175 °C rising seconds"), "320");
+  await user.click(screen.getByText("Session context · optional"));
+  await user.type(screen.getByLabelText("Session ID"), "test morning");
+  await user.type(screen.getByLabelText("Batch position"), "3");
+  await user.type(screen.getByLabelText("Previous drop to charge · s"), "480");
+  await user.click(screen.getByRole("button", { name: "Save roast" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${roast.id}`));
+  const result = await call<RoastRecord>("GET", "/api/roast-records/" + roast.id);
+  expect(result).toMatchObject({ chargeC: null, realCompleted: true, rows: [], evidence: {
+    mode: "UNKNOWN", session: { id: "test morning", position: 3, gapSeconds: 480 },
+    observations: [
+      { crossing: "RISING", btC: 165, seconds: 270, state: "CONFIRMED" },
+      { crossing: "RISING", btC: 175, seconds: 320, state: "ESTIMATED" },
+    ],
+  } });
+  expect(await screen.findByText("≈ 5:20")).toBeInTheDocument();
+});
+
+it("attributes an individual historical reading to the selected photo without verifying the plan", async () => {
+  const user = userEvent.setup();
+  const { lot, roaster } = await setUp();
+  const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+    planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 500,
+    roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00Z",
+  });
+  const upload = await app().handle(new Request(`http://local/api/roasts/${draft.id}/attachments?kind=CURVE_SCREENSHOT`, {
+    method: "POST", body: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+    headers: { "content-type": "image/jpeg", "x-artifact-filename": "screen.jpg" },
+  }));
+  expect(upload.status).toBe(200);
+  const { router } = renderApp(`/roasts/${draft.id}/record`);
+  await user.type(await screen.findByLabelText("First crack BT · °C"), "195");
+  await user.click(screen.getByText(/Review readings against photo/));
+  await user.selectOptions(screen.getByLabelText("First crack BT photo review"), "CONFIRMED");
+  await user.click(screen.getByRole("button", { name: "Save roast" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${draft.id}`));
+  const saved = await call<RoastRecord>("GET", "/api/roast-records/" + draft.id);
+  expect(saved.photoId).toBeTruthy();
+  expect(saved).toMatchObject({ chargeC: null, rows: [], firstCrackTempC: 195, dryEndSeconds: null,
+    evidence: { mode: "UNKNOWN", states: { firstCrackTempC: "CONFIRMED" }, sourceRefs: { firstCrackTempC: "photo:" + saved.photoId } } });
 });
