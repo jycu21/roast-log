@@ -9,7 +9,7 @@ import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/po
 import { diffRunSheet, formatSheetTime, milestoneOf, whyLine } from "../../../entities/run-sheet/run-sheet";
 import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
-import { BLANK, clockText, formatDay, lossText, percentText, scoreText } from "../../../entities/roast-log/display";
+import { BLANK, clockText, formatDay, lossText, percentText, scoreText, weightLossText } from "../../../entities/roast-log/display";
 import { chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
@@ -89,7 +89,6 @@ function RoastView({
   };
 
   const cupping = roast.cupping;
-  const loss = weightLossFraction(roast.chargeGrams, roast.roastedGrams);
   const parts = phases(roast.dryEndSeconds, roast.firstCrackSeconds, roast.dropSeconds);
   const evidence = roast.evidence;
   const complete = reviewedSheet(evidence) && roast.rows.length > 0;
@@ -196,7 +195,7 @@ function RoastView({
               note={evidence?.plannedChargeC == null ? null : `Target ${bt(evidence.plannedChargeC)}`} />
             <Result label="Dry end BT" value={bt(roast.dryEndTempC)} note={roast.dryEndTempC == null ? null : readings(["dryEndTempC"])} />
             <Result label="First crack BT" value={bt(roast.firstCrackTempC)} note={roast.firstCrackTempC == null ? null : readings(["firstCrackTempC"])} />
-            <Result label="Weight loss" value={lossText(loss)}
+            <Result label="Weight loss" value={weightLossText(roast.chargeGrams, roast.roastedGrams, roast.draft)}
               note={roast.chargeGrams === null || roast.roastedGrams === null ? null : `${roast.chargeGrams} → ${roast.roastedGrams} g`} />
             <Result label="Drop BT" value={bt(roast.dropTempC)} note={roast.dropTempC == null ? null : readings(["dropTempC"])} />
             <Result label="Agtron" value={`${roast.colour.bean ?? BLANK} / ${roast.colour.ground ?? BLANK}`} note="bean / ground" />

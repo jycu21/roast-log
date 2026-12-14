@@ -10,8 +10,8 @@ import { RoasterChip } from "../../../shared/roaster/roaster-chip";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
-import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
-import { BLANK, clockText, formatDay, lossText, lotTitle, percentText, scoreText, shortDay } from "../../../entities/roast-log/display";
+import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtrFraction, restDays } from "../../../entities/roast-log/maths";
+import { BLANK, clockText, formatDay, lotTitle, percentText, scoreText, shortDay, weightLossText } from "../../../entities/roast-log/display";
 import { evidenceCounts } from "../../../entities/run-sheet/trial";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import {
@@ -282,7 +282,7 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
         <Fact label="First crack">{clockText(roast.firstCrackSeconds)}</Fact>
         <Fact label="Drop">{clockText(roast.dropSeconds)}{roast.dropTempC === null ? null : ` · ${roast.dropTempC}°`}</Fact>
         <Fact label="DTR">{percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds))}</Fact>
-        <Fact label="Weight loss">{lossText(weightLossFraction(roast.chargeGrams, roast.roastedGrams))}</Fact>
+        <Fact label="Weight loss">{weightLossText(roast.chargeGrams, roast.roastedGrams, false)}</Fact>
         <Fact label="Agtron">
           <span style={{ lineHeight: 1.15 }}>
             {roast.colour.bean ?? BLANK} <span style={smallMuted}>bean</span><br />

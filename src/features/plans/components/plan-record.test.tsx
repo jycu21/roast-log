@@ -223,6 +223,23 @@ describe("plan, record, and the lot", () => {
       .toMatchObject({ turningPointSeconds: 58, turningPointTempC: 94, dropTempC: 210, draft: true }));
   });
 
+  it("finishes a roast with no roasted weight and shows it as Not weighed", async () => {
+    const user = userEvent.setup();
+    const { lot, roaster } = await setUp();
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00Z",
+    });
+    const { router } = renderApp(`/roasts/${draft.id}/record`);
+    await user.click(await screen.findByRole("button", { name: "Save roast" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${draft.id}`));
+    expect(await call<RoastRecord>("GET", `/api/roast-records/${draft.id}`)).toMatchObject({ draft: false, roastedGrams: null });
+    expect(await screen.findByText("Not weighed")).toBeInTheDocument();
+
+    await router.navigate({ to: "/" });
+    const selected = await screen.findByRole("complementary", { name: "Selected roast" });
+    expect(within(selected).getByText("Not weighed")).toBeInTheDocument();
+  });
+
   it("deletes a draft, which puts its weight back", async () => {
     const user = userEvent.setup();
     const { lot, roaster } = await setUp();
