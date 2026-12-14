@@ -1,6 +1,7 @@
 import { formatClock, formatSheetTime, heldSettings, milestoneOf, MILESTONE_LABEL,
   type RunSheetColumn, type RowDiff, type RunSheetRow, type SheetMilestone, type SheetTime } from "./run-sheet";
 import type { CSSProperties, ReactNode } from "react";
+import { ClockInput } from "./clock-input";
 import "./trigger-editor.css";
 
 const labels = {
@@ -52,14 +53,18 @@ function CueFields({ time: t, set, probe }: { time: SheetTime; set: (t: SheetTim
     </>}
     {(t.kind === "BT" || t.kind === "WINDOW") && t.probe !== probe &&
       <button type="button" className="btn2 te-probe" onClick={() => set({ ...t, probe })}>Use {probe} instead of {t.probe}</button>}
-    {(t.kind === "CLOCK" || t.kind === "FC") && <Amount className="te-p" lab="te-vh" unit="s" label={t.kind === "FC" ? "After FC · s" : "Time from charge · s"}
-      value={t.seconds} change={v => set({ ...t, seconds: v ?? 0 })} />}
+    {(t.kind === "CLOCK" || t.kind === "FC") && <label key={t.kind} className="te-p">
+      <span className="te-vh">{t.kind === "FC" ? "Time after FC · m:ss" : "Time from charge · m:ss"}</span>
+      <ClockInput required seconds={t.seconds} change={v => set({ ...t, seconds: v ?? 0 })} />
+    </label>}
     {t.kind === "EVENT" && <>
       <label className="te-wide"><span className="te-vh">Event</span>
         <select className="in" value={t.event} onChange={e => set({ ...t, event: e.target.value as typeof t.event })}>
           <option value="TURN">Turning point</option><option value="DRY_END">Dry end</option><option value="FIRST_CRACK">First crack</option>
         </select></label>
-      <Amount className="te-p" lab="te-vh" unit="s" label="After event · s" value={t.offset} change={v => set({ ...t, offset: v ?? 0 })} />
+      <label className="te-p"><span className="te-vh">Time after event · m:ss</span>
+        <ClockInput required seconds={t.offset} change={v => set({ ...t, offset: v ?? 0 })} />
+      </label>
     </>}
     {t.kind === "MANUAL" && <label className="te-wide"><span className="te-vh">Cue</span>
       <input className="in" placeholder="Cue" value={t.cue} onChange={e => set({ ...t, cue: e.target.value })} /></label>}
@@ -151,8 +156,8 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
         <summary>Stage, targets and notes{notes && <span className="te-prev"> · {notes}</span>}</summary>
         <div className="te-more-grid">
           <label className="te-dl">Stage<input className="in" value={row.stage} onChange={e => patch({ stage: e.target.value })} /></label>
-          <label className="te-dl">Target time · s<input className="in" type="number" step="any" inputMode="decimal" value={row.targetSeconds ?? ""}
-            onChange={e => patch({ targetSeconds: e.target.value === "" ? undefined : e.target.valueAsNumber })} /></label>
+          <label className="te-dl">Target time · m:ss
+            <ClockInput seconds={row.targetSeconds} change={v => patch({ targetSeconds: v ?? undefined })} /></label>
           <label className="te-dl">Target BT · °C<input className="in" type="number" step="any" inputMode="decimal" value={row.targetC ?? ""}
             onChange={e => patch({ targetC: e.target.value === "" ? undefined : e.target.valueAsNumber })} /></label>
           <label className="te-dl">Watch for<input className="in" value={row.watchFor} onChange={e => patch({ watchFor: e.target.value })} /></label>

@@ -154,3 +154,38 @@ it("confirms a custom list without interpreting a trailing comma as zero or savi
   }));
   expect((await current()).controls[2]!.allowed).toEqual([60, 70]);
 });
+
+it("saves trigger and target clocks in seconds and refuses incomplete edits", async () => {
+  const user = userEvent.setup();
+  renderApp("/roasters");
+  await user.click(await screen.findByRole("button", { name: "Edit BT and event triggers" }));
+  const add = screen.getByRole("button", { name: "Add step" });
+  for (const [kind, label, text] of [
+    ["CLOCK", "Time from charge", "2:15"], ["EVENT", "Time after event", "0:09"], ["FC", "Time after FC", "104"],
+  ] as const) {
+    await user.click(add);
+    await user.selectOptions(screen.getAllByLabelText("Trigger").at(-1)!, kind);
+    const field = screen.getByLabelText(label + " · m:ss");
+    await user.clear(field);
+    await user.type(field, text);
+  }
+  for (const label of ["Heat %", "Air %", "Drum rpm"]) {
+    await user.type(screen.getAllByLabelText(label)[0]!, "60");
+  }
+  const target = screen.getAllByLabelText("Target time · m:ss")[0]!;
+  await user.type(target, "12");
+  const save = screen.getByRole("button", { name: "Save sheet" });
+  await user.click(save);
+  expect(target).toHaveFocus();
+  expect(screen.getByText("Use m:ss for times, for example 4:05.")).toBeInTheDocument();
+  await user.type(target, "5");
+  await user.click(save);
+  await waitFor(async () => {
+    const machine = (await roasters()).find(r => r.name === "Kaleido M10")!;
+    expect(machine.sizes.find(s => s.grams === 1000)?.rows).toMatchObject([
+      { time: { kind: "CLOCK", seconds: 135 }, targetSeconds: 85 },
+      { time: { kind: "EVENT", offset: 9 } },
+      { time: { kind: "FC", seconds: 64 } },
+    ]);
+  });
+});

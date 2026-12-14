@@ -700,17 +700,18 @@ it("records optional crossings and session context without attesting execution",
   });
   const { router } = renderApp(`/roasts/${roast.id}/record`);
   await user.click(await screen.findByText("Time at each BT · optional"));
-  await user.type(screen.getByLabelText("Time at 165 °C"), "270");
+  await user.type(screen.getByLabelText("Time at 165 °C"), "4:30");
   expect(screen.getByLabelText("How sure of time at 165 °C")).toHaveValue("ESTIMATED");
   await user.selectOptions(screen.getByLabelText("How sure of time at 165 °C"), "CONFIRMED");
+  expect(screen.getByText("165 °C at 4:30 · Exact · Edit")).toBeInTheDocument();
   await user.type(screen.getByLabelText("Time at 165 °C"), "{Backspace}0");
   expect(screen.getByLabelText("How sure of time at 165 °C")).toHaveValue("ESTIMATED");
   await user.selectOptions(screen.getByLabelText("How sure of time at 165 °C"), "CONFIRMED");
-  await user.type(screen.getByLabelText("Time at 175 °C"), "320");
+  await user.type(screen.getByLabelText("Time at 175 °C"), "520");
   await user.click(screen.getByText("Session · optional"));
   await user.type(screen.getByLabelText("Session name"), "test morning");
   await user.type(screen.getByLabelText("Batch no. in session"), "3");
-  await user.type(screen.getByLabelText("Time from last drop to this charge · s"), "480");
+  await user.type(screen.getByLabelText("Time from last drop to this charge · m:ss"), "8:00");
   await user.click(screen.getByRole("button", { name: "Save roast" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${roast.id}`));
   const result = await call<RoastRecord>("GET", "/api/roast-records/" + roast.id);
@@ -746,4 +747,35 @@ it("attributes an individual historical reading to the selected photo without ve
   expect(saved.photoId).toBeTruthy();
   expect(saved).toMatchObject({ chargeC: null, rows: [], firstCrackTempC: 195, dryEndSeconds: null,
     evidence: { mode: "UNKNOWN", states: { firstCrackTempC: "CONFIRMED" }, sourceRefs: { firstCrackTempC: "photo:" + saved.photoId } } });
+});
+
+it("blocks unfinished times on both saves and stores Extra readings and long session gaps in seconds", async () => {
+  const user = userEvent.setup();
+  const { lot, roaster } = await setUp();
+  const roast = await api.createRoastRecord({
+    planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 500,
+    roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00Z",
+  });
+  const { router } = renderApp(`/roasts/${roast.id}/record`);
+  await user.click(await screen.findByRole("button", { name: "Add reading" }));
+  const time = screen.getByLabelText("Time from charge · m:ss");
+  await user.type(time, "405");
+  expect(time).toHaveValue("4:05");
+  await user.type(time, "{Backspace}{Backspace}61");
+  for (const name of ["Save roast", "Save & finish later"]) {
+    await user.click(screen.getByRole("button", { name }));
+    expect(time).toHaveFocus();
+    expect(time).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Use m:ss");
+  }
+  await user.clear(time);
+  await user.type(time, "4:05");
+  await user.click(screen.getByText("Session · optional"));
+  await user.type(screen.getByLabelText("Time from last drop to this charge · m:ss"), "120:09");
+  await user.click(screen.getByRole("button", { name: "Save roast" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${roast.id}`));
+  expect((await api.roastRecord(roast.id)).evidence).toMatchObject({
+    observations: [{ seconds: 245, state: "CONFIRMED" }], session: { gapSeconds: 7209 },
+  });
+  expect(await screen.findByText("120:09 gap")).toBeInTheDocument();
 });

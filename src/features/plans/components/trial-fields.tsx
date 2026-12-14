@@ -1,6 +1,6 @@
 import type { ExecutionReview, Observation } from "../../../shared/api/contracts";
 import { observationBT, progression } from "../../../entities/run-sheet/trial";
-import { formatClock } from "../../../entities/run-sheet/run-sheet";
+import { ClockInput } from "../../../entities/run-sheet/clock-input";
 import "./trial-fields.css";
 
 type Props = { review: ExecutionReview; change: (value: ExecutionReview) => void };
@@ -32,11 +32,9 @@ export function TrialFields({ review, change, turn, drop }: Props & { turn: numb
         };
         return <div key={c} className="trial-time">
           <label>{c} °C
-            <input className="in" type="number" min={1} step={1} inputMode="numeric" aria-label={"Time at " + c + " °C"}
-              placeholder="s" value={obs?.seconds ?? ""} onChange={e =>
-                update({ state: "ESTIMATED", source: undefined, seconds: e.target.value ? e.target.valueAsNumber : null })} />
+            <ClockInput label={"Time at " + c + " °C"} seconds={obs?.seconds}
+              change={seconds => update({ state: "ESTIMATED", source: undefined, seconds })} />
           </label>
-          <span>{obs?.seconds == null ? "—" : formatClock(obs.seconds)}</span>
           <select className="in" aria-label={"How sure of time at " + c + " °C"} disabled={obs?.seconds == null} value={obs?.seconds == null ? "" : obs.state}
             onChange={e => update({ state: e.target.value as Observation["state"] })}>
             <option disabled value="">Not checked</option><option value="ESTIMATED">Rough</option><option value="CONFIRMED">Exact</option>
@@ -58,8 +56,8 @@ export function TrialFields({ review, change, turn, drop }: Props & { turn: numb
           onChange={e => amend({ previous: e.target.value || undefined })} /></label>
         <label>Last batch's drop BT · °C<input className="in" type="number" step="any" value={session?.previousDropC ?? ""}
           onChange={e => amend({ previousDropC: e.target.value ? e.target.valueAsNumber : undefined })} /></label>
-        <label>Time from last drop to this charge · s<input className="in" type="number" min={0} step={1} value={session?.gapSeconds ?? ""}
-          onChange={e => amend({ gapSeconds: e.target.value ? e.target.valueAsNumber : undefined })} /></label>
+        <label>Time from last drop to this charge · m:ss
+          <ClockInput seconds={session?.gapSeconds} change={seconds => amend({ gapSeconds: seconds ?? undefined })} /></label>
         <label>Warm-up before this batch<input placeholder="e.g. 20 min at 250 °C" className="in" maxLength={500} value={session?.soak ?? ""}
           onChange={e => amend({ soak: e.target.value || undefined })} /></label>
       </div>

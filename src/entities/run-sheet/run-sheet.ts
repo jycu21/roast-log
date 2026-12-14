@@ -21,7 +21,7 @@ export type SheetTime = SheetTrigger;
 export type TimedCue = Extract<SheetTime, { kind: "CLOCK" | "FC" }>;
 export const isTimed = (t: SheetTime): t is TimedCue => t.kind === "CLOCK" || t.kind === "FC";
 
-const CLOCK = /^(\d{1,2}):([0-5]\d)$/;
+const CLOCK = /^(\d{1,4}):([0-5]\d)$/;
 const FC_PREFIX = /^FC\+/i;
 
 export const parseSheetTime = (text: string): TimedCue | null => {
@@ -38,8 +38,8 @@ export const parseSheetTime = (text: string): TimedCue | null => {
  * last two ("520" reads "5:20"). `caret` is where the cursor was; the result
  * says where it goes, after the same digits.
  */
-export const typeTime = (text: string, caret: number): { text: string; caret: number } => {
-  const digits = text.replace(/\D/g, "").slice(0, 4);
+export const typeTime = (text: string, caret: number, maxDigits = 4): { text: string; caret: number } => {
+  const digits = text.replace(/\D/g, "").slice(0, maxDigits);
   const out = digits.length <= 2 ? digits : `${digits.slice(0, -2)}:${digits.slice(-2)}`;
   if (caret >= text.length) return { text: out, caret: out.length };
   const before = Math.min(text.slice(0, caret).replace(/\D/g, "").length, digits.length);

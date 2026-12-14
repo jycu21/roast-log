@@ -22,7 +22,7 @@ import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { changedInstructions, conflictsWithSheet } from "../../../entities/run-sheet/execution";
-import { typedTime } from "../../../entities/run-sheet/typed-time";
+import { checkClocks, typedTime } from "../../../entities/run-sheet/typed-time";
 import { PHONE, useMediaQuery } from "../../../shared/ui/use-media-query";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
@@ -122,6 +122,7 @@ function RecordEditor({
   pending: boolean;
 }) {
   const navigate = useNavigate();
+  const editor = useRef<HTMLDivElement>(null);
   const grams = roast.chargeGrams;
   const start: Start = { kind: roast.sourceKind ?? "BLANK", rows: roast.sourceRows };
   const [rows, setRows] = useState<AsRoastedRow[]>(roast.rows);
@@ -215,6 +216,7 @@ function RecordEditor({
   };
 
   const save = async (finishLater: boolean) => {
+    if (!checkClocks(editor.current)) return setError("Use m:ss for times, for example 4:05.");
     const weight = (field: Field) => {
       const value = parseCharge(values[field]);
       return value === undefined || (value !== null && !GramsSchema.safeParse(value).success) ? undefined : value;
@@ -276,7 +278,7 @@ function RecordEditor({
     actual === null || expected === null || expected === undefined ? null : milestoneOffsetLine(actual, expected);
 
   return (
-    <>
+    <div ref={editor} style={{ display: "contents" }}>
       <PageBand
         above={
           roast.draft
@@ -486,6 +488,6 @@ function RecordEditor({
         </div>
         <DeleteRoast roast={roast} lotTitle={lotTitle(lot)} onDeleted={() => void navigate({ to: roast.draft ? "/pending" : "/" })} />
       </section>
-    </>
+    </div>
   );
 }

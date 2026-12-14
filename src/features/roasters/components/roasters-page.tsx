@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../../shared/api/client";
 import type { Roaster, RoasterControl, RoasterSize } from "../../../shared/api/contracts";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { useCanEdit } from "../../../shared/session/can-edit";
 import { PlusIcon } from "../../../shared/ui/poster/icons";
 import { LoadFailed, PageBand, errorStyle, h2Style, helperStyle } from "../../../shared/ui/poster/page";
+import { checkClocks } from "../../../entities/run-sheet/typed-time";
 import { RunSheetTable } from "../../../entities/run-sheet/run-sheet-table";
 import type { RunSheetRow } from "../../../entities/run-sheet/run-sheet";
 import {
@@ -443,6 +444,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
   const [charge, setCharge] = useState(size.chargeC === null ? "" : String(size.chargeC));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const editor = useRef<HTMLElement>(null);
   const [manual, setManual] = useState(false);
   const nearest = nearestSheetSize(roaster.sizes, size.grams);
   const canEdit = useCanEdit();
@@ -453,6 +455,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
   }, [size]);
 
   const save = async () => {
+    if (!checkClocks(editor.current)) return setError("Use m:ss for times, for example 4:05.");
     const chargeC = charge.trim() === "" ? null : Number(charge);
     if (chargeC !== null && !Number.isFinite(chargeC)) return setError("Enter the charge BT in °C.");
     setSaving(true);
@@ -467,7 +470,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
   };
 
   return (
-    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <section ref={editor} className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end", gap: 16 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <span className="lbl">Default run sheet · {roaster.name}</span>

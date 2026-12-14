@@ -1,4 +1,5 @@
 import type { ExecutionMode, ExecutionReview, Observation, Roaster, RunSheetRow } from "../../../shared/api/contracts";
+import { ClockInput } from "../../../entities/run-sheet/clock-input";
 import { formatClock } from "../../../entities/run-sheet/run-sheet";
 import { observationBT } from "../../../entities/run-sheet/trial";
 
@@ -63,11 +64,14 @@ export function Observations({ review, change, controls, steps }: {
               {controls.map(c => <option key={c.id} value={c.id}>{c.name} {c.unit}</option>)}
             </select>
           </label>
-          {(["value", "btC", "seconds"] as const).map((key, i) =>
-            <label key={key} style={{ width: 110 }}>{["Set to", "BT · °C", "Time from charge · s"][i]}
-              <input className="in" type="number" step={key === "seconds" ? 1 : "any"} value={obs[key] ?? ""}
+          {(["value", "btC"] as const).map((key, i) =>
+            <label key={key} style={{ width: 110 }}>{["Set to", "BT · °C"][i]}
+              <input className="in" type="number" step="any" value={obs[key] ?? ""}
                 onChange={e => replace(index, { [key]: e.target.value === "" ? null : e.target.valueAsNumber })} />
             </label>)}
+          <label>Time from charge · m:ss
+            <ClockInput seconds={obs.seconds} change={seconds => replace(index, { seconds })} />
+          </label>
           <label>BT was
             <select className="in" value={obs.crossing ?? ""} onChange={e => replace(index, { crossing: (e.target.value || undefined) as Observation["crossing"] })}>
               <option value="">Not sure</option><option value="RISING">Going up, after turning point</option><option value="FALLING">Going down, before turning point</option>

@@ -42,7 +42,7 @@ small.te-more { line-height: 1.4; padding-bottom: 6px; }
 /* Fields */
 .te-f { display: flex; align-items: flex-end; gap: 4px; min-width: 0; position: relative; }
 .te-f > label, .te-trig, .te-wide, .te-ms { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
-.te-trig { flex: 1 1 6.5rem; }
+.te-trig { flex: 1 1 10rem; }
 .te-wide { flex: 1 1 7rem; }
 .te-p { flex: 0 0 auto; }
 .te .te-p input.in { width: 4rem; }

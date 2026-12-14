@@ -8,6 +8,12 @@ import "./trial-comparison.css";
 const shown = (value: number | null | undefined) => value == null ? "—" : String(+value.toFixed(2));
 const clock = (value: number | null | undefined) => value == null ? "—" : formatClock(value);
 
+// Preserve the two decimal places available on averages and spread.
+function duration(seconds: number) {
+  const [whole, fraction] = shown(seconds).split(".");
+  return formatClock(Number(whole)) + (fraction ? "." + fraction : "");
+}
+
 function sample(r: RoastRecord) {
   const t = targets(r);
   const gain = t.dropTempC != null && t.firstCrackTempC != null ? t.dropTempC - t.firstCrackTempC : null;
@@ -16,7 +22,7 @@ function sample(r: RoastRecord) {
   const session = e?.session;
   const context = [session?.id, session?.position && "#" + session.position, session?.previous && "after " + session.previous,
     session?.previousDropC != null && session.previousDropC + " °C previous drop",
-    session?.gapSeconds != null && session.gapSeconds + " s gap", session?.soak].filter(Boolean).join(" · ");
+    session?.gapSeconds != null && clock(session.gapSeconds) + " gap", session?.soak].filter(Boolean).join(" · ");
   const execution = e?.mode === "FOLLOWED" ? "Yes" : e?.mode === "CHANGED" ? "With changes" :
     reviewedSheet(e) && r.rows.length ? "Own sheet" : e?.mode === "PARTIAL" ? "Some known" : "Don't know";
   const deviations = real(r) && reviewedSheet(e) && r.rows.length && r.sourceRows.length && r.sheet?.machine
@@ -53,8 +59,9 @@ function Repeatability({ group, points }: { group: Sample[]; points: number[] })
       <tbody>{rows.map(([name, read, unit]) => {
         const stat = spread(group.map(read));
         if (!stat || (unit === "points" && rests.size > 1)) return null;
-        return <tr key={name}><th scope="row">{name} · {unit}</th><td>{stat.n}</td><td>{shown(stat.mean)}</td>
-          <td>{shown(stat.low)}–{shown(stat.high)}</td><td>{shown(stat.high - stat.low)}</td><td>{shown(stat.sd)}</td></tr>;
+        const display = unit === "s" ? duration : shown;
+        return <tr key={name}><th scope="row">{name} · {unit === "s" ? "m:ss" : unit}</th><td>{stat.n}</td><td>{display(stat.mean)}</td>
+          <td>{display(stat.low)}–{display(stat.high)}</td><td>{display(stat.high - stat.low)}</td><td>{display(stat.sd)}</td></tr>;
       })}</tbody>
     </table></div>
     <p>A line shows once 2 roasts have it. Scores only show when every roast was tasted after the same rest days.</p>

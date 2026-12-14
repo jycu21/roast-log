@@ -3,11 +3,10 @@
 .trial-fields details + details { border-top: 1px solid var(--line); }
 .trial-fields p, .photo-check p { margin: 4px 0 12px; color: var(--muted); line-height: 1.45; }
 .trial-fields .in, .photo-check .in { min-width: 0; width: 100%; height: 42px; padding: 0 6px; font-size: 16px; box-sizing: border-box; }
-.trial-time { display: grid; grid-template-columns: minmax(108px,1fr) 42px minmax(110px,1fr); gap: 8px; align-items: center; padding: 5px 0; font-variant-numeric: tabular-nums; }
+.trial-time { display: grid; grid-template-columns: minmax(0,1fr) minmax(100px,0.8fr); gap: 8px; align-items: center; padding: 5px 0; font-variant-numeric: tabular-nums; }
 .trial-time label { display: grid; grid-template-columns: 48px minmax(0,1fr); gap: 4px; align-items: center; }
 .trial-session { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(195px,100%),1fr)); gap: 10px; padding-bottom: 12px; }
 .trial-session label, .photo-check label { display: grid; gap: 4px; min-width: 0; }
 .photo-check { padding: 0 6px; }
 .photo-check label { grid-template-columns: minmax(0,1fr) 50%; align-items: center; margin-bottom: 6px; }
 .photo-check strong { display: block; }
-@media (max-width:360px) { .trial-time { grid-template-columns: 1fr 1fr; } .trial-time > span { display:none; } }
