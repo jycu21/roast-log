@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RunSheetRow } from "../../../shared/api/contracts";
-import { clockInput, dropLine, milestoneOf, parseClock, plannedMilestones, withMilestones } from "./record";
+import type { RoastSummary, RunSheetRow } from "../../../shared/api/contracts";
+import { clockInput, dropLine, milestoneOf, parseClock, plannedMilestones, sessionForDraft, withMilestones } from "./record";
 
 const row = (stage: string, time: RunSheetRow["time"]): RunSheetRow => ({ id: stage, time, stage, watchFor: "", settings: {} });
 const plan = [
@@ -56,5 +56,27 @@ describe("milestones marked by hand", () => {
       { kind: "CLOCK", seconds: 0 }, { kind: "CLOCK", seconds: 290 }, { kind: "CLOCK", seconds: 500 },
       { kind: "CLOCK", seconds: 520 }, { kind: "FC", seconds: 80 },
     ]);
+  });
+});
+
+describe("session suggestions", () => {
+  const current = { id: "3", number: "R-003", roastDate: "2026-12-12", roastedAt: "2026-12-12T11:00:00Z",
+    draft: true, roasterId: "M10" } as RoastSummary;
+  const previous = { ...current, id: "2", number: "R-002", roastedAt: "2026-12-12T10:00:00Z" };
+
+  it("starts blank on a new day and uses draft order when the last batch has no session", () => {
+    const yesterday = { ...previous, roastDate: "2026-12-11", roastedAt: "2026-12-11T10:00:00Z" };
+    expect(sessionForDraft(current, [current, yesterday])).toBeUndefined();
+    expect(sessionForDraft(current, [current, previous, yesterday])).toEqual({ position: 2, previous: "R-002" });
+    const first = { ...previous, id: "1", number: "R-001" };
+    expect(sessionForDraft(current, [previous, first])).toEqual({ position: 3, previous: "R-002" });
+  });
+
+  it("leaves finished roasts and saved or cleared sessions alone", () => {
+    expect(sessionForDraft({ ...current, draft: false }, [previous])).toBeUndefined();
+    for (const session of [null, {}, { id: "Other" }]) {
+      const saved = { ...current, evidence: { session } } as RoastSummary;
+      expect(sessionForDraft(saved, [previous])).toBe(session);
+    }
   });
 });

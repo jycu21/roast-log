@@ -779,3 +779,39 @@ it("blocks unfinished times on both saves and stores Extra readings and long ses
   });
   expect(await screen.findByText("120:09 gap")).toBeInTheDocument();
 });
+
+it("suggests the previous batch on this roaster and saves an edited session without copying its gap or warm-up", async () => {
+  const user = userEvent.setup();
+  const { lot, roaster } = await setUp();
+  const draft = (roastedAt: string, roasterId = roaster.id) => api.createRoastRecord({
+    lotId: lot.id, planId: null, roasterId, chargeGrams: 500, roastDate: "2026-12-12", roastedAt,
+  });
+  const first = await draft("2026-12-12T09:00:00+08:00");
+  await api.saveRoastRecord(first.id, {
+    roastedGrams: 430, chargeGrams: 500, chargeC: null, dropTempC: 207.5,
+    dryEndSeconds: null, firstCrackSeconds: null, dropSeconds: null, revision: first.revision,
+    colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [], rows: [], notes: "", finish: true,
+    review: { mode: "UNKNOWN", states: { dropTempC: "CONFIRMED" }, observations: [],
+      session: { id: "12 Dec morning", position: 3, gapSeconds: 70, soak: "10 min" } },
+  });
+  await draft("2026-12-12T09:15:00+08:00", "machine-kaleido-m2");
+  await draft("2026-12-12T10:00:00+08:00");
+  const second = await draft("2026-12-12T01:30:00Z");
+  const { router } = renderApp(`/roasts/${second.id}/record`);
+  await user.click(await screen.findByText("Session · optional"));
+  expect(screen.getByText("· Filled in from " + first.number)).toBeInTheDocument();
+  const name = screen.getByLabelText("Session name");
+  expect(name).toHaveValue("12 Dec morning");
+  expect(screen.getByLabelText("Batch no. in session")).toHaveValue(4);
+  expect(screen.getByLabelText("Roast before this one")).toHaveValue(first.number);
+  expect(screen.getByLabelText("Last batch's drop BT · °C")).toHaveValue(207.5);
+  expect(screen.getByLabelText("Time from last drop to this charge · m:ss")).toHaveValue("");
+  expect(screen.getByLabelText("Warm-up before this batch")).toHaveValue("");
+  await user.clear(name);
+  await user.type(name, "New session");
+  await user.click(screen.getByRole("button", { name: "Save & finish later" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
+  expect((await api.roastRecord(second.id)).evidence?.session).toEqual({
+    id: "New session", position: 4, previous: first.number, previousDropC: 207.5,
+  });
+});

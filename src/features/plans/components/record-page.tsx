@@ -35,7 +35,7 @@ import {
   dropLine,
   parseClock,
   plannedMilestones,
-
+  sessionForDraft,
 } from "../lib/record";
 
 import { TrialFields } from "./trial-fields";
@@ -50,13 +50,16 @@ const photosOf = async (roastId: string): Promise<StripPhoto[]> =>
 
 const load = (roastId: string) => async () => {
   const roast = await api.roastRecord(roastId);
-  const [plan, lot, photos, drafts] = await Promise.all([
+  const [plan, lot, photos, drafts, finished] = await Promise.all([
     roast.planId === null ? null : api.plan(roast.planId),
     api.greenLot(roast.lotId),
     photosOf(roastId),
     api.draftRoasts(),
+    // A failed optional lookup must not prevent recording or suggest the wrong previous batch.
+    roast.draft && roast.evidence?.session === undefined ? api.roastRecords().catch(() => null) : null,
   ]);
-  return { roast, plan, lot, photos, drafts };
+  const session = finished ? sessionForDraft(roast, [...finished, ...drafts]) : roast.evidence?.session;
+  return { roast, plan, lot, photos, drafts, session };
 };
 
 /** Finish a roast saved by quick record, or correct one recorded earlier. */
@@ -110,6 +113,7 @@ function RecordEditor({
   lot,
   photos: firstPhotos,
   drafts,
+  session,
   roaster,
   pending,
 }: {
@@ -118,6 +122,7 @@ function RecordEditor({
   lot: Lot;
   photos: readonly StripPhoto[];
   drafts: readonly RoastSummary[];
+  session: ExecutionReview["session"];
   roaster: Roaster;
   pending: boolean;
 }) {
@@ -129,7 +134,7 @@ function RecordEditor({
   const [review, setReview] = useState<ExecutionReview>(() => ({
     mode: roast.evidence?.mode ?? "UNKNOWN", states: roast.evidence?.states ?? {},
     observations: roast.evidence?.observations ?? [], sourceRefs: roast.evidence?.sourceRefs,
-    session: roast.evidence?.session, completeManualSheet: roast.evidence?.completeManualSheet,
+    session, completeManualSheet: roast.evidence?.completeManualSheet,
     method: roast.evidence?.method, program: roast.evidence?.program,
   }));
   const [remaining, setRemaining] = useState(review.mode === "CHANGED");
@@ -376,7 +381,9 @@ function RecordEditor({
             </div>
           </div>
           {skipped.length > 0 && <p role="alert">First crack came at or before {skipped.length} pre-FC {skipped.length === 1 ? "step" : "steps"}. Check what you actually did and record any skipped changes. The saved plan stays intact.</p>}
-          <TrialFields review={review} change={setReview} turn={review.states.turningPointSeconds === "CONFIRMED" ? clock("tp") : null}
+          <TrialFields review={review} change={setReview}
+            suggested={roast.evidence?.session === undefined && !!session && review.session === session}
+            turn={review.states.turningPointSeconds === "CONFIRMED" ? clock("tp") : null}
             drop={review.states.dropSeconds === "CONFIRMED" ? clock("drop") : null} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
             <div className="card" style={pairCard}>

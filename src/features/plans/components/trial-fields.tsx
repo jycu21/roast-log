@@ -8,7 +8,7 @@ type Props = { review: ExecutionReview; change: (value: ExecutionReview) => void
 // The six shortcuts edit independent rising observations in place.
 // Other directions, observed controls, duplicate readings and custom BTs
 // remain individually editable in the full observations list.
-export function TrialFields({ review, change, turn, drop }: Props & { turn: number | null; drop: number | null }) {
+export function TrialFields({ review, change, suggested, turn, drop }: Props & { suggested: boolean; turn: number | null; drop: number | null }) {
   const { observations, session } = review;
   const trace = progression(observations, turn, drop);
   const amend = (patch: NonNullable<ExecutionReview["session"]>) =>
@@ -45,8 +45,9 @@ export function TrialFields({ review, change, turn, drop }: Props & { turn: numb
       <p>Only Exact times count towards rate of rise.</p>
     </details>
     <details>
-      <summary>Session · optional</summary>
+      <summary>Session · optional{suggested && <span> · Filled in from {session?.previous}</span>}</summary>
       <p>For batches roasted back to back. The first batch of the day runs differently from the next, so this lets the app compare like with like. Use the same session name for every batch that day.</p>
+      {suggested && <button type="button" className="btn2" onClick={() => change({ ...review, session: null })}>Clear session</button>}
       <div className="trial-session">
         <label>Session name<input className="in" maxLength={120} value={session?.id ?? ""} placeholder="e.g. 14 Dec morning"
           onChange={e => amend({ id: e.target.value || undefined })} /></label>
