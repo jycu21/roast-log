@@ -216,6 +216,13 @@ describe("plan, record, and the lot", () => {
     for (const label of ["Actual charge BT · °C", "Turning point time", "Turning point BT · °C", "Dry end", "Dry end BT · °C",
       "First crack", "First crack BT · °C", "Drop", "Drop BT · °C"]) expect(within(moments).getByLabelText(label)).toBeInTheDocument();
 
+    for (const label of ["Actual charge BT · °C", "Turning point BT · °C", "Dry end BT · °C", "Drop BT · °C"])
+      expect(within(moments).getByLabelText(label).closest("label")!.parentElement).toHaveStyle({ alignItems: "start" });
+    const roasted = within(weights).getByLabelText("Roasted weight · g");
+    await user.type(roasted, "abc");
+    expect(within(weights).queryByText("Not weighed")).toBeNull();
+    await user.clear(roasted);
+    expect(within(weights).getByText("Not weighed")).toBeInTheDocument();
     await user.type(within(moments).getByLabelText("Turning point time"), "0:58");
     await user.type(within(moments).getByLabelText("Turning point BT · °C"), "94");
     await user.type(within(moments).getByLabelText("Drop BT · °C"), "210");

@@ -26,8 +26,8 @@ import { checkClocks, typedTime } from "../../../entities/run-sheet/typed-time";
 import { PHONE, useMediaQuery } from "../../../shared/ui/use-media-query";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
-import { dtrFraction } from "../../../entities/roast-log/maths";
-import { formatDay, lotTitle, percentText, shortDay, weightLossText } from "../../../entities/roast-log/display";
+import { dtrFraction, weightLossFraction } from "../../../entities/roast-log/maths";
+import { formatDay, lossText, lotTitle, percentText, shortDay } from "../../../entities/roast-log/display";
 import { parseCharge, sourceWord } from "../lib/plan";
 import {
   asRoasted,
@@ -93,7 +93,7 @@ const cardTitle: CSSProperties = { margin: 0, fontSize: 22, fontWeight: 500 };
 const pairCard: CSSProperties = { flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 };
 const pairGrid: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 };
 /** One roast moment: its time on the left, its BT on the right. */
-const momentRow: CSSProperties = { ...pairGrid, alignItems: "end" };
+const momentRow: CSSProperties = { ...pairGrid, alignItems: "start" };
 
 const keys = {
   roasted: "roastedGrams", charge: "chargeGrams", chargeC: "chargeC", dropTemp: "dropTempC",
@@ -286,6 +286,8 @@ function RecordEditor({
     </label>
   );
 
+  const loss = weightLossFraction(number_("charge"), number_("roasted"));
+
   const offset = (actual: number | null, expected: number | null | undefined) =>
     actual === null || expected === null || expected === undefined ? null : milestoneOffsetLine(actual, expected);
 
@@ -403,8 +405,9 @@ function RecordEditor({
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span className="lbl">Weight loss</span>
                   <span style={{ height: 44, display: "flex", alignItems: "center", fontSize: 22, fontWeight: 500 }}>
-                    {review.states.roastedGrams === "ESTIMATED" || review.states.chargeGrams === "ESTIMATED" ? "≈ " : ""}
-                    {weightLossText(number_("charge"), number_("roasted"), false)}
+                    {values.roasted.trim() === "" ? "Not weighed" : [
+                      loss !== null && (review.states.roastedGrams === "ESTIMATED" || review.states.chargeGrams === "ESTIMATED") ? "≈ " : "",
+                      lossText(loss)].join("")}
                   </span>
                 </div>
               </div>
