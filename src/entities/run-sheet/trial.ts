@@ -19,11 +19,25 @@ export function sameBatch(a: RoastSummary, b: RoastSummary) {
   return a.chargeGrams != null && a.chargeGrams === b.chargeGrams;
 }
 
+function setupIssue(a: RoastSummary, b: RoastSummary) {
+  if (!sameBatch(a, b)) {
+    if (a.roasterId !== b.roasterId || !a.roasterId) return "Different roaster";
+    if (a.lotId !== b.lotId) return "Different lot";
+    return "Different roaster size";
+  }
+  if (!a.sheet?.slotId) return "No set size";
+  const m = a.sheet.machine, n = b.sheet?.machine;
+  if (!m?.verified || !n?.verified) return "Controls not checked against the roaster";
+  if (!m.btProbe || !n.btProbe) return "BT probe name not set on the Roasters page";
+  if (m.btProbe !== n.btProbe) return "Different BT probe";
+  if (a.sheet.configRevision !== b.sheet?.configRevision) return "Different version of the roaster controls";
+  if (m.controls.length !== n.controls.length ||
+      !m.controls.every(c => n.controls.some(d => c.id === d.id && c.unit === d.unit))) return "Different controls or units";
+  return null;
+}
+
 export function compatible(a: RoastSummary, b: RoastSummary) {
-  const m = a.sheet?.machine, n = b.sheet?.machine;
-  return sameBatch(a, b) && !!a.sheet?.slotId && !!m?.verified && !!n?.verified && !!m.btProbe &&
-    m.btProbe === n.btProbe && a.sheet.configRevision === b.sheet?.configRevision &&
-    m.controls.length === n.controls.length && m.controls.every(c => n.controls.some(d => c.id === d.id && c.unit === d.unit));
+  return setupIssue(a, b) === null;
 }
 
 /** A conflicting or impossible crossing stays visible for correction, outside calculations. */
@@ -114,23 +128,46 @@ export function controlsAt(r: RoastRecord, c: number) {
   return machine.controls.map(ctrl => heldSetting(r.rows, last, ctrl.id));
 }
 
-// Repeated plans are separate immutable revisions. Match reviewed instructions
-// semantically, ignoring per-copy row IDs and editor display preferences.
-function reference(r: RoastRecord) {
+function roastIssue(r: RoastRecord) {
   const e = r.evidence;
-  if (!real(r) || !r.planId || e?.mode !== "FOLLOWED" || e.weightReview || !r.rows.length ||
-      e.plannedChargeC == null || e.planRevision == null || !r.sourceRows.length || changedInstructions(r.sourceRows, r.rows) ||
-      earlySteps(r.rows, targets(r).firstCrackTempC).length) return null;
-  return JSON.stringify([e.plannedChargeC, e.method, e.program, r.sheet?.objective?.key, r.sheet?.maxDropC, r.sheet?.notes,
-    r.sourceRows.map(row => [row.time, milestoneOf(row), row.targetC, row.targetSeconds, row.watchFor, row.stage,
-      Object.entries(row.settings).filter(([, v]) => v != null).sort(([a], [b]) => a.localeCompare(b))])]);
+  if (!real(r)) return "No finished roast recorded";
+  if (!r.planId) return "No linked plan";
+  if (e?.mode !== "FOLLOWED") return "Not marked Followed the plan";
+  if (e.weightReview) return "Check the plan weight";
+  if (!r.rows.length || !r.sourceRows.length) return "Missing plan or roast steps";
+  if (e.plannedChargeC == null) return "Charge BT missing from plan";
+  if (e.planRevision == null) return "Plan version missing";
+  if (changedInstructions(r.sourceRows, r.rows)) return "Changed some steps";
+  if (earlySteps(r.rows, targets(r).firstCrackTempC).length) return "FC came early, check steps";
+  return setupIssue(r, r);
+}
+
+// Compare plan copies without per-copy row IDs or editor display preferences.
+function planSteps(r: RoastRecord) {
+  return JSON.stringify(r.sourceRows.map(row => [row.time, milestoneOf(row), row.targetC, row.targetSeconds, row.watchFor, row.stage,
+    Object.entries(row.settings).filter(([, v]) => v != null).sort(([a], [b]) => a.localeCompare(b))]));
+}
+
+/** The same decision drives the column explanation and inclusion in the averages. */
+export function repeatReason(first: RoastRecord, other: RoastRecord): string | null {
+  const own = roastIssue(other);
+  if (own || first === other) return own;
+  const blocker = roastIssue(first);
+  if (blocker) return first.number + " · " + blocker;
+  const setup = setupIssue(first, other);
+  if (setup) return setup;
+  if (first.sheet?.objective?.key !== other.sheet?.objective?.key) return "Different goal";
+  if (first.evidence?.plannedChargeC !== other.evidence?.plannedChargeC) return "Different planned charge BT";
+  if (first.evidence?.method !== other.evidence?.method) return "Different roasting method";
+  if (first.evidence?.program !== other.evidence?.program) return "Different roaster program";
+  if (first.sheet?.maxDropC !== other.sheet?.maxDropC) return "Different drop limit";
+  if (first.sheet?.notes !== other.sheet?.notes) return "Different sheet notes";
+  return planSteps(first) === planSteps(other) ? null : "Different plan steps";
 }
 
 export function repeats(records: readonly RoastRecord[]) {
   const first = records[0];
-  if (!first) return [];
-  const key = reference(first);
-  return key ? records.filter(r => compatible(first, r) && reference(r) === key) : [];
+  return first ? records.filter(r => repeatReason(first, r) === null) : [];
 }
 
 export function spread(values: readonly (number | null | undefined)[]) {

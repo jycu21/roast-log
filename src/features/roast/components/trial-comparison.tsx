@@ -1,5 +1,5 @@
 import type { RoastRecord } from "../../../shared/api/contracts";
-import { compatible, controlsAt, earlySteps, gridFor, observationBT, real, repeats, spread, targets, trajectory } from "../../../entities/run-sheet/trial";
+import { compatible, controlsAt, earlySteps, gridFor, observationBT, real, repeatReason, spread, targets, trajectory } from "../../../entities/run-sheet/trial";
 import { diffRunSheet, formatClock } from "../../../entities/run-sheet/run-sheet";
 import { reviewedSheet } from "../../../entities/run-sheet/execution";
 import { restDays } from "../../../entities/roast-log/maths";
@@ -70,11 +70,11 @@ function Repeatability({ group, points }: { group: Sample[]; points: number[] })
 
 export function TrialComparison({ roast, others }: { roast: RoastRecord; others: RoastRecord[] }) {
   const records = [roast, ...others];
-  const samples = records.map(sample);
+  const samples = records.map(r => ({ ...sample(r), reason: repeatReason(roast, r) }));
   const points = gridFor(records);
-  const group = repeats(records);
+  const group = samples.filter(s => s.reason === null);
   const heading = (title: string) => <thead><tr><th>{title}</th>{records.map(r => <th key={r.id}>{r.number}</th>)}</tr></thead>;
-  const line = (name: string, read: (s: Sample) => string) => <tr key={name}><th scope="row">{name}</th>
+  const line = (name: string, read: (s: typeof samples[number]) => string) => <tr key={name}><th scope="row">{name}</th>
     {samples.map(s => <td key={s.r.id}>{read(s)}</td>)}</tr>;
   const rising = (s: Sample, bt: number) => {
     if (s.trace.conflicts.has(bt)) return "Out of order";
@@ -113,6 +113,7 @@ export function TrialComparison({ roast, others }: { roast: RoastRecord; others:
         {line("Actual charge BT · °C", s => real(s.r) && s.r.evidence?.states.chargeC === "CONFIRMED" ? shown(s.r.chargeC) : "—")}
         {line("Setup", s => compatible(roast, s.r) ? "Same" : "Reference only")}
         {line("Goal", s => s.r.sheet?.objective?.label ?? "—")}
+        {others.length > 0 && line("How consistent", s => s.reason ?? (group.length > 1 ? "Included" : "Needs another match"))}
         {metrics.map(([name, read, unit]) => line(name + (unit === "s" ? " · m:ss" : " · " + unit), s =>
           unit === "s" ? clock(read(s)) : shown(read(s))))}
         {line("Agtron · bean / ground", ({ r }) => (["bean", "ground"] as const)
@@ -121,7 +122,7 @@ export function TrialComparison({ roast, others }: { roast: RoastRecord; others:
         {line("Tasting", s => real(s.r) ? s.r.verdict ?? "—" : "—")}
       </tbody>
     </table></div>
-    {others.length > 0 && <Repeatability group={samples.filter(s => group.includes(s.r))} points={checkpoints} />}
+    <Repeatability group={group} points={checkpoints} />
     <details open={checkpoints.length > 0}>
       <summary>Time to each BT and rate of rise</summary>
       <p>≈ means rough. Rate of rise needs 2 Exact times. It's the average over the whole gap, so it won't match the RoR on the roaster screen at any one moment. A rough time can throw off a short gap.</p>

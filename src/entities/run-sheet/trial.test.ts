@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Observation, RoastRecord, RunSheetRow } from "../../shared/api/contracts";
-import { compatible, controlsAt, earlySteps, evidenceCounts, gridFor, observationBT, progression, repeats, sameBatch, spread } from "./trial";
+import { compatible, controlsAt, earlySteps, evidenceCounts, gridFor, observationBT, progression, repeatReason, repeats, sameBatch, spread } from "./trial";
 
 const sample = (btC: number, seconds: number, extra: Partial<Observation> = {}): Observation =>
   ({ stepId: null, value: null, controlId: null, crossing: "RISING", btC, seconds, state: "CONFIRMED", ...extra });
@@ -90,11 +90,46 @@ describe("trial evidence", () => {
     c.evidence!.mode = "CHANGED";
     d.sheet!.objective = { key: "light", label: "Light" };
     e.sourceRows[1]!.settings.heat = 60;
+    b.sheet!.experimental = true;
+    expect(repeatReason(a, b)).toBeNull();
+    expect(repeatReason(a, c)).toBe("Not marked Followed the plan");
+    expect(repeatReason(a, d)).toBe("Different goal");
+    expect(repeatReason(a, e)).toBe("Different plan steps");
     expect(repeats([a, b, c, d, e])).toEqual([a, b]);
     expect(spread([null, 218])).toBeNull();
     expect(spread([218, 225, 212, 221, 216])).toMatchObject({ n: 5, low: 212, high: 225, mean: 218.4 });
     expect(spread([0, 2])!.sd).toBeCloseTo(Math.sqrt(2));
   });
+  it("gives the reason for each excluded roast, including a blocked current roast", () => {
+    const first = record("R-001");
+    const cases: [string, (r: RoastRecord) => void][] = [
+      ["Different roaster size", r => { r.sheet!.slotId = "other"; }],
+      ["No set size", r => { r.sheet!.slotId = null; }],
+      ["Different BT probe", r => { r.sheet!.machine!.btProbe = "other"; }],
+      ["BT probe name not set on the Roasters page", r => { r.sheet!.machine!.btProbe = null; }],
+      ["Controls not checked against the roaster", r => { r.sheet!.machine!.verified = false; }],
+      ["Different version of the roaster controls", r => { r.sheet!.configRevision++; }],
+      ["Different planned charge BT", r => { r.evidence!.plannedChargeC = 199; }],
+      ["Different roasting method", r => { r.evidence!.method = "MANUAL"; }],
+      ["Different roaster program", r => { r.evidence!.program = "Filter"; }],
+      ["Different drop limit", r => { r.sheet!.maxDropC = 210; }],
+      ["Different sheet notes", r => { r.sheet!.notes = "Wait"; }],
+      ["Check the plan weight", r => { r.evidence!.weightReview = true; }],
+      ["Changed some steps", r => { r.rows[0]!.stage = "Start"; }],
+      ["FC came early, check steps", r => { r.firstCrackTempC = 195; }],
+    ];
+    for (const [reason, edit] of cases) {
+      const other = record("R-002");
+      edit(other);
+      expect(repeatReason(first, other)).toBe(reason);
+      expect(repeats([first, other])).toEqual([first]);
+    }
+    first.evidence!.mode = "UNKNOWN";
+    const next = record("R-003");
+    expect(repeatReason(first, next)).toBe("R-001 · Not marked Followed the plan");
+    expect(repeats([first, next])).toEqual([]);
+  });
+
   it("counts each target independently and excludes drafts and non-real records", () => {
     const a = record("a"), b = record("b"), c = record("c"), d = record("d");
     b.evidence!.states.firstCrackTempC = "ESTIMATED";

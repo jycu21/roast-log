@@ -82,6 +82,19 @@ describe("the roast page", () => {
     expect((await screen.findAllByRole("button", { name: "Saved as profile" }))[0]).toBeDisabled();
   });
 
+  it("explains why the selected batches have no consistency table", async () => {
+    const user = userEvent.setup();
+    const { first } = await setUp();
+    renderApp(`/roasts/${first.id}`);
+    const other = await screen.findByRole("checkbox", { name: "Compare R-002" });
+    await user.click(other);
+    const row = await screen.findByRole("row", { name: "How consistent No linked plan No linked plan" });
+    expect(within(row).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["No linked plan", "No linked plan"]);
+    expect(screen.queryByText(/matching roasts/)).toBeNull();
+    await user.click(other);
+    expect(row).not.toBeInTheDocument();
+  });
+
   it("deletes a finished roast after asking, and goes back to the log", async () => {
     const user = userEvent.setup();
     const { lot, first, second } = await setUp();
