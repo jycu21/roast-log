@@ -424,7 +424,7 @@ function RecordEditor({
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
             <h2 style={cardTitle}>{plan && !differs ? "Plan steps" : "Steps you used"}</h2>
-            {plan && <small>Step times are from the plan. Put the actual times in Milestones.</small>}
+            {plan && <small>Step times are from the plan. Put the actual times in Roast moments.</small>}
             {rows.length > 0 && review.mode === "UNKNOWN" && <small>Settings not known</small>}
           </div>
           <RunSheetTable

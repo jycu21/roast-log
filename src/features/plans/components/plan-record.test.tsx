@@ -211,6 +211,7 @@ describe("plan, record, and the lot", () => {
     const weights = await screen.findByRole("region", { name: "Weights" });
     for (const label of ["Green weight · g", "Roasted weight · g"]) expect(within(weights).getByLabelText(label)).toBeInTheDocument();
     expect(within(weights).getByText("Not weighed")).toBeInTheDocument();
+    expect(screen.getByText("Only about settings. Times and temperatures you read go in Roast moments.")).toBeInTheDocument();
     const moments = screen.getByRole("region", { name: "Roast moments" });
     for (const label of ["Actual charge BT · °C", "Turning point time", "Turning point BT · °C", "Dry end", "Dry end BT · °C",
       "First crack", "First crack BT · °C", "Drop", "Drop BT · °C"]) expect(within(moments).getByLabelText(label)).toBeInTheDocument();
