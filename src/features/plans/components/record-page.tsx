@@ -26,8 +26,8 @@ import { checkClocks, typedTime } from "../../../entities/run-sheet/typed-time";
 import { PHONE, useMediaQuery } from "../../../shared/ui/use-media-query";
 import { RunSheetTable, blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { addedLine, diffRunSheet, formatClock, milestoneOffsetLine } from "../../../entities/run-sheet/run-sheet";
-import { dtrFraction, weightLossFraction } from "../../../entities/roast-log/maths";
-import { formatDay, lossText, lotTitle, percentText, shortDay } from "../../../entities/roast-log/display";
+import { dtrFraction } from "../../../entities/roast-log/maths";
+import { formatDay, lotTitle, percentText, shortDay, weightLossText } from "../../../entities/roast-log/display";
 import { parseCharge, sourceWord } from "../lib/plan";
 import {
   asRoasted,
@@ -88,11 +88,12 @@ interface Start {
 
 const text = (value: number | null) => (value === null ? "" : String(value));
 
-const bigInput: CSSProperties = { fontSize: 22, height: 52, fontWeight: 500 };
 const milestoneInput: CSSProperties = { fontSize: 30, height: 60, fontWeight: 500 };
 const cardTitle: CSSProperties = { margin: 0, fontSize: 22, fontWeight: 500 };
 const pairCard: CSSProperties = { flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 };
 const pairGrid: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 };
+/** One roast moment: its time on the left, its BT on the right. */
+const momentRow: CSSProperties = { ...pairGrid, alignItems: "end" };
 
 const keys = {
   roasted: "roastedGrams", charge: "chargeGrams", chargeC: "chargeC", dropTemp: "dropTempC",
@@ -340,11 +341,6 @@ function RecordEditor({
               })}
             </details>}
             <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 6px 6px" }}>
-              <h2 style={cardTitle}>At the drop</h2>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 }}>
-                {field("roasted", "Roasted weight · g", bigInput)}
-                {field("dropTemp", "Drop BT · °C", bigInput)}
-              </div>
               <button type="button" className="btn2" disabled={saving} style={{ width: "100%", boxSizing: "border-box" }} onClick={() => void save(true)}>
                 Save &amp; finish later
               </button>
@@ -352,8 +348,8 @@ function RecordEditor({
           </div>
         </aside>
         <div style={{ flex: "3 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
-          <div style={{ background: "var(--lime-soft)", padding: "20px 24px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
-            <h2 style={cardTitle}>Milestones</h2>
+          <section aria-labelledby="moments-title" style={{ background: "var(--lime-soft)", padding: "20px 24px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
+            <h2 id="moments-title" style={cardTitle}>Roast moments</h2>
             {roast.dryEndConflict && <small role="alert">Dry end does not match an older marker on this roast. Check the recorded time.</small>}
             {plan && <small>Target · {[
               plan.chargeC === null ? null : `Charge BT ${plan.chargeC} °C`,
@@ -361,20 +357,26 @@ function RecordEditor({
               planned?.firstCrackSeconds == null ? null : `First crack ${formatClock(planned.firstCrackSeconds)}`,
               planned?.dropSeconds == null ? null : `Drop ${formatClock(planned.dropSeconds)}`,
             ].filter(Boolean).join(" · ") || "No milestones"}</small>}
-            <div style={{ ...pairGrid, gridTemplateColumns: phone ? pairGrid.gridTemplateColumns : "repeat(3,minmax(0,1fr))" }}>
+            <div style={momentRow}>
+              <div style={{ borderTop: "1px solid var(--ink-text)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+                <span style={{ fontSize: 14, fontWeight: 500 }}>Charge</span>
+                <span style={{ ...milestoneInput, display: "flex", alignItems: "center", ...(phone ? { fontSize: 22, height: 50 } : {}) }}>0:00</span>
+              </div>
               {field("chargeC", "Actual charge BT · °C")}
+            </div>
+            <div style={momentRow}>{milestone("tp", "Turning point time", null)}{field("tpBT", "Turning point BT · °C")}</div>
+            <small>The time and BT when the beans stopped cooling. This helps check the times you enter under Time at each BT.</small>
+            <div style={momentRow}>
+              {milestone("dryEnd", "Dry end", offset(milestones.dryEndSeconds, planned?.dryEndSeconds))}
               {field("dryBT", "Dry end BT · °C")}
+            </div>
+            <div style={momentRow}>
+              {milestone("firstCrack", "First crack", offset(milestones.firstCrackSeconds, planned?.firstCrackSeconds))}
               {field("fcBT", "First crack BT · °C")}
             </div>
-            <details>
-              <summary>Turning point</summary>
-              <small>Add the time and BT when the beans stopped cooling. This helps check the times you enter under Time at each BT.</small>
-              <div style={pairGrid}>{milestone("tp", "Turning point time", null)}{field("tpBT", "Turning point BT · °C")}</div>
-            </details>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: phone ? 10 : 20 }}>
-              {milestone("dryEnd", "Dry end", offset(milestones.dryEndSeconds, planned?.dryEndSeconds))}
-              {milestone("firstCrack", "First crack", offset(milestones.firstCrackSeconds, planned?.firstCrackSeconds))}
+            <div style={momentRow}>
               {milestone("drop", "Drop", dropLine(milestones.dropSeconds, milestones.firstCrackSeconds, planned?.dropSeconds ?? null))}
+              {field("dropTemp", "Drop BT · °C")}
             </div>
             <div style={{ display: "flex", gap: 28, flexWrap: "wrap", borderTop: "1px solid rgba(23,22,15,.25)", paddingTop: 12 }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
@@ -386,26 +388,27 @@ function RecordEditor({
                 <span style={{ fontSize: 24, fontWeight: 500 }}>{percentText(dtrFraction(milestones.firstCrackSeconds, milestones.dropSeconds), 2)}</span>
               </div>
             </div>
-          </div>
+          </section>
           {skipped.length > 0 && <p role="alert">First crack came at or before {skipped.length} pre-FC {skipped.length === 1 ? "step" : "steps"}. Check what you actually did and record any skipped changes. The saved plan stays intact.</p>}
           <TrialFields review={review} change={setReview}
             suggested={roast.evidence?.session === undefined && !!session && review.session === session}
             turn={review.states.turningPointSeconds === "CONFIRMED" ? clock("tp") : null}
             drop={review.states.dropSeconds === "CONFIRMED" ? clock("drop") : null} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-            <div className="card" style={pairCard}>
-              <h2 style={cardTitle}>Weigh</h2>
-              <div style={pairGrid}>
+            <section aria-labelledby="weights-title" className="card" style={{ ...pairCard, flex: "2 1 360px" }}>
+              <h2 id="weights-title" style={cardTitle}>Weights</h2>
+              <div style={{ ...pairGrid, gridTemplateColumns: phone ? pairGrid.gridTemplateColumns : "repeat(3,minmax(0,1fr))" }}>
                 {field("charge", "Green weight · g")}
+                {field("roasted", "Roasted weight · g")}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span className="lbl">Weight loss</span>
                   <span style={{ height: 44, display: "flex", alignItems: "center", fontSize: 22, fontWeight: 500 }}>
                     {review.states.roastedGrams === "ESTIMATED" || review.states.chargeGrams === "ESTIMATED" ? "≈ " : ""}
-                    {lossText(weightLossFraction(number_("charge"), number_("roasted")))}
+                    {weightLossText(number_("charge"), number_("roasted"), false)}
                   </span>
                 </div>
               </div>
-            </div>
+            </section>
             <div className="card" style={pairCard}>
               <h2 style={cardTitle}>Agtron</h2>
               <div style={pairGrid}>

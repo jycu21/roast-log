@@ -3,6 +3,7 @@
  * nobody recorded, as the design does.
  */
 import { formatClock } from "../run-sheet/run-sheet";
+import { weightLossFraction } from "../../shared/lib/roast-ratios";
 
 export const BLANK = "—";
 
@@ -38,6 +39,10 @@ export const percentText = (fraction: number | null, decimals = 1): string =>
 /** Weight loss is always shown to 2 decimals: 12.36%. */
 export const lossText = (fraction: number | null): string =>
   fraction === null ? BLANK : `${(fraction * 100).toFixed(2)}%`;
+
+/** A finished roast with no roasted weight was never weighed; a draft may still be. */
+export const weightLossText = (chargeGrams: number | null, roastedGrams: number | null, draft: boolean): string =>
+  roastedGrams === null && !draft ? "Not weighed" : lossText(weightLossFraction(chargeGrams, roastedGrams));
 
 /** The sum under a weight loss: (1000 − 876.4) ÷ 1000 = 12.36% */
 export const lossWorking = (greenGrams: number, roastedGrams: number): string =>

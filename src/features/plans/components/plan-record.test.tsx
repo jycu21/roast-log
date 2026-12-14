@@ -201,6 +201,28 @@ describe("plan, record, and the lot", () => {
     expect(await screen.findByRole("link", { name: /R-001/ })).toHaveAttribute("href", `/roasts/${draft.id}`);
   });
 
+  it("groups weights together and each roast moment's time with its BT", async () => {
+    const user = userEvent.setup();
+    const { lot, roaster } = await setUp();
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00Z",
+    });
+    renderApp(`/roasts/${draft.id}/record`);
+    const weights = await screen.findByRole("region", { name: "Weights" });
+    for (const label of ["Green weight · g", "Roasted weight · g"]) expect(within(weights).getByLabelText(label)).toBeInTheDocument();
+    expect(within(weights).getByText("Not weighed")).toBeInTheDocument();
+    const moments = screen.getByRole("region", { name: "Roast moments" });
+    for (const label of ["Actual charge BT · °C", "Turning point time", "Turning point BT · °C", "Dry end", "Dry end BT · °C",
+      "First crack", "First crack BT · °C", "Drop", "Drop BT · °C"]) expect(within(moments).getByLabelText(label)).toBeInTheDocument();
+
+    await user.type(within(moments).getByLabelText("Turning point time"), "0:58");
+    await user.type(within(moments).getByLabelText("Turning point BT · °C"), "94");
+    await user.type(within(moments).getByLabelText("Drop BT · °C"), "210");
+    await user.click(screen.getByRole("button", { name: "Save & finish later" }));
+    await waitFor(async () => expect(await call<RoastRecord>("GET", `/api/roast-records/${draft.id}`))
+      .toMatchObject({ turningPointSeconds: 58, turningPointTempC: 94, dropTempC: 210, draft: true }));
+  });
+
   it("deletes a draft, which puts its weight back", async () => {
     const user = userEvent.setup();
     const { lot, roaster } = await setUp();

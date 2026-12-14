@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   celsiusText, clockText, dayDotMonth, formatDay, gramsText, kgText, lossText, lossWorking, percentText, scoreText, shortDay, stockAfterText,
+  weightLossText,
 } from "./display";
 
 describe("roast log display", () => {
@@ -38,5 +39,13 @@ describe("roast log display", () => {
     expect(stockAfterText(1400, 2000)).toBe("not enough stock (1.4 kg left)");
     expect(stockAfterText(-200, 500)).toBe("not enough stock (0.0 kg left)");
     expect(stockAfterText(null, 1000)).toBeNull();
+  });
+});
+
+describe("weight loss text", () => {
+  it("says Not weighed only for a finished roast with no roasted weight", () => {
+    expect(weightLossText(1000, null, false)).toBe("Not weighed");
+    expect(weightLossText(1000, null, true)).toBe("—");
+    expect(weightLossText(1000, 862, false)).toBe("13.80%");
   });
 });
