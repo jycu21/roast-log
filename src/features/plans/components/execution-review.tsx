@@ -50,7 +50,7 @@ export function Observations({ review, change, controls, steps }: {
         obs.controlId == null && obs.stepId == null && obs.value == null;
       return <details key={index} open={!shortcut}>
         <summary>{shortcut ? `${obs.btC} °C at ${obs.seconds == null ? "—" : formatClock(obs.seconds)} · ${obs.state === "CONFIRMED" ? "Exact" : "Rough"} · Edit` : `Reading ${index + 1}`}</summary>
-        <fieldset style={{ display: "flex", flexWrap: "wrap", gap: 12, minWidth: 0 }}>
+        <fieldset className="extra-reading">
           <legend>Reading {index + 1}</legend>
           {steps.length > 0 && <label>Plan step
             <select className="in" value={obs.stepId ?? ""} onChange={e => replace(index, { stepId: e.target.value || null })}>

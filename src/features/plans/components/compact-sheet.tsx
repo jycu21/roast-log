@@ -120,7 +120,7 @@ export function CompactSheet({ plan, lot, roaster, close, unsaved = false, check
           </thead>
           <tbody>{body}</tbody>
         </table>
-        <p className="sheet-key">↑ rising bean temperature · Hold keeps the setting above · ? not known
+        <p className="sheet-key">↑ Rising BT · Hold keeps the setting above · ? not known
           {projection && <> · <i>Italic</i> rows are guides showing the setting they hold</>}<br />
           Follow the steps in order. If a cue has passed or an event comes early, check the steps still to come. The drop limit always comes first.</p>
         {sheet?.notes && <section><h2>Sheet notes</h2><div className="sheet-notes">{sheet.notes}</div></section>}

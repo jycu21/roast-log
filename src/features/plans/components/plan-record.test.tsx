@@ -758,6 +758,8 @@ it("blocks unfinished times on both saves and stores Extra readings and long ses
   });
   const { router } = renderApp(`/roasts/${roast.id}/record`);
   await user.click(await screen.findByRole("button", { name: "Add reading" }));
+  await user.click(screen.getByRole("button", { name: "Save roast" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Reading 1 is empty. Add a setting, BT or time, or remove the reading.");
   const time = screen.getByLabelText("Time from charge · m:ss");
   await user.type(time, "405");
   expect(time).toHaveValue("4:05");

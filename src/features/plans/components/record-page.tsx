@@ -236,7 +236,13 @@ function RecordEditor({
     const bad = (Object.keys(read) as Field[]).filter((field) => read[field] === undefined);
     if (bad.length > 0) {
       setInvalid(bad);
-      return setError(`Check ${bad.map(k => labels[k]).join(", ")}.`);
+      return setError(`Check ${bad.map(k => k === "chargeC" ? "Actual charge" : labels[k]).join(", ")}.`);
+    }
+    for (const [i, reading] of review.observations.entries()) {
+      if (reading.value == null && reading.btC == null && reading.seconds == null)
+        return setError(`Reading ${i + 1} is empty. Add a setting, BT or time, or remove the reading.`);
+      if (reading.value != null && !reading.controlId)
+        return setError(`Pick a control for Reading ${i + 1} under Extra readings.`);
     }
     const fields: RoastRecordFields = {
       roastedGrams: read.roasted ?? null, dropTempC: read.dropTemp ?? null, dryEndSeconds: read.dryEnd ?? null,
@@ -362,6 +368,7 @@ function RecordEditor({
             </div>
             <details>
               <summary>Turning point</summary>
+              <small>Add the time and BT when the beans stopped cooling. This helps check the times you enter under Time at each BT.</small>
               <div style={pairGrid}>{milestone("tp", "Turning point time", null)}{field("tpBT", "Turning point BT · °C")}</div>
             </details>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: phone ? 10 : 20 }}>

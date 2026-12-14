@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { TrialComparison } from "../features/roast/components/trial-comparison";
 import { renderApp } from "./render";
 import { withRealApi } from "./real-api";
 import type { Lot, RoastRecord, Roaster, RunSheetRow } from "../shared/api/contracts";
@@ -80,6 +81,23 @@ describe("the roast page", () => {
 
     await user.click(screen.getAllByRole("button", { name: "Save as profile" })[0]!);
     expect((await screen.findAllByRole("button", { name: "Saved as profile" }))[0]).toBeDisabled();
+  });
+
+  it("keeps a matching test roast in the averages and explains a different goal in its own column", async () => {
+    const { roaster, second } = await setUp();
+    const run = (id: string, dropSeconds: number): RoastRecord => ({
+      ...second, id, number: id, planId: "plan-" + id, dropSeconds,
+      sheet: { version: 2, slotId: "size", objective: null, notes: "", experimental: false, maxDropC: null, configRevision: 1,
+        machine: { name: roaster.name, controls: roaster.controls, btProbe: "BT", verified: true } },
+      evidence: { ...second.evidence!, mode: "FOLLOWED", planRevision: 1, plannedChargeC: 214, states: { dropSeconds: "CONFIRMED" } },
+    });
+    const current = run("R-001", 590), test = run("R-002", 591), other = run("R-003", 610);
+    test.sheet!.experimental = true;
+    other.sheet!.objective = { key: "espresso", label: "Espresso" };
+    render(<TrialComparison roast={current} others={[test, other]} />);
+    expect(screen.getByRole("row", { name: "How consistent Included Included Different goal" })).toBeInTheDocument();
+    expect(screen.getByText("How consistent · 2 matching roasts")).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: "Drop · m:ss 2 9:50.5 9:50–9:51 0:01 0:00.71" })).toBeInTheDocument();
   });
 
   it("explains why the selected batches have no consistency table", async () => {

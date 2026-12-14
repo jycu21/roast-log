@@ -138,16 +138,16 @@ export function StepDialog({ target, rows, controls, probe, maxDropC, machine, a
       case "BT": return btField(drop ? "Drop BT · °C" : "Rising BT · °C");
       case "FC_PLUS": return timeField("Time after FC · m:ss");
       case "CLOCK": return timeField("Time from charge · m:ss");
-      case "TP": case "FC": case "DRY_END": return timeField("Wait after it · m:ss", true);
+      case "TP": case "FC": case "DRY_END": return timeField("Time after event · m:ss", true);
       case "WINDOW": return <div className="plan-pair plan-span">
         {btField("From · °C")}
         <label className="plan-f"><span className="lbl">To · °C</span>
           <input className="in" inputMode="decimal" value={form.high} onChange={(event) => set({ high: event.target.value })} /></label>
         <label className="plan-f plan-span"><span className="lbl">What to do</span>
-          <input className="in" value={form.text} onChange={(event) => set({ text: event.target.value })} /></label>
+          <input className="in" placeholder="What to do" value={form.text} onChange={(event) => set({ text: event.target.value })} /></label>
       </div>;
       case "CUE": return <label className="plan-f"><span className="lbl">Cue</span>
-        <input className="in" value={form.text} onChange={(event) => set({ text: event.target.value })} /></label>;
+        <input className="in" placeholder="Cue" value={form.text} onChange={(event) => set({ text: event.target.value })} /></label>;
       default: return null;
     }
   };

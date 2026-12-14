@@ -229,7 +229,7 @@ function RoastView({
               </span>
               {planned === null ? null : (
                 <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <svg width="22" height="6" aria-hidden="true"><path d="M0 3H22" stroke="#17160F" strokeWidth="1.5" strokeDasharray="4 3" /></svg>Planned (deviations only)
+                  <svg width="22" height="6" aria-hidden="true"><path d="M0 3H22" stroke="#17160F" strokeWidth="1.5" strokeDasharray="4 3" /></svg>Plan (changes only)
                 </span>
               )}
             </div>

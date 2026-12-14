@@ -108,7 +108,8 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
     const mark = milestoneOf(row);
     const patch = (fields: Partial<RunSheetRow>) => change?.(rows.map((r, at) => at === i ? { ...r, ...fields } : r));
     const when = formatSheetTime(row.time);
-    const name = virtual ? `Checkpoint ${when}` : `Step ${n} · ${when}`;
+    const spoken = row.time.kind === "BT" ? `Rising BT ${row.time.c} °C` : when;
+    const name = virtual ? `Checkpoint ${spoken}` : `Step ${n} · ${spoken}`;
     const notes = [row.stage, row.targetSeconds == null ? "" : "Target " + formatClock(row.targetSeconds),
       row.targetC == null ? "" : `Target ${row.targetC} °C`, row.watchFor].filter(Boolean).join(" · ");
     const up = neighbour(i, -1), down = neighbour(i, 1);
@@ -128,13 +129,13 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
           const changed = !!diff && c.id in diff.settingsWas;
           const was = changed ? String(diff.settingsWas[c.id] ?? "—") : undefined;
           if (change) return <Amount key={c.id} label={`${c.label} ${c.unit}`} value={value}
-            placeholder={held == null ? "?" : String(held)} hint={held == null ? "Blank: unknown, nothing set above" : `Blank holds ${held}`}
+            placeholder={held == null ? "?" : String(held)} hint={held == null ? "No setting above to keep" : `Blank holds ${held}`}
             changed={changed} was={was} wasId={`${row.id}:${c.id}:was`}
             change={v => patch({ settings: { ...row.settings, [c.id]: v ?? null } })} />;
           return <span key={c.id} className="te-f te-ro-cell">
             <span className="te-lab">{c.label} {c.unit}</span>
             {value != null ? <span className={changed ? "te-v chg" : "te-v"}>{value}</span>
-              : held == null ? <span className="te-v te-unk" title="Unknown: nothing set above">?<span className="te-vh"> unknown</span></span>
+              : held == null ? <span className="te-v te-unk" title="No setting above to keep">?<span className="te-vh"> not known</span></span>
               : <span className="te-v te-hold" title={`Holds ${held}`}><span className="te-vh">hold </span>{held}</span>}
           </span>;
         })}
@@ -186,7 +187,7 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
   return <div className={change ? "te" : "te ro"} role="list" aria-label="Run sheet" style={{ "--n": columns.length } as CSSProperties}>
     <p className="te-help">
       {change && "Steps run in the order shown. A blank setting keeps the one above. Mark the last step as Drop. "}
-      <span className="te-key"><i className="te-held-key">Grey italic</i> held from above · <b>?</b> unknown, nothing set above</span>
+      <span className="te-key"><i className="te-held-key">Grey italic</i> held from above · <b>?</b> no setting above to keep</span>
     </p>
     <div className="te-cols" aria-hidden="true">
       <span>#</span><span>Trigger</span>

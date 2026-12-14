@@ -318,7 +318,7 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
         Add control
       </button>}
       <small>Allowed values · optional. Only these numbers can be typed. Separate with commas. Match what the controller shows.</small>
-      <label>Bean temperature probe name · optional<input className="in" value={probe} readOnly={!canEdit} placeholder="e.g. BT"
+      <label>BT probe name · optional<input className="in" value={probe} readOnly={!canEdit} placeholder="e.g. BT"
         onChange={e => setProbe(e.target.value)} /></label>
       <small>Use the name shown on the controller display. No serial number needed.</small>
       {canEdit && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

@@ -120,7 +120,7 @@ export function LotPage({ lotId }: { lotId: string }) {
                     <span style={{ fontSize: 12, fontWeight: 500, letterSpacing: ".04em" }}>FROM {profile.roastNumber}</span>
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 8, fontSize: 13 }}>
-                    <ProfileFact label="Charge" value={celsiusText(profile.chargeC)} />
+                    <ProfileFact label="Charge BT" value={celsiusText(profile.chargeC)} />
                     <ProfileFact label="FC" value={clockText(profile.firstCrackSeconds)} />
                     <ProfileFact label="Drop" value={clockText(profile.dropSeconds)} />
                   </div>
@@ -162,7 +162,7 @@ export function LotPage({ lotId }: { lotId: string }) {
           <table style={{ width: "100%", minWidth: 620, borderCollapse: "collapse" }}>
             <thead>
               <tr>
-                {["Roast", "Date", "Batch", "Charge", "FC", "Drop", "DTR", "SCA", "Rested"].map((h) => <th key={h} className="th">{h}</th>)}
+                {["Roast", "Date", "Batch", "Actual charge BT", "FC", "Drop", "DTR", "SCA", "Rested"].map((h) => <th key={h} className="th">{h}</th>)}
               </tr>
             </thead>
             <tbody>

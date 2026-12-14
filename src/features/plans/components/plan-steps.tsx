@@ -89,7 +89,7 @@ export function PlanSteps({ projection, controls, roasterId, diffs, hidden, sele
       milestoneOf(row) && kind !== "DROP" && "ms"].filter(Boolean).join(" ");
     items.push(
       <li key={row.id} className={cls} aria-label={guide ? name : `Step ${number} · ${name}`}>
-        {edit ? <button type="button" className="plan-when" aria-label={guide ? `Add a step at ${stepLabel(row)}` : `Edit ${name}`}
+        {edit ? <button type="button" className="plan-when" aria-label={guide ? `Add a step at ${stepName(row)}` : `Edit ${name}`}
           onClick={() => { select(row.id); edit(row); }}>
           <span>{stepLabel(row)}</span>{diff?.status === "ADDED" && <small className="lbl">New</small>}<Pencil /></button>
           : <span className="plan-when ro">{stepLabel(row)}</span>}

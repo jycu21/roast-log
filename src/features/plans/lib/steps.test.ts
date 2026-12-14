@@ -15,7 +15,7 @@ const form = (patch: Partial<StepForm>): StepForm => ({ kind: "BT", value: "", d
 
 describe("plan steps", () => {
   it("names each trigger in short words", () => {
-    expect([charge, tp, bt(135), fc, plus(20), drop].map(stepLabel)).toEqual(["Charge", "TP", "135 °C ↑", "FC", "FC+0:20", "Drop · FC+1:30"]);
+    expect([charge, tp, bt(135), fc, plus(20), drop].map(stepLabel)).toEqual(["Charge", "TP", "BT ↑ 135 °C", "FC", "FC+0:20", "Drop · FC+1:30"]);
     expect([charge, tp, bt(135), fc, plus(20), drop].map(axisLabel)).toEqual(["Charge", "TP", "135°", "FC", "FC+0:20", "Drop"]);
     // Older sheets: a time marked first crack, a window and a cue keep their own trigger.
     expect(stepLabel(row("t", { kind: "CLOCK", seconds: 516 }, { stage: "First crack" }))).toBe("8:36 · FC");
@@ -45,7 +45,7 @@ describe("plan steps", () => {
 
   it("refuses a step that would land on another one, instead of overwriting it", () => {
     const sheet = [charge, tp, bt(150), fc, plus(30), drop];
-    expect(stepClash(sheet, { ...bt(150), id: "new" }, null)).toBe("There is already a step at 150 °C ↑. Edit that step instead.");
+    expect(stepClash(sheet, { ...bt(150), id: "new" }, null)).toBe("There is already a step at Rising BT 150 °C. Edit that step instead.");
     expect(stepClash(sheet, { ...plus(30), id: "new" }, null)).toMatch(/FC\+0:30/);
     expect(stepClash(sheet, { ...tp, id: "new" }, null)).toBe("There is already a step at TP. Edit that step instead.");
     expect(stepClash(sheet, { ...drop, id: "new" }, null)).toMatch(/already has a Drop step/);
@@ -54,7 +54,7 @@ describe("plan steps", () => {
     expect(stepClash(sheet, bt(150), "b150")).toBeNull();
     expect(stepClash(sheet, { ...bt(160), id: "new" }, null)).toBeNull();
     const window = row("w", { kind: "WINDOW", probe: "BT", low: 168, high: 174, action: "Watch" });
-    expect(stepClash([charge, window], { ...bt(170), id: "new" }, null)).toMatch(/170 °C ↑/);
+    expect(stepClash([charge, window], { ...bt(170), id: "new" }, null)).toMatch(/Rising BT 170 °C/);
   });
 
   it("reads the form, including Drop by BT, time or FC+ and offsets after events", () => {

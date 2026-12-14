@@ -39,7 +39,7 @@ const plus = (seconds: number) => (seconds ? `+${formatClock(seconds)}` : "");
 export const whenText = (time: SheetTrigger): string => {
   switch (time.kind) {
     case "CHARGE": return "Charge";
-    case "BT": return `${time.c} °C ↑`;
+    case "BT": return `BT ↑ ${time.c} °C`;
     case "FC": return `FC+${formatClock(time.seconds)}`;
     case "CLOCK": return formatClock(time.seconds);
     case "WINDOW": return `${time.low}–${time.high} °C`;
@@ -181,7 +181,10 @@ export const stepClash = (rows: readonly RunSheetRow[], row: RunSheetRow, editin
   if (once[kind] && others.some((r) => kindOf(r) === kind)) return `This plan already has ${once[kind]}. Edit that step instead.`;
   const before = rows.find((r) => r.id === editing);
   if (before && JSON.stringify(before.time) === JSON.stringify(row.time)) return null;
-  if (others.some((r) => overlaps(r.time, row.time))) return `There is already a step at ${whenText(row.time)}. Edit that step instead.`;
+  if (others.some((r) => overlaps(r.time, row.time))) {
+    const trigger = row.time.kind === "BT" ? `Rising BT ${row.time.c} °C` : whenText(row.time);
+    return `There is already a step at ${trigger}. Edit that step instead.`;
+  }
   return null;
 };
 

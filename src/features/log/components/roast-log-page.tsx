@@ -278,7 +278,7 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
         </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: "14px 12px", padding: "14px 6px", borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }}>
-        <Fact label="Charge">{roast.chargeC === null ? BLANK : `${roast.chargeC} °C`}</Fact>
+        <Fact label="Actual charge BT">{roast.chargeC === null ? BLANK : `${roast.chargeC} °C`}</Fact>
         <Fact label="First crack">{clockText(roast.firstCrackSeconds)}</Fact>
         <Fact label="Drop">{clockText(roast.dropSeconds)}{roast.dropTempC === null ? null : ` · ${roast.dropTempC}°`}</Fact>
         <Fact label="DTR">{percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds))}</Fact>
