@@ -211,6 +211,7 @@ describe("plan, record, and the lot", () => {
     const weights = await screen.findByRole("region", { name: "Weights" });
     for (const label of ["Green weight · g", "Roasted weight · g"]) expect(within(weights).getByLabelText(label)).toBeInTheDocument();
     expect(within(weights).getByText("Not weighed")).toBeInTheDocument();
+    expect(weights).toHaveStyle({ flex: "1 1 100%" });
     expect(screen.getByText("Only about settings. Times and temperatures you read go in Roast moments.")).toBeInTheDocument();
     const moments = screen.getByRole("region", { name: "Roast moments" });
     for (const label of ["Actual charge BT · °C", "Turning point time", "Turning point BT · °C", "Dry end", "Dry end BT · °C",
@@ -218,6 +219,8 @@ describe("plan, record, and the lot", () => {
 
     for (const label of ["Actual charge BT · °C", "Turning point BT · °C", "Dry end BT · °C", "Drop BT · °C"])
       expect(within(moments).getByLabelText(label).closest("label")!.parentElement).toHaveStyle({ alignItems: "start" });
+    for (const label of ["Actual charge BT · °C", "Turning point BT · °C", "Dry end BT · °C", "First crack BT · °C", "Drop BT · °C"])
+      expect(within(moments).getByLabelText(label)).toHaveStyle({ fontSize: "30px", height: "60px" });
     const roasted = within(weights).getByLabelText("Roasted weight · g");
     await user.type(roasted, "abc");
     expect(within(weights).queryByText("Not weighed")).toBeNull();

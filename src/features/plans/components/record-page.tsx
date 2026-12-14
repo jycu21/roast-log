@@ -288,6 +288,16 @@ function RecordEditor({
 
   const loss = weightLossFraction(number_("charge"), number_("roasted"));
 
+  /** A moment's BT, sized and labelled like the time box beside it. */
+  const momentBT = (name: Field, label: string) => (
+    <label style={{ borderTop: "1px solid var(--ink-text)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+      <span style={{ fontSize: 14, fontWeight: 500 }}>{label}</span>
+      <input className="in" inputMode="decimal" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
+        onChange={(event) => set(name, event.target.value)}
+        style={{ ...milestoneInput, ...(phone ? { fontSize: 22, height: 50, padding: "0 10px" } : {}), ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
+    </label>
+  );
+
   const offset = (actual: number | null, expected: number | null | undefined) =>
     actual === null || expected === null || expected === undefined ? null : milestoneOffsetLine(actual, expected);
 
@@ -364,21 +374,21 @@ function RecordEditor({
                 <span style={{ fontSize: 14, fontWeight: 500 }}>Charge</span>
                 <span style={{ ...milestoneInput, display: "flex", alignItems: "center", ...(phone ? { fontSize: 22, height: 50 } : {}) }}>0:00</span>
               </div>
-              {field("chargeC", "Actual charge BT · °C")}
+              {momentBT("chargeC", "Actual charge BT · °C")}
             </div>
-            <div style={momentRow}>{milestone("tp", "Turning point time", null)}{field("tpBT", "Turning point BT · °C")}</div>
+            <div style={momentRow}>{milestone("tp", "Turning point time", null)}{momentBT("tpBT", "Turning point BT · °C")}</div>
             <small>The time and BT when the beans stopped cooling. This helps check the times you enter under Time at each BT.</small>
             <div style={momentRow}>
               {milestone("dryEnd", "Dry end", offset(milestones.dryEndSeconds, planned?.dryEndSeconds))}
-              {field("dryBT", "Dry end BT · °C")}
+              {momentBT("dryBT", "Dry end BT · °C")}
             </div>
             <div style={momentRow}>
               {milestone("firstCrack", "First crack", offset(milestones.firstCrackSeconds, planned?.firstCrackSeconds))}
-              {field("fcBT", "First crack BT · °C")}
+              {momentBT("fcBT", "First crack BT · °C")}
             </div>
             <div style={momentRow}>
               {milestone("drop", "Drop", dropLine(milestones.dropSeconds, milestones.firstCrackSeconds, planned?.dropSeconds ?? null))}
-              {field("dropTemp", "Drop BT · °C")}
+              {momentBT("dropTemp", "Drop BT · °C")}
             </div>
             <div style={{ display: "flex", gap: 28, flexWrap: "wrap", borderTop: "1px solid rgba(23,22,15,.25)", paddingTop: 12 }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
@@ -397,7 +407,7 @@ function RecordEditor({
             turn={review.states.turningPointSeconds === "CONFIRMED" ? clock("tp") : null}
             drop={review.states.dropSeconds === "CONFIRMED" ? clock("drop") : null} />
           <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-            <section aria-labelledby="weights-title" className="card" style={{ ...pairCard, flex: "2 1 360px" }}>
+            <section aria-labelledby="weights-title" className="card" style={{ ...pairCard, flex: "1 1 100%" }}>
               <h2 id="weights-title" style={cardTitle}>Weights</h2>
               <div style={{ ...pairGrid, gridTemplateColumns: phone ? pairGrid.gridTemplateColumns : "repeat(3,minmax(0,1fr))" }}>
                 {field("charge", "Green weight · g")}
