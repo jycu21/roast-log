@@ -67,7 +67,7 @@ const clockOf = (time: SheetTime, firstCrack: number | null) => {
 /** How the roast differed from the sheet it started from, each with the reason typed for its row. */
 export const deviations = (roast: Pick<RoastRecord, "sourceKind" | "sourceRows" | "rows" | "firstCrackSeconds">, controls: readonly RunSheetControl[]): Deviation[] => {
   if (roast.sourceKind === null || roast.sourceKind === "BLANK") return [];
-  const word = roast.sourceKind === "PLAN" ? "plan" : roast.sourceKind === "PROFILE" ? "profile" : "machine default";
+  const word = roast.sourceKind === "PLAN" ? "plan" : roast.sourceKind === "PROFILE" ? "profile" : "roaster default for this size";
   const diff = diffRunSheet(roast.sourceRows, roast.rows, controls, { firstCrackSeconds: roast.firstCrackSeconds });
   return diff.changes.map((change) => {
     const row = roast.rows.find((r) => r.id === change.rowId);

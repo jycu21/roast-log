@@ -52,10 +52,10 @@ export const planSources = (roaster: Roaster, grams: number, profiles: readonly 
   const size = roaster.sizes.find((s) => s.grams === grams);
   return [
     ...(profile
-      ? [{ kind: "PROFILE" as const, label: `Lot profile · ${grams} g`, detail: `Saved from ${profile.roastNumber}`, rows: profile.rows, chargeC: profile.chargeC, roastId: profile.roastId }]
+      ? [{ kind: "PROFILE" as const, label: `Saved profile for this lot · ${grams} g`, detail: `Saved from ${profile.roastNumber}`, rows: profile.rows, chargeC: profile.chargeC, roastId: profile.roastId }]
       : []),
     ...(size?.rows
-      ? [{ kind: "DEFAULT" as const, label: `Machine default · ${grams} g`, detail: roaster.name, rows: size.rows, chargeC: size.chargeC, roastId: null }]
+      ? [{ kind: "DEFAULT" as const, label: `Roaster default for this size · ${grams} g`, detail: roaster.name, rows: size.rows, chargeC: size.chargeC, roastId: null }]
       : []),
     { kind: "BLANK", label: "Blank sheet", detail: null, rows: [], chargeC: null, roastId: null },
   ];
@@ -73,12 +73,12 @@ export const planStarts = (roasters: readonly Roaster[], profiles: readonly LotP
   const name = (id: string) => roasters.find((r) => r.id === id)?.name ?? null;
   return [
     ...[...profiles].sort((a, b) => b.grams - a.grams).map((p) => ({
-      kind: "PROFILE" as const, label: `Lot profile · ${p.grams} g`,
+      kind: "PROFILE" as const, label: `Saved profile for this lot · ${p.grams} g`,
       detail: [`Saved from ${p.roastNumber}`, many ? name(p.roasterId) : null].filter(Boolean).join(" · "),
       rows: p.rows, chargeC: p.chargeC, roastId: p.roastId, roasterId: p.roasterId, grams: p.grams,
     })),
     ...roasters.flatMap((r) => r.sizes.flatMap((size) => (size.rows
-      ? [{ kind: "DEFAULT" as const, label: `Machine default · ${size.grams} g`, detail: r.name, rows: size.rows, chargeC: size.chargeC, roastId: null, roasterId: r.id, grams: size.grams }]
+      ? [{ kind: "DEFAULT" as const, label: `Roaster default for this size · ${size.grams} g`, detail: r.name, rows: size.rows, chargeC: size.chargeC, roastId: null, roasterId: r.id, grams: size.grams }]
       : []))),
   ];
 };
@@ -116,7 +116,7 @@ export const roastSources = (roasts: readonly RoastSummary[], lotId: string): Ro
 
 /** The word the change templates use for where a sheet came from. Null when there is nothing to compare. */
 export const sourceWord = (kind: SheetSourceKind, roastNumber?: string): string | null =>
-  ({ PLAN: "plan", PROFILE: "profile", ROAST: roastNumber ?? "previous roast", DEFAULT: "machine default", BLANK: null })[kind];
+  ({ PLAN: "plan", PROFILE: "profile", ROAST: roastNumber ?? "previous roast", DEFAULT: "roaster default for this size", BLANK: null })[kind];
 
 /** Charge °C as typed: blank is nothing set. Undefined when it is not a number. */
 export const parseCharge = (text: string): number | null | undefined => {

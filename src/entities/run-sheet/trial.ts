@@ -149,15 +149,15 @@ export function evidenceCounts(records: readonly RoastSummary[]) {
       sessions: new Set(eligible.map(r => r.evidence?.session?.id).filter(Boolean)).size };
   };
   return [
-    ["First crack BT", count(r => targets(r).firstCrackTempC != null), "Confirm FC temperature"],
-    ["Drying", count(r => targets(r).dryEndSeconds != null), "Confirm dry end"],
-    ["Maillard", count(r => targets(r).maillardSeconds != null), "Confirm dry end and FC"],
-    ["Development", count(r => targets(r).developmentSeconds != null), "Confirm FC and drop"],
-    ["Weight loss", count(r => targets(r).weightLossPct != null), "Confirm both weights"],
-    ["Rising BT", count(r => trajectory(r).valid.size > 0), "Confirm a rising crossing"],
-    ["Control observations", count(r => compatible(r, r) && !!r.evidence?.observations.some(o =>
+    ["First crack BT", count(r => targets(r).firstCrackTempC != null), "Mark First crack BT as Exact on Edit roast"],
+    ["Drying", count(r => targets(r).dryEndSeconds != null), "Mark Dry end time as Exact"],
+    ["Maillard", count(r => targets(r).maillardSeconds != null), "Mark Dry end and First crack times as Exact"],
+    ["Development", count(r => targets(r).developmentSeconds != null), "Mark First crack and Drop times as Exact"],
+    ["Weight loss", count(r => targets(r).weightLossPct != null), "Mark both weights as Exact"],
+    ["Rising BT", count(r => trajectory(r).valid.size > 0), "Fill in Time at each BT"],
+    ["Setting changes with a BT or time", count(r => compatible(r, r) && !!r.evidence?.observations.some(o =>
       o.state === "CONFIRMED" && o.value != null && r.sheet?.machine?.controls.some(c => c.id === o.controlId) &&
-      (o.seconds != null || (o.btC != null && o.crossing === "RISING")))), "Record a setting with time or rising BT in a verified slot"],
-    ["Dated scores", count(r => r.cuppedOn != null && r.score != null), "Record a tasting when available"],
+      (o.seconds != null || (o.btC != null && o.crossing === "RISING")))), "Add one under Extra readings, on a roast with a roaster size set"],
+    ["Scores with a tasting date", count(r => r.cuppedOn != null && r.score != null), "Add a tasting on the roast"],
   ] as const;
 }

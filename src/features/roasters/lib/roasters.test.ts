@@ -25,7 +25,7 @@ describe("roaster card text", () => {
 
 describe("sizeLine", () => {
   it("says the charge and step count, or that there is no sheet", () => {
-    expect(sizeLine(size(1000, 7))).toBe("Charge 212 °C · 7 steps");
+    expect(sizeLine(size(1000, 7))).toBe("Charge BT 212 °C · 7 steps");
     expect(sizeLine(size(900, null))).toBe("No sheet yet");
   });
 });

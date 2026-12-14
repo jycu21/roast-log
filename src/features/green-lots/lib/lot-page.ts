@@ -27,16 +27,16 @@ export const dropTime = (rows: readonly RunSheetRow[]): string | null => {
   return drop ? formatSheetTime(drop.time) : null;
 };
 
-/** Charge 214 °C · target drop FC+1:20, leaving out what the plan does not set. */
+/** Charge BT 214 °C · target drop FC+1:20, leaving out what the plan does not set. */
 export const plannedLine = (plan: Pick<Plan, "chargeC" | "rows">): string =>
-  [plan.chargeC === null ? null : `Charge ${plan.chargeC} °C`, dropTime(plan.rows) === null ? null : `target drop ${dropTime(plan.rows)}`]
+  [plan.chargeC === null ? null : `Charge BT ${plan.chargeC} °C`, dropTime(plan.rows) === null ? null : `target drop ${dropTime(plan.rows)}`]
     .filter((part): part is string => part !== null)
     .join(" · ");
 
 const SOURCE: Record<Plan["sourceKind"], string> = {
   PROFILE: "FROM SAVED PROFILE",
   ROAST: "FROM AN EARLIER ROAST",
-  DEFAULT: "FROM MACHINE DEFAULT",
+  DEFAULT: "FROM ROASTER DEFAULT FOR THIS SIZE",
   BLANK: "FROM BLANK SHEET",
 };
 

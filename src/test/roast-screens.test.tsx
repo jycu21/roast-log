@@ -71,7 +71,7 @@ describe("the roast page", () => {
     expect(screen.getByText("Showing Kaleido M10 · 1000 g roasts. Select roasts to compare.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add to next roast" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit roast" })).toHaveAttribute("href", expect.stringMatching(/\/roasts\/[^/]+\/record$/));
-    expect(screen.getByRole("heading", { level: 2, name: "As-roasted run sheet" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Steps you used" })).toBeInTheDocument();
 
     const next = screen.getByRole("textbox", { name: "Next roast notes / changes" });
     await user.type(next, "Drop 10 s later.");

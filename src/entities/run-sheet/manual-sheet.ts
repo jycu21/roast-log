@@ -19,9 +19,9 @@ export function validateManualSheet(
   const review: string[] = [];
   const sensors = machine.btProbe
     ? [{ id: machine.btProbe, label: "BT", kind: "BEAN_TEMP" as const, unit: "CELSIUS" as const }] : [];
-  if (!machine.verified || !machine.controls.length) review.push("Verify controller values and units in Roasters.");
-  if (!machine.btProbe) review.push("Confirm the BT probe in Roasters.");
-  if (chargeC === null) review.push("Set a charge temperature.");
+  if (!machine.verified || !machine.controls.length) review.push("Check the controls against the roaster on the Roasters page.");
+  if (!machine.btProbe) review.push("Set the BT probe name on the Roasters page.");
+  if (chargeC === null) review.push("Set the charge BT.");
   else if (!Number.isFinite(chargeC) || chargeC <= 0) errors.push("Charge must be a positive temperature.");
   else if (machine.btProbe) assertValidChargeTarget({ sensors }, { sensorId: machine.btProbe, value: chargeC, unit: "CELSIUS" });
   const channels = new Map(machine.controls.map(c => [c.id, c]));
@@ -43,7 +43,7 @@ export function validateManualSheet(
         row.targetSeconds !== undefined && !validSeconds(row.targetSeconds))
       fail("Use whole seconds, zero or greater.");
     if (row.targetC !== undefined && !(row.targetC > 0)) fail("Use a positive target temperature.");
-    if (dropped) fail("Move this instruction before drop.");
+    if (dropped) fail("Move this step before Drop.");
     if (ids.has(row.id)) fail("Duplicate step ID.");
     ids.add(row.id);
     const after = (event: string, seconds: number) => {
@@ -55,7 +55,7 @@ export function validateManualSheet(
     if (t.kind === "BT" || t.kind === "WINDOW") {
       const low = t.kind === "BT" ? t.c : t.low;
       const high = t.kind === "BT" ? t.c : t.high;
-      if (!(low > 0) || (t.kind === "WINDOW" && (!(high > low) || !t.action.trim()))) fail("Give a rising window and an action.");
+      if (!(low > 0) || (t.kind === "WINDOW" && (!(high > low) || !t.action.trim()))) fail("Enter a rising BT range and what to do in it.");
       if (low <= previousC) fail("BT must rise without overlapping a previous trigger.");
       if (maxDropC !== null && (high > maxDropC || (!drop && high === maxDropC))) fail("The hard drop limit takes priority.");
       previousC = high;
@@ -67,7 +67,7 @@ export function validateManualSheet(
         } catch { fail("Select the configured BT probe."); }
       }
     }
-    if (t.kind === "MANUAL" && !t.cue.trim()) fail("Describe the operator cue.");
+    if (t.kind === "MANUAL" && !t.cue.trim()) fail("Describe the cue.");
     if (t.kind === "EVENT" || t.kind === "FC") {
       const event = t.kind === "FC" ? "FIRST_CRACK" : t.event;
       const rank = ["TURN", "DRY_END", "FIRST_CRACK"].indexOf(event);

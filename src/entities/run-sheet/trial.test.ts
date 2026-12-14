@@ -106,6 +106,6 @@ describe("trial evidence", () => {
     expect(counts.get("Maillard")!.n).toBe(0);
     expect(counts.get("Development")!.n).toBe(2);
     expect(counts.get("Weight loss")!.n).toBe(2);
-    expect(counts.get("Control observations")!.n).toBe(0);
+    expect(counts.get("Setting changes with a BT or time")!.n).toBe(0);
   });
 });

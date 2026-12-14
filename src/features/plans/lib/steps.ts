@@ -11,9 +11,9 @@ export type StepKind = "CHARGE" | "TP" | "BT" | "FC" | "FC_PLUS" | "DROP" | "CLO
 export type DropBy = Exclude<StepKind, "DROP" | "CHARGE">;
 
 export const STEP_KIND_LABEL: Record<StepKind, string> = {
-  CHARGE: "Charge", TP: "TP · turning point", BT: "BT ↑ · rising bean temp", FC: "FC · first crack",
-  FC_PLUS: "FC+ · time after first crack", DROP: "Drop", CLOCK: "Time from charge", WINDOW: "BT window",
-  DRY_END: "Dry end", CUE: "Operator cue",
+  CHARGE: "Charge", TP: "TP · turning point", BT: "Rising BT", FC: "FC · first crack",
+  FC_PLUS: "FC+ · time after first crack", DROP: "Drop", CLOCK: "Time from charge", WINDOW: "BT range",
+  DRY_END: "Dry end", CUE: "Cue",
 };
 
 /** The trigger's own kind, ignoring any Drop mark. */
@@ -75,7 +75,7 @@ export const axisLabel = (row: Pick<RunSheetRow, "time" | "stage" | "milestone">
 /** What a screen reader hears for the step. */
 export const stepName = (row: Pick<RunSheetRow, "time" | "stage" | "milestone">): string => {
   const t = row.time;
-  const own = t.kind === "BT" ? `BT ↑ ${t.c} °C` : t.kind === "EVENT" && t.event === "TURN" ? `Turning point${plus(t.offset)}`
+  const own = t.kind === "BT" ? `Rising BT ${t.c} °C` : t.kind === "EVENT" && t.event === "TURN" ? `Turning point${plus(t.offset)}`
     : t.kind === "EVENT" && t.event === "FIRST_CRACK" ? `First crack${plus(t.offset)}` : t.kind === "MANUAL" ? `Cue ${t.cue}` : whenText(t);
   return milestoneOf(row) === "DROP" ? `Drop at ${own}` : own;
 };

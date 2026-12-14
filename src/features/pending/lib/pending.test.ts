@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Lot, Plan } from "../../../shared/api/contracts";
-import { byDay, finishOrder, nextRoastNumber, nthToday, parseGrams, pendingLine, pendingStatus, quickLots, startingGrams } from "./pending";
+import { byDay, finishOrder, nextRoastNumber, nthToday, parseGrams, pendingLine, pendingStatus, planOptions, quickLots, startingGrams } from "./pending";
 
 const lot = (id: string, stockGrams: number | null) => ({ id, name: id, stockGrams }) as Lot;
 const plan = (lotId: string, roasterId = "m10", grams = 1000) =>
@@ -13,6 +13,19 @@ describe("quick record lots", () => {
     const order = quickLots(lots, [plan("b")], roasts, "m10");
     expect(order.map((q) => q.lot.id)).toEqual(["b", "c", "a"]);
     expect(order[0]!.plan?.id).toBe("plan-b");
+  });
+
+  it("only shows ID suffixes for matching quick record labels", () => {
+    const a = { ...plan("a"), id: "plan-a1b2c3", plannedFor: "2026-12-14", revision: 2,
+      sheet: { version: 2, slotId: null, objective: { key: "filter", label: "Filter" },
+        notes: "", maxDropC: null, experimental: true, configRevision: 0 } } satisfies Plan;
+    const b = { ...a, id: "plan-b2c3d4", plannedFor: "2025-12-14" };
+    const c = { ...a, id: "plan-c3d4e5", sheet: { ...a.sheet, experimental: false } };
+    expect(planOptions([a, b, c]).map(p => p.label)).toEqual([
+      "Filter · 1000 g · 14 Dec · v2 · Test · a1b2c3",
+      "Filter · 1000 g · 14 Dec · v2 · Test · b2c3d4",
+      "Filter · 1000 g · 14 Dec · v2",
+    ]);
   });
 
   it("ignores a plan for another roaster", () => {

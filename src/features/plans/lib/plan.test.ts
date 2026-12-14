@@ -37,8 +37,8 @@ const profile = { lotId: "l", roasterId: "m10", grams: 1000, roastId: "r", roast
 describe("plan sources", () => {
   it("offers the lot profile, then the machine default, then a blank sheet", () => {
     expect(planSources(roaster, 1000, [profile]).map((s) => [s.label, s.detail, s.chargeC])).toEqual([
-      ["Lot profile · 1000 g", "Saved from R-039", 214],
-      ["Machine default · 1000 g", "Kaleido M10", 210],
+      ["Saved profile for this lot · 1000 g", "Saved from R-039", 214],
+      ["Roaster default for this size · 1000 g", "Kaleido M10", 210],
       ["Blank sheet", null, null],
     ]);
   });
@@ -93,9 +93,9 @@ describe("roast sources", () => {
   it("starts from any saved profile or machine default, with its roaster and batch size", () => {
     const m2: Roaster = { ...roaster, id: "m2", name: "Kaleido M2", sizes: [{ grams: 200, chargeC: 190, rows: sheet }] };
     expect(planStarts([roaster, m2], [profile]).map((s) => [s.kind, s.label, s.detail, s.roasterId, s.grams])).toEqual([
-      ["PROFILE", "Lot profile · 1000 g", "Saved from R-039 · Kaleido M10", "m10", 1000],
-      ["DEFAULT", "Machine default · 1000 g", "Kaleido M10", "m10", 1000],
-      ["DEFAULT", "Machine default · 200 g", "Kaleido M2", "m2", 200],
+      ["PROFILE", "Saved profile for this lot · 1000 g", "Saved from R-039 · Kaleido M10", "m10", 1000],
+      ["DEFAULT", "Roaster default for this size · 1000 g", "Kaleido M10", "m10", 1000],
+      ["DEFAULT", "Roaster default for this size · 200 g", "Kaleido M2", "m2", 200],
     ]);
   });
 

@@ -10,7 +10,7 @@ import { EmptyBox } from "../../../shared/ui/poster/list-parts";
 import { LoadFailed, PageBand, errorStyle, helperStyle } from "../../../shared/ui/poster/page";
 import { PhotoPicker } from "../../../shared/ui/poster/photo-picker";
 import { kgText, lotTitle, stockAfterText } from "../../../entities/roast-log/display";
-import { localIso, nextRoastNumber, nthToday, parseGrams, quickLots, startingGrams } from "../lib/pending";
+import { localIso, nextRoastNumber, nthToday, parseGrams, planOptions, quickLots, startingGrams } from "../lib/pending";
 import { localDay } from "../../../shared/lib/local-day";
 
 /** Everything quick record picks from: lots with their stock, open plans, and every roast so far. */
@@ -89,6 +89,7 @@ function QuickRecord({
     );
 
   const valid = parseGrams(green);
+  const size = roaster.sizes.find(s => s.slotId === slot);
   const available = plans.filter(p => p.lotId === choice?.lot.id && p.roasterId === roaster.id && p.roastId === null);
   const automatic = available.length === 1 && !available[0]!.sheet?.experimental && available[0]!.grams === valid ? available[0] : undefined;
   const selected = planChoice === undefined ? automatic : available.find(p => p.id === planChoice);
@@ -198,19 +199,19 @@ function QuickRecord({
             onChange={event => setPlanChoice(event.target.value)}>
             {needsChoice && <option disabled value="?">Choose a plan</option>}
             <option value="">Record without a plan</option>
-            {available.map(p => <option key={p.id} value={p.id}>
-              {p.sheet?.experimental ? "Experimental · " : ""}{p.sheet?.objective?.label ?? ""} {p.grams} g · {p.plannedFor ?? p.updatedAt} · {p.id.slice(-6)} · v{p.revision}
+            {planOptions(available).map(p => <option key={p.id} value={p.id}>
+              {p.label}
               {p.grams !== valid ? " · Use despite weight difference" : ""}
             </option>)}
           </select>
         </label>}
-        {selected?.sheet && <small>{selected.sheet.objective?.label ?? "No objective"} · {selected.sheet.nominalGrams == null
-          ? "No slot" : `${selected.sheet.nominalGrams} g slot`}{selected.sheet.experimental ? " · Experimental" : ""}</small>}
+        {selected?.sheet && <small>{selected.sheet.objective?.label ?? "No goal"} · {selected.sheet.nominalGrams == null
+          ? "No set size" : `${selected.sheet.nominalGrams} g size`}{selected.sheet.experimental ? " · Test roast" : ""}</small>}
         {!selected && !needsChoice && choice && <details>
-          <summary>Calibration slot · {slot ? "assigned" : "unassigned"}</summary>
-          <label>Calibration slot<select className="in" disabled={savedId !== null || saving}
+          <summary>Roaster size · {size ? `${size.grams} g` : "not set"}</summary>
+          <label>Roaster size<select className="in" disabled={savedId !== null || saving}
             value={slot} onChange={e => setSlot(e.target.value)}>
-            <option value="">No slot</option>
+            <option value="">No set size</option>
             {roaster.sizes.map(size => <option key={size.slotId} value={size.slotId}>{size.grams} g</option>)}
           </select></label>
         </details>}

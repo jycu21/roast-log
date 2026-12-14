@@ -11,9 +11,9 @@ export const controlLine = (controls: readonly RoasterControl[]): string =>
 
 export const sheetCount = (roaster: Roaster): number => roaster.sizes.filter((s) => s.rows !== null).length;
 
-/** Template: Charge {temp} °C · {n} steps, or No sheet yet. */
+/** Template: Charge BT {temp} °C · {n} steps, or No sheet yet. */
 export const sizeLine = (size: RoasterSize): string =>
-  size.rows === null ? "No sheet yet" : `Charge ${size.chargeC ?? "—"} °C · ${size.rows.length} steps`;
+  size.rows === null ? "No sheet yet" : `Charge BT ${size.chargeC ?? "—"} °C · ${size.rows.length} steps`;
 
 /** The closest other size that has a sheet; the larger one wins a tie. */
 export const nearestSheetSize = (sizes: readonly RoasterSize[], grams: number): RoasterSize | null =>

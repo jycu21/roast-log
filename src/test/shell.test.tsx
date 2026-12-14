@@ -100,7 +100,7 @@ describe("the shell", () => {
     renderApp("/roasters");
     await screen.findByRole("link", { name: "View only · Sign in" });
     expect(await screen.findByRole("button", { name: "Kaleido M10" })).toBeInTheDocument();
-    for (const name of ["Add roaster", "Add size", "Save sheet", "Add control", "Save without confirming"])
+    for (const name of ["Add roaster", "Add size", "Save sheet", "Add control", "Save, not checked yet"])
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Plan a roast" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Record roast" })).not.toBeInTheDocument();

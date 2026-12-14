@@ -15,8 +15,8 @@ export function TrialFields({ review, change, turn, drop }: Props & { turn: numb
     change({ ...review, session: { ...session, ...patch } });
   return <div className="trial-fields">
     <details>
-      <summary>Rising BT observations · optional</summary>
-      <p>Enter elapsed seconds from charge, on the way up after turning. Leave unreadable times blank. Use Add observation below for other temperatures or falling readings.</p>
+      <summary>Time at each BT · optional</summary>
+      <p>Type the time from charge when BT passed each temperature on the way up. Leave blank if you can't read it. Used to work out rate of rise between temperatures.</p>
       {observationBT.map(c => {
         const index = observations.findIndex(o => o.crossing === "RISING" && o.btC === c &&
           o.controlId == null && o.stepId == null && o.value == null);
@@ -32,35 +32,35 @@ export function TrialFields({ review, change, turn, drop }: Props & { turn: numb
         };
         return <div key={c} className="trial-time">
           <label>{c} °C
-            <input className="in" type="number" min={1} step={1} inputMode="numeric" aria-label={c + " °C rising seconds"}
+            <input className="in" type="number" min={1} step={1} inputMode="numeric" aria-label={"Time at " + c + " °C"}
               placeholder="s" value={obs?.seconds ?? ""} onChange={e =>
                 update({ state: "ESTIMATED", source: undefined, seconds: e.target.value ? e.target.valueAsNumber : null })} />
           </label>
           <span>{obs?.seconds == null ? "—" : formatClock(obs.seconds)}</span>
-          <select className="in" aria-label={c + " °C reliability"} disabled={obs?.seconds == null} value={obs?.seconds == null ? "" : obs.state}
+          <select className="in" aria-label={"How sure of time at " + c + " °C"} disabled={obs?.seconds == null} value={obs?.seconds == null ? "" : obs.state}
             onChange={e => update({ state: e.target.value as Observation["state"] })}>
-            <option disabled value="">Unknown</option><option value="ESTIMATED">Estimated</option><option value="CONFIRMED">Confirmed</option>
+            <option disabled value="">Not checked</option><option value="ESTIMATED">Rough</option><option value="CONFIRMED">Exact</option>
           </select>
         </div>;
       })}
-      {trace.conflicts.size > 0 && <p role="alert">Check the sequence at {[...trace.conflicts].join(", ")} °C. Conflicting times are excluded.</p>}
-      <p>Only confirmed times count towards the averages between temperatures. Change where a reading came from under Observations.</p>
+      {trace.conflicts.size > 0 && <p role="alert">Times at {[...trace.conflicts].join(", ")} °C are out of order. They are left out until fixed.</p>}
+      <p>Only Exact times count towards rate of rise.</p>
     </details>
     <details>
-      <summary>Session context · optional</summary>
-      <p>Use the same unique session name for consecutive batches. Leave gaps unknown unless timed.</p>
+      <summary>Session · optional</summary>
+      <p>For batches roasted back to back. The first batch of the day runs differently from the next, so this lets the app compare like with like. Use the same session name for every batch that day.</p>
       <div className="trial-session">
-        <label>Session ID<input className="in" maxLength={120} value={session?.id ?? ""} placeholder="Date and session name"
+        <label>Session name<input className="in" maxLength={120} value={session?.id ?? ""} placeholder="e.g. 14 Dec morning"
           onChange={e => amend({ id: e.target.value || undefined })} /></label>
-        <label>Batch position<input className="in" type="number" min={1} step={1} value={session?.position ?? ""}
+        <label>Batch no. in session<input className="in" type="number" min={1} step={1} value={session?.position ?? ""}
           onChange={e => amend({ position: e.target.value ? e.target.valueAsNumber : undefined })} /></label>
-        <label>Previous roast or profile<input className="in" maxLength={120} value={session?.previous ?? ""}
+        <label>Roast before this one<input className="in" maxLength={120} value={session?.previous ?? ""}
           onChange={e => amend({ previous: e.target.value || undefined })} /></label>
-        <label>Previous drop · °C<input className="in" type="number" step="any" value={session?.previousDropC ?? ""}
+        <label>Last batch's drop BT · °C<input className="in" type="number" step="any" value={session?.previousDropC ?? ""}
           onChange={e => amend({ previousDropC: e.target.value ? e.target.valueAsNumber : undefined })} /></label>
-        <label>Previous drop to charge · s<input className="in" type="number" min={0} step={1} value={session?.gapSeconds ?? ""}
+        <label>Time from last drop to this charge · s<input className="in" type="number" min={0} step={1} value={session?.gapSeconds ?? ""}
           onChange={e => amend({ gapSeconds: e.target.value ? e.target.valueAsNumber : undefined })} /></label>
-        <label>Preheat or heat soak<input className="in" maxLength={500} value={session?.soak ?? ""}
+        <label>Warm-up before this batch<input placeholder="e.g. 20 min at 250 °C" className="in" maxLength={500} value={session?.soak ?? ""}
           onChange={e => amend({ soak: e.target.value || undefined })} /></label>
       </div>
     </details>

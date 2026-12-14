@@ -229,13 +229,13 @@ function PlanEditor({
   const startName = start.kind === "ROAST" ? (previous.find((r) => r.roastId === start.roastId)?.label ?? "Earlier roast")
     : start.kind === "BLANK" ? blank.label
     : (starts.find((s) => s.kind === start.kind && s.roasterId === roasterId && JSON.stringify(s.rows) === JSON.stringify(start.rows))?.label
-      ?? (start.kind === "PROFILE" ? "Lot profile" : "Machine default"));
+      ?? (start.kind === "PROFILE" ? "Saved profile for this lot" : "Roaster default for this size"));
   const startDetail = start.kind === "ROAST" ? previous.find((r) => r.roastId === start.roastId)?.detail
     : start.kind === "BLANK" ? (rows.length ? `Your own steps · ${rows.length}` : "Write your own steps")
     : starts.find((s) => s.label === startName)?.detail;
 
   /** Runs `act`, first asking when it would replace steps or a charge typed by hand. */
-  const guard = (act: () => void, title: string, body = "Its steps and charge replace yours. Batch, slot, drop limit, objective and notes stay.") => {
+  const guard = (act: () => void, title: string, body = "Its steps and charge replace yours. Batch, roaster size, drop limit, goal and notes stay.") => {
     if (!edited) return act();
     setConfirm({ title, body, yes: "Replace", act });
   };
@@ -250,7 +250,7 @@ function PlanEditor({
   const moveLines = (next: Roaster, nextGrams: number): string[] => [
     ...(next.id !== roasterId ? [`The plan moves to ${next.name}.`] : []),
     ...(grams !== null && grams !== nextGrams ? [`The green batch changes from ${grams} g to ${nextGrams} g.`] : []),
-    ...(slot && next.id !== roasterId ? [`The ${selectedSlot ? `${selectedSlot.grams} g ` : ""}calibration slot is cleared.`] : []),
+    ...(slot && next.id !== roasterId ? [`The ${selectedSlot ? `${selectedSlot.grams} g ` : ""}roaster size is cleared.`] : []),
     ...(next.id !== roasterId && guidesOn(next).lost ? ["Its temperature guides are removed, because they belong to this roaster."] : []),
   ];
 
@@ -293,7 +293,7 @@ function PlanEditor({
     if (!moves.length) return guard(() => pick(source), title);
     setConfirm({
       title: edited ? title : `Move this plan to ${next!.name}?`,
-      body: [edited ? "Its steps and charge replace yours." : "", ...moves, "Drop limit, objective and notes stay."].filter(Boolean).join(" "),
+      body: [edited ? "Its steps and charge replace yours." : "", ...moves, "Drop limit, goal and notes stay."].filter(Boolean).join(" "),
       yes: edited ? "Replace" : "Move plan", act: () => pick(source),
     });
   };
@@ -366,7 +366,7 @@ function PlanEditor({
       ...(day === undefined ? ["day" as const] : []), ...(grams === null ? ["grams" as const] : [])];
     setInvalid(bad);
     if (badRows.size) return "Fix the settings marked in red. A setting must be a number, or blank to keep the one above.";
-    if (bad.length) return `Check the ${bad.map((b) => ({ charge: "charge temp", limit: "drop limit", day: "roast day", grams: "green batch" })[b]).join(", ")}.`;
+    if (bad.length) return `Check the ${bad.map((b) => ({ charge: "charge BT", limit: "drop limit", day: "roast day", grams: "green batch" })[b]).join(", ")}.`;
     if (customPending) return "Press Show guides to use the range you typed, or choose another guide option.";
     return null;
   };
@@ -387,8 +387,8 @@ function PlanEditor({
     const problem = typingProblem();
     if (problem || grams === null) return setError(problem ?? "Check the green batch.");
     if (typed) {
-      if (slot && !selectedSlot) return setError("The calibration slot was removed. Choose another one or No slot.");
-      if (objectiveKey && !label.trim()) return setError("Name the new objective, or choose No objective.");
+      if (slot && !selectedSlot) return setError(`The ${plan?.sheet?.nominalGrams == null ? "" : plan.sheet.nominalGrams + " g "}size was removed from this roaster. Pick another size or No set size.`);
+      if (objectiveKey && !label.trim()) return setError("Name the new goal, or pick No goal.");
       if (stale && !reviewed) return setError("The roaster's controls changed. Check the sheet and tick the box below it.");
       if (validation.errors.length) return setError("Fix the run sheet before saving. The problems are listed under it.");
     }
@@ -480,7 +480,7 @@ function PlanEditor({
           ) : (
             <div role="radiogroup" aria-label="Start from" className="plan-src-list">
               {thisLot.length ? <span className="lbl">This lot</span>
-                : <p className="plan-note">{matching.length ? "First roast of this lot. Start from a machine default, or write your own steps on a blank sheet."
+                : <p className="plan-note">{matching.length ? "First roast of this lot. Start from the roaster default for this size, or write your own steps on a blank sheet."
                   : rest.length ? "First roast of this lot. Write your own steps on a blank sheet, or start from another coffee or size below."
                     : "First roast of this lot. Write your own steps on a blank sheet."}</p>}
               {thisLot.map((s) => ("thisLot" in s ? roastButton(s) : startButton(s)))}
@@ -488,7 +488,7 @@ function PlanEditor({
               {matching.map(startButton)}
               {(thisLot.length > 0 || matching.length > 0) && <span className="lbl">Or</span>}
               {sourceButton("blank", start.kind === "BLANK", blank.label, "Write your own steps",
-                () => guard(() => pick(blank), "Start from a blank sheet?", "Your steps and charge are cleared. Batch, slot, drop limit, objective and notes stay."))}
+                () => guard(() => pick(blank), "Start from a blank sheet?", "Your steps and charge are cleared. Batch, roaster size, drop limit, goal and notes stay."))}
               {rest.length > 0 && <details className="plan-others" open={rest.some((s) => "thisLot" in s && start.kind === "ROAST" && start.roastId === s.roastId)}>
                 <summary>Other coffees and sizes · {rest.length}</summary>
                 <div className="plan-src-list">{rest.map((s) => ("thisLot" in s ? roastButton(s) : startButton(s)))}</div>
@@ -504,14 +504,14 @@ function PlanEditor({
                 // Losing a slot or guides is said first. A batch change alone is what the button says.
                 const loses = !!next && next.id !== roasterId && (slot !== "" || guidesOn(next).lost);
                 if (!loses) return act();
-                setConfirm({ title: `Move this plan to ${next.name}?`, body: [...moveLines(next, sourceContext.grams), "Steps, charge, drop limit, objective and notes stay."].join(" "),
+                setConfirm({ title: `Move this plan to ${next.name}?`, body: [...moveLines(next, sourceContext.grams), "Steps, charge, drop limit, goal and notes stay."].join(" "),
                   yes: "Move plan", act });
               }}>Use source roaster and size</button>
             </div>
           )}
           {differentMachine && <p className="plan-error">This sheet comes from another roaster. Check its controls before you use it.</p>}
           {selectedRoast && !reviewedSheet(selectedRoast.evidence) &&
-            <p className="plan-note">It is not confirmed that {selectedRoast.number} followed this sheet. Check the settings before you use them.</p>}
+            <p className="plan-note">Some settings for {selectedRoast.number} are not known. Check the settings before you use them.</p>}
           <label className="plan-f plan-day"><span className="lbl">Roast day</span>
             <input className="in" value={dayText} disabled={locked} aria-invalid={invalid.includes("day") || undefined}
               onChange={(event) => { setDayText(event.target.value); setInvalid((l) => l.filter((f) => f !== "day")); }} /></label>
@@ -520,7 +520,7 @@ function PlanEditor({
         <section className="card plan-card" aria-labelledby="plan-setup">
           <div className="plan-hd"><h2 id="plan-setup">Roast setup</h2><span className="lbl">{roaster.name}</span></div>
           <div className="plan-setup">
-            <label className="plan-f plan-big"><span className="lbl">Charge temp · °C</span>
+            <label className="plan-f plan-big"><span className="lbl">Charge BT · °C</span>
               <input className="in" inputMode="decimal" value={charge} disabled={locked} aria-invalid={invalid.includes("charge") || undefined}
                 onChange={(event) => { setCharge(event.target.value); setInvalid((l) => l.filter((f) => f !== "charge")); }} /></label>
             <label className="plan-f plan-big plan-limit"><span className="lbl">Drop limit · °C</span>
@@ -535,45 +535,47 @@ function PlanEditor({
                   setGrams(event.target.value.trim() !== "" && value > 0 ? value : null);
                   setInvalid((l) => l.filter((f) => f !== "grams"));
                 }} /></label>
-            <label className="plan-f"><span className="lbl">Calibration slot</span>
+            <label className="plan-f"><span className="lbl">Roaster size</span>
               <select className="in" value={slot} disabled={locked} onChange={(event) => {
                 setSlot(event.target.value);
                 const size = roaster.sizes.find((s) => s.slotId === event.target.value);
                 // Only an empty batch takes the slot's weight. A typed batch stays as typed.
                 if (size && grams === null) { setGrams(size.grams); setWeight(String(size.grams)); }
               }}>
-                <option value="">No slot</option>
-                {slot && !selectedSlot && <option value={slot}>Removed slot · choose again</option>}
+                <option value="">No set size</option>
+                {slot && !selectedSlot && <option value={slot}>Size removed · pick again</option>}
                 {roaster.sizes.filter((s) => s.slotId).map((s) => <option key={s.slotId} value={s.slotId}>{s.grams} g</option>)}
               </select></label>
           </div>
           <p className="plan-note" id="plan-limit-note">
             {maxDropC !== null ? `Hard limit. Drop by ${maxDropC} °C even if a step says later. ` : ""}
-            Green batch is the coffee you plan to charge. The slot is optional. It groups batches on this roaster so you can compare like with like.
+            Green batch is the coffee you plan to charge. Plans are only compared with roasts of the same roaster size.
           </p>
           {selectedSlot && grams !== null && selectedSlot.grams !== grams && (
             <div className="plan-callout">
-              <span>Planning {grams} g in the {selectedSlot.grams} g slot.</span>
+              <span>Planning {grams} g in the {selectedSlot.grams} g size.</span>
               {!locked && <button type="button" className="btn2" onClick={() => { setGrams(selectedSlot.grams); setWeight(String(selectedSlot.grams)); }}>Use {selectedSlot.grams} g</button>}
             </div>
           )}
           <details className="plan-more">
-            <summary>Objective and notes <span className="plan-sum">
-              {[objectiveKey ? (label || "New objective") : "", experimental ? "Experimental" : "", notes.trim() ? "Notes" : ""].filter(Boolean).join(" · ") || "Optional"}
+            <summary>Goal and notes <span className="plan-sum">
+              {[objectiveKey ? (label || "New goal") : "", experimental ? "Test roast" : "", notes.trim() ? "Notes" : ""].filter(Boolean).join(" · ") || "Optional"}
             </span></summary>
             <div className="plan-setup">
-              <label className="plan-f"><span className="lbl">Objective</span>
+              <label className="plan-f"><span className="lbl">Goal</span>
                 <select className="in" value={objectiveKey} disabled={locked} onChange={(event) => {
                   setObjectiveKey(event.target.value); setLabel(objectives.get(event.target.value) ?? "");
                 }}>
-                  <option value="">No objective</option>
+                  <option value="">No goal</option>
                   {Array.from(objectives, ([key, title]) => <option key={key} value={key}>{title}</option>)}
-                  <option value={newKey}>New objective</option>
+                  <option value={newKey}>New goal</option>
                 </select></label>
-              {objectiveKey && <label className="plan-f"><span className="lbl">Objective label</span>
-                <input className="in" value={label} disabled={locked} onChange={(event) => setLabel(event.target.value)} /></label>}
+              {objectiveKey && <label className="plan-f"><span className="lbl">Goal name</span>
+                <input className="in" value={label} placeholder="e.g. Light filter" disabled={locked} onChange={(event) => setLabel(event.target.value)} /></label>}
             </div>
-            <label className="plan-check"><input type="checkbox" checked={experimental} disabled={locked} onChange={(event) => setExperimental(event.target.checked)} /> Experimental plan</label>
+            <p className="plan-note">What this roast is for. Roasts are only grouped with roasts that have the same goal.</p>
+            <label className="plan-check"><input type="checkbox" checked={experimental} disabled={locked} onChange={(event) => setExperimental(event.target.checked)} /> Test roast</label>
+            <p className="plan-note">Marks this plan as a test on the plan, sheet and roast.</p>
             <label className="plan-f"><span className="lbl">Sheet notes</span>
               <textarea className="in" rows={2} value={notes} disabled={locked} placeholder="Reminders for the phone and printed sheet"
                 onChange={(event) => setNotes(event.target.value)} /></label>
@@ -604,8 +606,8 @@ function PlanEditor({
             </div>
           )}
           <p className="plan-note">
-            Step order, equally spaced. This is not a time scale. Select a point to see or edit its settings.
-            {checkpoints && !fits ? " Guides need a sheet without times from charge, so they are off for this sheet." : ""}
+            Steps in order, evenly spaced, not by time. Tap a point to see or edit it.
+            {checkpoints && !fits ? " Guides are off, as this sheet uses times from charge. Guides only work with BT steps." : ""}
           </p>
           <PlanChart controls={roaster.controls} rows={projection.rows} guides={projection.virtualIds} selected={selected} select={setSelected} roasterId={roaster.id} />
           {projection.rows.length === 0 && <p className="plan-note">The chart shows once the sheet has a step.</p>}
@@ -673,19 +675,19 @@ function PlanEditor({
               {!locked && <button type="button" className="btn" onClick={() => setStepTarget({ row: null, kind: "CHARGE" })}>Add charge settings</button>}
             </div>
           ) : (<>
-            <p className="plan-note">Tap a trigger to change it. TP is the turning point. BT ↑ is rising bean temperature. FC+ counts from first crack. Grey values are held from above.</p>
+            <p className="plan-note">Tap a trigger to change it. TP is the turning point. FC+ counts from first crack. Grey values are held from above.</p>
             <PlanSteps key={sheetKey} projection={projection} controls={roaster.controls} roasterId={roaster.id} diffs={diff?.rows} hidden={hidden}
               selected={selected} select={setSelected} drafts={drafts} draft={draftCell}
               edit={locked ? undefined : editRow} change={locked ? undefined : (next) => { setRows(next); setError(null); }} />
           </>)}
           {projection.notices.length > 0 && <ul className="plan-notices">{projection.notices.map((line, i) => <li key={i}>{line}</li>)}</ul>}
-          {preFC.size > 0 && <p className="plan-strip">Steps marked Before FC only apply until first crack. If it comes early, skip those and go to the FC steps. BT ↑ steps after FC and the Drop step still apply.</p>}
+          {preFC.size > 0 && <p className="plan-strip">Steps marked Before FC only apply until first crack. If it comes early, skip those and go to the FC steps. Rising BT steps after FC and the Drop step still apply.</p>}
           {maxDropC !== null && <p className="plan-strip"><strong>Drop limit · {maxDropC} °C.</strong> Drop by this bean temperature even if a step says later.</p>}
-          {rows.length > 0 && !drop && <p className="plan-note">No Drop step yet. Add one to say when to drop: by FC+ time, BT ↑ or time from charge.</p>}
+          {rows.length > 0 && !drop && <p className="plan-note">No Drop step yet. Add one to say when to drop by FC+ time, Rising BT or time from charge.</p>}
           {typed && (
             <div className="plan-status" aria-live="polite">
               <strong>{validation.status === "Executable" && (checks.length > 0 || badRows.size > 0) ? STATUS["Needs review"] : STATUS[validation.status] ?? validation.status}</strong>
-              {" · "}{roaster.btProbe ? `BT probe ${roaster.btProbe}` : "BT probe not confirmed"}
+              {" · "}{roaster.btProbe ? `BT probe ${roaster.btProbe}` : "BT probe name not set on the Roasters page"}
               {[...validation.errors, ...validation.review, ...checks].map((line, i) => <div key={i} className={validation.errors.includes(line) ? "plan-error" : "plan-note"}>{line}</div>)}
             </div>
           )}

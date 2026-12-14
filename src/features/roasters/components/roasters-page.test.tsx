@@ -46,7 +46,7 @@ describe("Roasters", () => {
     const user = userEvent.setup();
     renderApp("/roasters");
     await screen.findByRole("heading", { level: 2, name: "1000 g" });
-    await user.type(screen.getByLabelText("Charge °C"), "212");
+    await user.type(screen.getByLabelText("Charge BT · °C"), "212");
     await user.click(screen.getByRole("button", { name: "Add step" }));
     expect(screen.getByRole("button", { name: "Add step" })).toBeDisabled();
     expect(screen.getByText("Type the new step's time to put it on the sheet.")).toBeInTheDocument();
@@ -72,7 +72,7 @@ describe("Roasters", () => {
       ]);
       expect(Object.values(size.rows![0]!.settings)).toContain(70);
     });
-    expect(await screen.findByRole("button", { name: "1000 g, Charge 212 °C · 2 steps" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "1000 g, Charge BT 212 °C · 2 steps" })).toBeInTheDocument();
   });
 
   it("types the colon in for you, and refuses a time it cannot read", async () => {
@@ -148,7 +148,7 @@ it("confirms a custom list without interpreting a trailing comma as zero or savi
   const current = async () => (await roasters()).find(r => r.name === "Kaleido M10")!;
   const before = await current();
   await user.type(roller, "60, 70,");
-  await user.click(screen.getByRole("button", { name: "Confirm controller settings" }));
+  await user.click(screen.getByRole("button", { name: "Save, matches the roaster" }));
   await waitFor(async () => expect(await current()).toMatchObject({
     verified: true, configRevision: before.configRevision! + 1,
   }));

@@ -8,11 +8,11 @@ import { PlanDialog } from "./plan-dialog";
 const MAIN: StepKind[] = ["CHARGE", "TP", "BT", "FC", "FC_PLUS", "DROP"];
 const OTHER: StepKind[] = ["CLOCK", "WINDOW", "DRY_END", "CUE"];
 const DROP_MAIN: { kind: DropBy; label: string }[] = [
-  { kind: "FC_PLUS", label: "FC+ time" }, { kind: "BT", label: "BT ↑" }, { kind: "CLOCK", label: "Time from charge" },
+  { kind: "FC_PLUS", label: "FC+ time" }, { kind: "BT", label: "Rising BT" }, { kind: "CLOCK", label: "Time from charge" },
 ];
 const DROP_OTHER: { kind: DropBy; label: string }[] = [
   { kind: "FC", label: "First crack" }, { kind: "TP", label: "Turning point" }, { kind: "DRY_END", label: "Dry end" },
-  { kind: "WINDOW", label: "BT window" }, { kind: "CUE", label: "Operator cue" },
+  { kind: "WINDOW", label: "BT range" }, { kind: "CUE", label: "Cue" },
 ];
 
 const HELP: Record<StepKind, string> = {
@@ -22,7 +22,7 @@ const HELP: Record<StepKind, string> = {
   FC: "When you mark first crack. If it comes early, skip the steps marked Before FC only.",
   FC_PLUS: "Time since you marked first crack.",
   DROP: "When to drop the coffee. The drop limit still comes first.",
-  CLOCK: "Time since charge. Use this for older time based sheets.",
+  CLOCK: "Time from charge. Use this for older time based sheets.",
   WINDOW: "Something to do while the bean temperature is in this range.",
   DRY_END: "When you mark dry end.",
   CUE: "Something you watch for that has no temperature or time.",
@@ -135,7 +135,7 @@ export function StepDialog({ target, rows, controls, probe, maxDropC, machine, a
   /** The fields for a trigger. A Drop shows the fields of what it drops by. */
   const fields = (kind: StepKind): ReactNode => {
     switch (kind) {
-      case "BT": return btField(drop ? "Drop at bean temp · °C" : "Bean temp · °C");
+      case "BT": return btField(drop ? "Drop BT · °C" : "Rising BT · °C");
       case "FC_PLUS": return timeField("Time after FC · m:ss");
       case "CLOCK": return timeField("Time from charge · m:ss");
       case "TP": case "FC": case "DRY_END": return timeField("Wait after it · m:ss", true);
@@ -191,7 +191,7 @@ export function StepDialog({ target, rows, controls, probe, maxDropC, machine, a
             <label className="plan-f"><span className="lbl">Stage</span><input className="in" value={stage} onChange={(event) => setStage(event.target.value)} /></label>
             {form.kind !== "DROP" && <label className="plan-f"><span className="lbl">Marks</span>
               <select className="in" value={mark} onChange={(event) => setMark(event.target.value as SheetMilestone | "")}>
-                <option value="">Nothing</option><option value="DRY_END">Dry end</option><option value="FIRST_CRACK">First crack</option>
+                <option value="">None</option><option value="DRY_END">Dry end</option><option value="FIRST_CRACK">First crack</option>
               </select></label>}
             <label className="plan-f"><span className="lbl">Target time · m:ss</span>
               <input className="in" inputMode="numeric" value={targetTime} onChange={(event) => setTargetTime(asTime(event.target.value))} /></label>

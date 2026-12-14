@@ -99,7 +99,7 @@ const keys = {
 } as const;
 type Field = keyof typeof keys;
 const labels: Record<Field, string> = {
-  roasted: "Roasted weight", charge: "Green weight", chargeC: "Actual charge", dropTemp: "Drop BT",
+  roasted: "Roasted weight", charge: "Green weight", chargeC: "Actual charge BT", dropTemp: "Drop BT",
   dryEnd: "Dry end time", firstCrack: "First crack time", drop: "Drop time", bean: "Whole bean", ground: "Ground",
   dryBT: "Dry end BT", fcBT: "First crack BT", tp: "Turning point time", tpBT: "Turning point BT",
 };
@@ -289,8 +289,8 @@ function RecordEditor({
       />
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
 
-      {roast.sheet && <small>{roast.sheet.objective?.label ?? "No objective"} · {roast.sheet.nominalGrams == null
-        ? "No slot" : `${roast.sheet.nominalGrams} g slot`}{roast.sheet.experimental ? " · Experimental" : ""}</small>}
+      {roast.sheet && <small>{roast.sheet.objective?.label ?? "No goal"} · {roast.sheet.nominalGrams == null
+        ? "No set size" : `${roast.sheet.nominalGrams} g size`}{roast.sheet.experimental ? " · Test roast" : ""}</small>}
       <ScheduleReview mode={review.mode} revision={linked} conflict={differs || exceptions}
         choose={mode => {
           if (mode === review.mode) return;
@@ -299,14 +299,14 @@ function RecordEditor({
         }} />
       {plan && number_("charge") !== plan.grams && (roast.evidence?.weightReview || number_("charge") !== grams) &&
         <label><input type="checkbox" checked={weightConfirmed} onChange={e => setWeightConfirmed(e.target.checked)} />
-          Keep the {plan.grams} g plan linked at this weight. Leave unchecked to flag for review.</label>}
+          {number_("charge") == null ? "Check the green weight." : `You charged ${number_("charge")} g, but the plan is for ${plan.grams} g.`} Tick to keep this roast on the plan. Leave unticked to look at it later.</label>}
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <aside style={{ flex: "2 1 400px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
             <PhotoStrip photos={photos} onAdd={(files) => void addPhotos(files)} adding={adding} onSelect={setSelectedPhoto} />
             {photo && <details className="photo-check">
-              <summary>Review readings against photo {photos.indexOf(photo) + 1}</summary>
-              <p>Enter readings in the form, then check each value against the selected photo. Leave unreadable fields unknown. This never confirms a run sheet.</p>
+              <summary>Check numbers against photo {photos.indexOf(photo) + 1}</summary>
+              <p>Look at the photo and mark how sure you are of each number. Doesn't change the run sheet.</p>
               {(Object.keys(keys) as Field[]).filter(k => values[k].trim()).map(k => {
                 const key = keys[k], ref = "photo:" + photo.id;
                 const linkedPhoto = review.sourceRefs?.[key] === ref;
@@ -319,9 +319,9 @@ function RecordEditor({
                       if (state === "UNKNOWN") delete refs[key]; else refs[key] = ref;
                       setReview({ ...review, states: { ...review.states, [key]: state }, sourceRefs: refs });
                     }}>
-                    <option disabled value="">{review.states[key] === "CONFIRMED" ? "Other source" : "Unchecked"}</option>
-                    <option value="CONFIRMED">Confirmed</option><option value="ESTIMATED">Estimated</option>
-                    <option value="UNKNOWN">Unknown</option>
+                    <option disabled value="">{review.states[key] === "CONFIRMED" ? "Set elsewhere" : "Not checked"}</option>
+                    <option value="CONFIRMED">Exact</option><option value="ESTIMATED">Rough</option>
+                    <option value="UNKNOWN">Not checked</option>
                   </select>
                 </label>;
               })}
@@ -330,7 +330,7 @@ function RecordEditor({
               <h2 style={cardTitle}>At the drop</h2>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 }}>
                 {field("roasted", "Roasted weight · g", bigInput)}
-                {field("dropTemp", "Drop temp · °C", bigInput)}
+                {field("dropTemp", "Drop BT · °C", bigInput)}
               </div>
               <button type="button" className="btn2" disabled={saving} style={{ width: "100%", boxSizing: "border-box" }} onClick={() => void save(true)}>
                 Save &amp; finish later
@@ -343,13 +343,13 @@ function RecordEditor({
             <h2 style={cardTitle}>Milestones</h2>
             {roast.dryEndConflict && <small role="alert">Dry end does not match an older marker on this roast. Check the recorded time.</small>}
             {plan && <small>Target · {[
-              plan.chargeC === null ? null : `Charge ${plan.chargeC} °C`,
+              plan.chargeC === null ? null : `Charge BT ${plan.chargeC} °C`,
               planned?.dryEndSeconds == null ? null : `Dry end ${formatClock(planned.dryEndSeconds)}`,
               planned?.firstCrackSeconds == null ? null : `First crack ${formatClock(planned.firstCrackSeconds)}`,
               planned?.dropSeconds == null ? null : `Drop ${formatClock(planned.dropSeconds)}`,
             ].filter(Boolean).join(" · ") || "No milestones"}</small>}
             <div style={{ ...pairGrid, gridTemplateColumns: phone ? pairGrid.gridTemplateColumns : "repeat(3,minmax(0,1fr))" }}>
-              {field("chargeC", "Actual charge · °C")}
+              {field("chargeC", "Actual charge BT · °C")}
               {field("dryBT", "Dry end BT · °C")}
               {field("fcBT", "First crack BT · °C")}
             </div>
@@ -380,7 +380,7 @@ function RecordEditor({
             <div className="card" style={pairCard}>
               <h2 style={cardTitle}>Weigh</h2>
               <div style={pairGrid}>
-                {field("charge", "Charge · g")}
+                {field("charge", "Green weight · g")}
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span className="lbl">Weight loss</span>
                   <span style={{ height: 44, display: "flex", alignItems: "center", fontSize: 22, fontWeight: 500 }}>
@@ -404,16 +404,16 @@ function RecordEditor({
       <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-            <h2 style={cardTitle}>{plan && !differs ? "Plan instructions" : "As-roasted run sheet"}</h2>
-            {plan && <small>Instruction times are cues. Record observed times separately.</small>}
-            {rows.length > 0 && review.mode === "UNKNOWN" && <small>Settings not confirmed</small>}
+            <h2 style={cardTitle}>{plan && !differs ? "Plan steps" : "Steps you used"}</h2>
+            {plan && <small>Step times are from the plan. Put the actual times in Milestones.</small>}
+            {rows.length > 0 && review.mode === "UNKNOWN" && <small>Settings not known</small>}
           </div>
           <RunSheetTable
             manual={!!plan?.sheet} probe={roast.sheet?.machine?.btProbe ?? roaster.btProbe}
             columns={columns}
             rows={shown}
             onChange={editable ? next => {
-              if (!next.length && plan) return setError("Keep at least one instruction or record individual observations.");
+              if (!next.length && plan) return setError("Keep at least one step, or add the settings you know under Extra readings.");
               setRows(next);
               setRemaining(false);
               setReview(r => ({ ...r, mode: changing ? "CHANGED" : "PARTIAL", completeManualSheet: false }));
@@ -431,8 +431,9 @@ function RecordEditor({
                 ? <span className="lbl">{addedLine(word)}</span>
                 : null}
           />
-          {plan && changing && !differs && <small>Edit the changed instructions above, or add a known setting with its observed BT or time below.</small>}
-          <h3 style={{ margin: 0, fontSize: 16 }}>Observations</h3>
+          {plan && changing && !differs && <small>Change the steps above to what you did, or add a setting change under Extra readings.</small>}
+          <h3 style={{ margin: 0, fontSize: 16 }}>Extra readings</h3>
+          <small>Add a setting you changed, or a BT you saw at a certain time. Helps compare what you did with the plan.</small>
           <Observations review={review} change={next => {
             // Independent BT times and their sources do not change execution attestation.
             const interventions = (e: ExecutionReview) => e.observations.filter(o =>
@@ -443,34 +444,34 @@ function RecordEditor({
             setReview({ ...next, mode: next.mode === "FOLLOWED" ? "PARTIAL" : next.mode });
           }} controls={controls} steps={start.rows} />
           {changing && <label><input type="checkbox" checked={remaining} onChange={e => setRemaining(e.target.checked)} />
-            I followed the remaining instructions. Otherwise save as partial.</label>}
+            Every other step went as planned. Leave unticked if you aren't sure.</label>}
           {!plan && review.mode === "PARTIAL" && rows.length > 0 &&
             <label><input type="checkbox" checked={!!review.completeManualSheet}
-              onChange={e => setReview({ ...review, completeManualSheet: e.target.checked })} /> Confirm entered sheet complete</label>}
+              onChange={e => setReview({ ...review, completeManualSheet: e.target.checked })} /> This sheet has every setting I used</label>}
           <details>
-            <summary>Measurement sources and estimates</summary>
-            <label>How the roast was run
+            <summary>Where the numbers came from · optional</summary>
+            <label>How you roasted
               <select className="in" value={review.method ?? ""} onChange={e =>
                 setReview({ ...review, method: (e.target.value || undefined) as ExecutionReview["method"] })}>
-                <option value="">Unknown</option><option value="MANUAL">Manual</option><option value="PROGRAM">Controller program</option>
+                <option value="">Not sure</option><option value="MANUAL">By hand</option><option value="PROGRAM">Saved program on the roaster</option>
               </select>
             </label>
             {review.method === "PROGRAM" && <label>Program name
               <input className="in" value={review.program ?? ""} onChange={e => setReview({ ...review, program: e.target.value })} />
             </label>}
-            <p>Planned values stay on the plan and are never saved as readings. Older readings that were never checked are marked Unknown.</p>
+            <p>Plan targets are not counted as readings. Older roasts show Not checked until you set them.</p>
             <div style={pairGrid}>
               {(Object.keys(keys) as Field[]).filter(k => values[k] !== "").map(k => {
                 const key = keys[k];
-                return <div key={k}><label>{labels[k]} reliability
+                return <div key={k}><label>{labels[k]} · how sure
                   <select className="in" value={review.states[key] ?? "UNKNOWN"}
                     onChange={e => setReview({ ...review, states: { ...review.states, [key]: e.target.value as ExecutionReview["states"][string] } })}>
-                    <option value="UNKNOWN">Unknown</option><option value="CONFIRMED">Confirmed</option>
-                    <option value="ESTIMATED">Estimated</option><option disabled value="COPIED">Copied from plan</option>
+                    <option value="UNKNOWN">Not checked</option><option value="CONFIRMED">Exact</option>
+                    <option value="ESTIMATED">Rough</option><option disabled value="COPIED">Copied from plan</option>
                   </select>
                 </label>
-                <label>{labels[k]} source
-                  <input className="in" placeholder="Optional photo ID or source" value={review.sourceRefs?.[key] ?? ""}
+                <label>{labels[k]} · from
+                  <input className="in" placeholder="e.g. photo 2" value={review.sourceRefs?.[key] ?? ""}
                     onChange={e => setReview({ ...review, sourceRefs: { ...review.sourceRefs, [key]: e.target.value } })} />
                 </label></div>;
               })}

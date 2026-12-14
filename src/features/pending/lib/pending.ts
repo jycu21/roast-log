@@ -2,6 +2,21 @@ import { GramsSchema, type Lot, type Plan, type RoastSummary } from "../../../sh
 import { shortDay } from "../../../entities/roast-log/display";
 import { localDay } from "../../../shared/lib/local-day";
 
+/** Only ambiguous choices need an ID, including plans from different years. */
+export function planOptions(plans: readonly Plan[]) {
+  const counts = new Map<string, number>();
+  const labels = plans.map(p => {
+    const label = [p.sheet?.objective?.label, `${p.grams} g`, shortDay(p.plannedFor ?? p.updatedAt),
+      `v${p.revision ?? 0}`, p.sheet?.experimental && "Test"].filter(Boolean).join(" · ");
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+    return label;
+  });
+  return plans.map(({ id, grams }, i) => {
+    const label = labels[i]!;
+    return { id, grams, label: counts.get(label) === 1 ? label : label + " · " + id.slice(-6) };
+  });
+}
+
 /** A lot offered by quick record, with the open plan the save would lock. */
 export interface QuickLot {
   lot: Lot;

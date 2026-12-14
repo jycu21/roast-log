@@ -31,9 +31,9 @@ export function CompactSheet({ plan, lot, roaster, close, unsaved = false, check
   const limit = sheet?.maxDropC;
   const result = validateManualSheet(machine, plan.rows, plan.chargeC, limit ?? null);
   const issues = [...result.errors, ...result.review, ...checks];
-  if (!sheet) issues.push("Older plan without the roaster's saved controls.");
-  if (sheet && !unsaved && sheet.configRevision !== roaster.configRevision) issues.push("The roaster's controls changed after this revision.");
-  if (sheet?.slotId && !roaster.sizes.some(size => size.slotId === sheet.slotId)) issues.push("The calibration slot was removed.");
+  if (!sheet) issues.push("Plan was made before the roaster's controls were saved.");
+  if (sheet && !unsaved && sheet.configRevision !== roaster.configRevision) issues.push("The roaster's controls changed after this plan was saved.");
+  if (sheet?.slotId && !roaster.sizes.some(size => size.slotId === sheet.slotId)) issues.push(`The ${sheet.nominalGrams == null ? "" : sheet.nominalGrams + " g "}roaster size was removed.`);
   const slotGrams = sheet?.nominalGrams ?? roaster.sizes.find(size => size.slotId === sheet?.slotId)?.grams ?? null;
   const drum = machine.controls.find(c => c.id === roaster.id + ":drum" && c.name === "Drum");
   const controls = machine.controls.filter(c => c !== drum);
@@ -87,15 +87,15 @@ export function CompactSheet({ plan, lot, roaster, close, unsaved = false, check
       <article className="paper-sheet">
         <nav><button className="btn2" autoFocus onClick={close}>Back to plan</button>
           <button className="btn" onClick={() => window.print()}>Print sheet</button></nav>
-        <div className="sheet-kicker">Roast Log · {machine.name} · {unsaved ? "Not saved yet" : `Revision ${plan.revision ?? 0}`}</div>
+        <div className="sheet-kicker">Roast Log · {machine.name} · {unsaved ? "Not saved yet" : `Version ${plan.revision ?? 0}`}</div>
         <h1>{lot}</h1>
-        <p>{sheet?.objective?.label ?? "No objective"} · {sheet?.experimental ? "Experimental · " : ""}
+        <p>{sheet?.objective?.label ?? "No goal"} · {sheet?.experimental ? "Test roast · " : ""}
           {issues.length ? STATUS["Needs review"] : STATUS[result.status]}</p>
         {issues.length > 0 && <aside>{issues.join(" ")}</aside>}
-        <p className="sheet-setup"><strong>Charge {plan.chargeC == null ? "not set" : plan.chargeC + " °C"}</strong>
+        <p className="sheet-setup"><strong>Charge BT {plan.chargeC == null ? "not set" : plan.chargeC + " °C"}</strong>
           {limit != null && <> · <strong>Drop limit {limit} °C</strong></>}
-          <br />{plan.grams} g green batch · {slotGrams == null ? "No slot" : `${slotGrams} g slot`}
-          · BT probe {machine.btProbe ?? "not confirmed"}
+          <br />{plan.grams} g green batch · {slotGrams == null ? "No set size" : `${slotGrams} g size`}
+          · BT probe {machine.btProbe ?? "name not set on the Roasters page"}
           {constant && <span> · {drum.name} {initial}{drum.unit === "level" ? "" : " " + drum.unit}</span>}
           {grid && <><br />Guides {grid.startC}–{grid.endC} °C · {PATTERN_LABEL[grid.pattern]}</>}</p>
         {canFilter && <div className="sheet-filter">
@@ -112,7 +112,7 @@ export function CompactSheet({ plan, lot, roaster, close, unsaved = false, check
         <table>
           <thead>
             {limit != null && <tr><th className="hard-limit" colSpan={span}>Drop by {limit} °C even if a step says later.</th></tr>}
-            {preFC.size > 0 && <tr><th className="fc-rule" colSpan={span}><strong>Early first crack</strong> · Skip the steps marked Before FC only and go to the FC steps. Keep any BT ↑ step after FC and the Drop step. Hold keeps the last setting you actually used.</th></tr>}
+            {preFC.size > 0 && <tr><th className="fc-rule" colSpan={span}><strong>Early first crack</strong> · Skip the steps marked Before FC only and go to the FC steps. Keep any Rising BT step after FC and the Drop step. Hold keeps the last setting you actually used.</th></tr>}
             <tr><th>Trigger</th>{controls.map(c => {
               const panel = panelName(c, roaster.id);
               return <th key={c.id}>{panel ?? c.name}<small>{panel ? `${c.name} ${c.unit}` : c.unit}</small></th>;

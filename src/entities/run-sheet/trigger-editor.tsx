@@ -4,8 +4,8 @@ import type { CSSProperties, ReactNode } from "react";
 import "./trigger-editor.css";
 
 const labels = {
-  CHARGE: "Charge", BT: "Rising BT", WINDOW: "BT window", CLOCK: "Elapsed",
-  EVENT: "Event", FC: "FC+", MANUAL: "Manual cue",
+  CHARGE: "Charge", BT: "Rising BT", WINDOW: "BT range", CLOCK: "Time from charge",
+  EVENT: "After an event", FC: "FC+", MANUAL: "Cue",
 };
 function trigger(kind: SheetTime["kind"], probe: string): SheetTime {
   switch (kind) {
@@ -47,12 +47,12 @@ function CueFields({ time: t, set, probe }: { time: SheetTime; set: (t: SheetTim
     {t.kind === "WINDOW" && <>
       <Amount className="te-p" lab="te-vh" unit="–" label="From · °C" value={t.low || undefined} change={v => set({ ...t, low: v ?? 0 })} />
       <Amount className="te-p" lab="te-vh" unit="°C" label="To · °C" value={t.high || undefined} change={v => set({ ...t, high: v ?? 0 })} />
-      <label className="te-wide"><span className="te-vh">Window action</span>
-        <input className="in" placeholder="Window action" value={t.action} onChange={e => set({ ...t, action: e.target.value })} /></label>
+      <label className="te-wide"><span className="te-vh">What to do</span>
+        <input className="in" placeholder="What to do" value={t.action} onChange={e => set({ ...t, action: e.target.value })} /></label>
     </>}
     {(t.kind === "BT" || t.kind === "WINDOW") && t.probe !== probe &&
       <button type="button" className="btn2 te-probe" onClick={() => set({ ...t, probe })}>Use {probe} instead of {t.probe}</button>}
-    {(t.kind === "CLOCK" || t.kind === "FC") && <Amount className="te-p" lab="te-vh" unit="s" label={t.kind === "FC" ? "After FC · s" : "Elapsed · s"}
+    {(t.kind === "CLOCK" || t.kind === "FC") && <Amount className="te-p" lab="te-vh" unit="s" label={t.kind === "FC" ? "After FC · s" : "Time from charge · s"}
       value={t.seconds} change={v => set({ ...t, seconds: v ?? 0 })} />}
     {t.kind === "EVENT" && <>
       <label className="te-wide"><span className="te-vh">Event</span>
@@ -148,7 +148,7 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
         <button type="button" aria-label={`Remove step ${n}`} onClick={() => change?.(rows.filter(r => r !== row))}>×</button>
       </div>}
       {change ? <details className="te-more">
-        <summary>Stage, targets and cues{notes && <span className="te-prev"> · {notes}</span>}</summary>
+        <summary>Stage, targets and notes{notes && <span className="te-prev"> · {notes}</span>}</summary>
         <div className="te-more-grid">
           <label className="te-dl">Stage<input className="in" value={row.stage} onChange={e => patch({ stage: e.target.value })} /></label>
           <label className="te-dl">Target time · s<input className="in" type="number" step="any" inputMode="decimal" value={row.targetSeconds ?? ""}
@@ -180,7 +180,7 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
 
   return <div className={change ? "te" : "te ro"} role="list" aria-label="Run sheet" style={{ "--n": columns.length } as CSSProperties}>
     <p className="te-help">
-      {change && "Steps run in the order shown. Blank settings hold the last value. Mark the final instruction as Drop. "}
+      {change && "Steps run in the order shown. A blank setting keeps the one above. Mark the last step as Drop. "}
       <span className="te-key"><i className="te-held-key">Grey italic</i> held from above · <b>?</b> unknown, nothing set above</span>
     </p>
     <div className="te-cols" aria-hidden="true">

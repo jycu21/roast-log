@@ -316,15 +316,16 @@ function ControlsCard({ roaster, onSaved }: { roaster: Roaster; onSaved: (roaste
       >
         Add control
       </button>}
-      <small>Optional allowed values further restrict the step. Separate numbers with commas. Check the drum display and units on the controller.</small>
+      <small>Allowed values · optional. Only these numbers can be typed. Separate with commas. Match what the controller shows.</small>
       <label>Bean temperature probe name · optional<input className="in" value={probe} readOnly={!canEdit} placeholder="e.g. BT"
         onChange={e => setProbe(e.target.value)} /></label>
       <small>Use the name shown on the controller display. No serial number needed.</small>
       {canEdit && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, false)}>Save without confirming</button>
-        <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, true)}>Confirm controller settings</button>
+        <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, false)}>Save, not checked yet</button>
+        <button type="button" className="btn2" data-save-controls onClick={() => void save(drafts, true)}>Save, matches the roaster</button>
       </div>}
-      <small>{roaster.verified ? "Confirmed on the roaster" : "Not confirmed on the roaster yet"} · Revision {roaster.configRevision ?? 0}</small>
+      <small>{roaster.verified ? "Checked against the roaster" : "Not checked against the roaster yet"} · Version {roaster.configRevision ?? 0}</small>
+      <small>Roasts are only compared when the controls are checked against the roaster.</small>
     </div>
   );
 }
@@ -368,7 +369,7 @@ function SizesCard({
   return (
     <div className="card" style={{ flex: "2 1 340px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
       <h2 style={h2Style}>Batch sizes</h2>
-      <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>Each batch size has its own default run sheet and charge temp.</p>
+      <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>Each batch size has its own default run sheet and charge BT.</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 10 }}>
         {roaster.sizes.map((size) => {
           const on = size.grams === selected;
@@ -453,7 +454,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
 
   const save = async () => {
     const chargeC = charge.trim() === "" ? null : Number(charge);
-    if (chargeC !== null && !Number.isFinite(chargeC)) return setError("Enter the charge temperature in °C.");
+    if (chargeC !== null && !Number.isFinite(chargeC)) return setError("Enter the charge BT in °C.");
     setSaving(true);
     try {
       onSaved(await api.saveRoasterSize(roaster.id, size.grams, { chargeC, rows }));
@@ -474,7 +475,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
         </div>
         <div style={{ display: "flex", alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 6, width: 140 }}>
-            <span className="lbl">Charge °C</span>
+            <span className="lbl">Charge BT · °C</span>
             <input className="in" inputMode="decimal" value={charge} readOnly={!canEdit} onChange={(event) => setCharge(event.target.value)} />
           </label>
           {canEdit && nearest ? (
