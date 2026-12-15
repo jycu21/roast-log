@@ -73,6 +73,10 @@ describe("the roast page", () => {
     expect(screen.queryByRole("button", { name: "Add to next roast" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit roast" })).toHaveAttribute("href", expect.stringMatching(/\/roasts\/[^/]+\/record$/));
     expect(screen.getByRole("heading", { level: 2, name: "Steps you used" })).toBeInTheDocument();
+    expect(screen.getByText("Roast notes")).toBeInTheDocument();
+    expect(screen.getByText("Air up at first crack.")).toBeInTheDocument();
+    // A short development phase still has room for its label.
+    expect(screen.getByText("Dev 1:10")).toHaveStyle({ minWidth: "max-content" });
 
     const next = screen.getByRole("textbox", { name: "Next roast notes / changes" });
     await user.type(next, "Drop 10 s later.");
