@@ -158,13 +158,13 @@ it("confirms a custom list without interpreting a trailing comma as zero or savi
 it("saves trigger and target clocks in seconds and refuses incomplete edits", async () => {
   const user = userEvent.setup();
   renderApp("/roasters");
-  await user.click(await screen.findByRole("button", { name: "Edit BT and event triggers" }));
+  await user.click(await screen.findByRole("button", { name: "Edit when each step starts" }));
   const add = screen.getByRole("button", { name: "Add step" });
   for (const [kind, label, text] of [
     ["CLOCK", "Time from charge", "2:15"], ["EVENT", "Time after event", "0:09"], ["FC", "Time after FC", "104"],
   ] as const) {
     await user.click(add);
-    await user.selectOptions(screen.getAllByLabelText("Trigger").at(-1)!, kind);
+    await user.selectOptions(screen.getAllByLabelText("When").at(-1)!, kind);
     const field = screen.getByLabelText(label + " · m:ss");
     await user.clear(field);
     await user.type(field, text);

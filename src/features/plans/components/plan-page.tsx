@@ -235,7 +235,7 @@ function PlanEditor({
     : starts.find((s) => s.label === startName)?.detail;
 
   /** Runs `act`, first asking when it would replace steps or a charge typed by hand. */
-  const guard = (act: () => void, title: string, body = "Its steps and charge replace yours. Batch, roaster size, drop limit, goal and notes stay.") => {
+  const guard = (act: () => void, title: string, body = "Its steps and charge replace yours. Green weight, batch size, drop limit, goal and notes stay.") => {
     if (!edited) return act();
     setConfirm({ title, body, yes: "Replace", act });
   };
@@ -250,7 +250,7 @@ function PlanEditor({
   const moveLines = (next: Roaster, nextGrams: number): string[] => [
     ...(next.id !== roasterId ? [`The plan moves to ${next.name}.`] : []),
     ...(grams !== null && grams !== nextGrams ? [`The green batch changes from ${grams} g to ${nextGrams} g.`] : []),
-    ...(slot && next.id !== roasterId ? [`The ${selectedSlot ? `${selectedSlot.grams} g ` : ""}roaster size is cleared.`] : []),
+    ...(slot && next.id !== roasterId ? [`The ${selectedSlot ? `${selectedSlot.grams} g ` : ""}batch size is cleared.`] : []),
     ...(next.id !== roasterId && guidesOn(next).lost ? ["Its temperature guides are removed, because they belong to this roaster."] : []),
   ];
 
@@ -387,7 +387,7 @@ function PlanEditor({
     const problem = typingProblem();
     if (problem || grams === null) return setError(problem ?? "Check the green batch.");
     if (typed) {
-      if (slot && !selectedSlot) return setError(`The ${plan?.sheet?.nominalGrams == null ? "" : plan.sheet.nominalGrams + " g "}size was removed from this roaster. Pick another size or No set size.`);
+      if (slot && !selectedSlot) return setError(`The ${plan?.sheet?.nominalGrams == null ? "" : plan.sheet.nominalGrams + " g "}batch size was removed from this roaster. Pick another or No batch size.`);
       if (objectiveKey && !label.trim()) return setError("Name the new goal, or pick No goal.");
       if (stale && !reviewed) return setError("The roaster's controls changed. Check the sheet and tick the box below it.");
       if (validation.errors.length) return setError("Fix the run sheet before saving. The problems are listed under it.");
@@ -488,7 +488,7 @@ function PlanEditor({
               {matching.map(startButton)}
               {(thisLot.length > 0 || matching.length > 0) && <span className="lbl">Or</span>}
               {sourceButton("blank", start.kind === "BLANK", blank.label, "Write your own steps",
-                () => guard(() => pick(blank), "Start from a blank sheet?", "Your steps and charge are cleared. Batch, roaster size, drop limit, goal and notes stay."))}
+                () => guard(() => pick(blank), "Start from a blank sheet?", "Your steps and charge are cleared. Green weight, batch size, drop limit, goal and notes stay."))}
               {rest.length > 0 && <details className="plan-others" open={rest.some((s) => "thisLot" in s && start.kind === "ROAST" && start.roastId === s.roastId)}>
                 <summary>Other coffees and sizes · {rest.length}</summary>
                 <div className="plan-src-list">{rest.map((s) => ("thisLot" in s ? roastButton(s) : startButton(s)))}</div>
@@ -527,7 +527,7 @@ function PlanEditor({
               <input className="in" inputMode="decimal" placeholder="None" value={limit} disabled={locked} aria-describedby="plan-limit-note"
                 aria-invalid={invalid.includes("limit") || undefined}
                 onChange={(event) => { setLimit(event.target.value); setInvalid((l) => l.filter((f) => f !== "limit")); }} /></label>
-            <label className="plan-f"><span className="lbl">Green batch · g</span>
+            <label className="plan-f"><span className="lbl">Green weight · g</span>
               <input className="in" inputMode="decimal" value={weight} disabled={locked} aria-invalid={invalid.includes("grams") || undefined}
                 onChange={(event) => {
                   setWeight(event.target.value);
@@ -535,21 +535,21 @@ function PlanEditor({
                   setGrams(event.target.value.trim() !== "" && value > 0 ? value : null);
                   setInvalid((l) => l.filter((f) => f !== "grams"));
                 }} /></label>
-            <label className="plan-f"><span className="lbl">Roaster size</span>
+            <label className="plan-f"><span className="lbl">Batch size</span>
               <select className="in" value={slot} disabled={locked} onChange={(event) => {
                 setSlot(event.target.value);
                 const size = roaster.sizes.find((s) => s.slotId === event.target.value);
                 // Only an empty batch takes the slot's weight. A typed batch stays as typed.
                 if (size && grams === null) { setGrams(size.grams); setWeight(String(size.grams)); }
               }}>
-                <option value="">No set size</option>
+                <option value="">No batch size</option>
                 {slot && !selectedSlot && <option value={slot}>Size removed · pick again</option>}
                 {roaster.sizes.filter((s) => s.slotId).map((s) => <option key={s.slotId} value={s.slotId}>{s.grams} g</option>)}
               </select></label>
           </div>
           <p className="plan-note" id="plan-limit-note">
             {maxDropC !== null ? `Hard limit. Drop by ${maxDropC} °C even if a step says later. ` : ""}
-            Green batch is the coffee you plan to charge. Plans are only compared with roasts of the same roaster size.
+            Green weight is the coffee you plan to charge. Plans are only compared with roasts of the same batch size.
           </p>
           {selectedSlot && grams !== null && selectedSlot.grams !== grams && (
             <div className="plan-callout">
@@ -675,7 +675,7 @@ function PlanEditor({
               {!locked && <button type="button" className="btn" onClick={() => setStepTarget({ row: null, kind: "CHARGE" })}>Add charge settings</button>}
             </div>
           ) : (<>
-            <p className="plan-note">Tap a trigger to change it. TP is the turning point. FC+ counts from first crack. Grey values are held from above.</p>
+            <p className="plan-note">Tap a step's When to change it. TP is the turning point. FC+ counts from first crack. Grey values are kept from the step above.</p>
             <PlanSteps key={sheetKey} projection={projection} controls={roaster.controls} roasterId={roaster.id} diffs={diff?.rows} hidden={hidden}
               selected={selected} select={setSelected} drafts={drafts} draft={draftCell}
               edit={locked ? undefined : editRow} change={locked ? undefined : (next) => { setRows(next); setError(null); }} />

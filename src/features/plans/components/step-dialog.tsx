@@ -156,20 +156,20 @@ export function StepDialog({ target, rows, controls, probe, maxDropC, machine, a
     <PlanDialog title={row ? `Edit step · ${stepName(row)}` : "Add step"} close={close} kicker={<span className="lbl">{machine}</span>}>
       <form className="plan-step-form" onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <div className="plan-pair">
-          <label className="plan-f"><span className="lbl">Trigger</span>
+          <label className="plan-f"><span className="lbl">When</span>
             <select className="in" value={form.kind} autoFocus onChange={(event) => set({ kind: event.target.value as StepKind, value: "", high: "", text: "" })}>
               {MAIN.map((kind) => (
                 <option key={kind} value={kind} disabled={kind !== form.kind && (kind === "CHARGE" || kind === "DROP") && taken(kind)}>
                   {STEP_KIND_LABEL[kind]}</option>
               ))}
-              <optgroup label="Other triggers">
+              <optgroup label="Other options">
                 {OTHER.map((kind) => <option key={kind} value={kind}>{STEP_KIND_LABEL[kind]}</option>)}
               </optgroup>
             </select></label>
           {form.kind === "DROP" ? <label className="plan-f"><span className="lbl">Drop by</span>
             <select className="in" value={form.dropBy} onChange={(event) => set({ dropBy: event.target.value as DropBy, value: "", high: "", text: "" })}>
               {DROP_MAIN.map((d) => <option key={d.kind} value={d.kind}>{d.label}</option>)}
-              <optgroup label="Other triggers">{DROP_OTHER.map((d) => <option key={d.kind} value={d.kind}>{d.label}</option>)}</optgroup>
+              <optgroup label="Other options">{DROP_OTHER.map((d) => <option key={d.kind} value={d.kind}>{d.label}</option>)}</optgroup>
             </select></label> : fields(form.kind)}
         </div>
         {form.kind === "DROP" && fields(form.dropBy)}

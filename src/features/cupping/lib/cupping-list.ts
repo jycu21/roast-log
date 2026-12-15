@@ -52,9 +52,9 @@ export const filterCupped = (roasts: readonly RoastSummary[], filters: CuppedFil
   );
 };
 
-export const COLUMNS = ["Cupped", "Roast", "Lot", "Rested", "SCA", "Tasting notes", "Roast verdict"] as const;
+export const COLUMNS = ["Cupped", "Roast", "Lot", "Rested", "SCA", "Tasting notes", "Roast level"] as const;
 export type Column = (typeof COLUMNS)[number];
-export const SORTABLE: readonly Column[] = ["Cupped", "Roast", "Lot", "Rested", "SCA", "Roast verdict"];
+export const SORTABLE: readonly Column[] = ["Cupped", "Roast", "Lot", "Rested", "SCA", "Roast level"];
 
 const valueOf = (roast: RoastSummary, column: Column) => {
   switch (column) {
@@ -64,7 +64,7 @@ const valueOf = (roast: RoastSummary, column: Column) => {
     case "Rested": return restDays(roast.roastDate, roast.cuppedOn);
     case "SCA": return roast.score;
     case "Tasting notes": return roast.tastingNotes.map((note) => note.word.toLowerCase()).join(" ");
-    case "Roast verdict": return roast.verdict === null ? null : VERDICTS.findIndex(([v]) => v === roast.verdict);
+    case "Roast level": return roast.verdict === null ? null : VERDICTS.findIndex(([v]) => v === roast.verdict);
   }
 };
 

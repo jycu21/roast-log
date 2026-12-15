@@ -339,10 +339,10 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
 
         <div className="grain" style={{ background: "var(--lime-soft)", padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <span style={{ fontSize: 16, fontWeight: 500, color: "var(--ink-text)" }}>Roast verdict</span>
+            <span style={{ fontSize: 16, fontWeight: 500, color: "var(--ink-text)" }}>Roast level</span>
             <span style={{ fontSize: 13, color: "var(--ink)" }}>Personal reference · not part of SCA scoring</span>
           </div>
-          <div role="radiogroup" aria-label="Roast verdict" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))", gap: 6 }}>
+          <div role="radiogroup" aria-label="Roast level" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))", gap: 6 }}>
             {VERDICTS.map(([value, label]) => (
               <button key={value} type="button" role="radio" aria-checked={verdict === value} onClick={() => setVerdict(verdict === value ? null : value)}
                 style={{ height: 48, border: 0, borderRadius: 3, fontSize: 14, cursor: "pointer", ...(verdict === value ? pickedChip : { background: "var(--lime-soft)", color: "var(--ink-text)" }) }}>

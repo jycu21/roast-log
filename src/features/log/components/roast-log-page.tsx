@@ -108,12 +108,12 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
 
       {pending === 0 ? (
         <Link to="/pending" className="lbl" style={{ alignSelf: "flex-start", minHeight: 44, display: "flex", alignItems: "center" }}>
-          Batches pending info · none →
+          Roasts to finish · none →
         </Link>
       ) : (
         <Link to="/pending" className="grain" style={{ background: "var(--lime)", color: "var(--ink)", padding: "14px 18px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, textDecoration: "none" }}>
           <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <span style={{ fontSize: 17, fontWeight: 600 }}>{pending} {pending === 1 ? "batch" : "batches"} pending info</span>
+            <span style={{ fontSize: 17, fontWeight: 600 }}>{pending} {pending === 1 ? "roast" : "roasts"} to finish</span>
             <span style={{ fontSize: 13 }}>Weigh them and finish their details.</span>
           </span>
           <span aria-hidden="true" style={{ fontSize: 22 }}>→</span>
@@ -121,11 +121,11 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
       )}
 
       <details className="card" style={{ minWidth: 0 }}>
-        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Data the app can compare · {mine.length} finished · {pending} pending</summary>
-        <p style={{ fontSize: 14, color: "var(--muted)" }}>How many finished roasts have each kind of data. More roasts with it means more to compare. A count alone doesn't mean there is enough.</p>
+        <summary style={{ cursor: "pointer", fontWeight: 600 }}>How much you can compare · {mine.length} finished · {pending} to finish</summary>
+        <p style={{ fontSize: 14, color: "var(--muted)" }}>How many finished roasts have each number marked Exact. Roasts are only compared on Exact numbers, so the more roasts have one, the more you can compare.</p>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", minWidth: 520, borderCollapse: "collapse" }}>
-            <thead><tr>{["Data", "Roasts with it", "Lots", "Sessions (named)", "How to add it"].map(x => <th className="th" key={x}>{x}</th>)}</tr></thead>
+            <thead><tr>{["Number", "Roasts with it", "Lots", "Sessions", "How to add it"].map(x => <th className="th" key={x}>{x}</th>)}</tr></thead>
             <tbody>{evidenceCounts(mine).map(([name, count, hint]) => <tr key={name}>
               <td className="td">{name}</td><td className="td">{count.n} / {mine.length}</td>
               <td className="td">{count.lots}</td><td className="td">{count.sessions}</td><td className="td">{hint}</td>

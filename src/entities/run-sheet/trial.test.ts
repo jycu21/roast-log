@@ -103,8 +103,8 @@ describe("trial evidence", () => {
   it("gives the reason for each excluded roast, including a blocked current roast", () => {
     const first = record("R-001");
     const cases: [string, (r: RoastRecord) => void][] = [
-      ["Different roaster size", r => { r.sheet!.slotId = "other"; }],
-      ["No set size", r => { r.sheet!.slotId = null; }],
+      ["Different batch size", r => { r.sheet!.slotId = "other"; }],
+      ["No batch size", r => { r.sheet!.slotId = null; }],
       ["Different BT probe", r => { r.sheet!.machine!.btProbe = "other"; }],
       ["BT probe name not set on the Roasters page", r => { r.sheet!.machine!.btProbe = null; }],
       ["Controls not checked against the roaster", r => { r.sheet!.machine!.verified = false; }],
@@ -138,9 +138,9 @@ describe("trial evidence", () => {
     d.realCompleted = false;
     const counts = new Map(evidenceCounts([a,b,c,d]).map(([k,v]) => [k,v]));
     expect(counts.get("First crack BT")).toEqual({ n: 1, lots: 1, sessions: 1 });
-    expect(counts.get("Maillard")!.n).toBe(0);
-    expect(counts.get("Development")!.n).toBe(2);
+    expect(counts.get("Maillard time")!.n).toBe(0);
+    expect(counts.get("Development time")!.n).toBe(2);
     expect(counts.get("Weight loss")!.n).toBe(2);
-    expect(counts.get("Setting changes with a BT or time")!.n).toBe(0);
+    expect(counts.get("Setting changes")!.n).toBe(0);
   });
 });

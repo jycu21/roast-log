@@ -142,7 +142,7 @@ function RoastView({
         }
       />
       {roast.sheet && <small>{roast.sheet.objective?.label ?? "No goal"} · {roast.sheet.nominalGrams == null
-        ? "No set size" : `${roast.sheet.nominalGrams} g size`}{roast.sheet.experimental ? " · Test roast" : ""}</small>}
+        ? "No batch size" : `${roast.sheet.nominalGrams} g batch size`}{roast.sheet.experimental ? " · Test roast" : ""}</small>}
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
 
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "stretch" }}>
@@ -206,7 +206,7 @@ function RoastView({
             <Result label="BT rise after FC" value={bt(roast.dropTempC == null || roast.firstCrackTempC == null ? null : roast.dropTempC - roast.firstCrackTempC)}
               note={roast.firstCrackTempC == null || roast.dropTempC == null ? null : readings(["firstCrackTempC", "dropTempC"])} />
             <small style={{ gridColumn: "span 3" }}>
-              Weights · {readings(["chargeGrams", "roastedGrams"])} · Settings · {complete ? "all known" : evidence?.mode === "PARTIAL" ? "some known" : "not known"}
+              Weights {readings(["chargeGrams", "roastedGrams"]).toLowerCase()} · {complete ? "All settings known" : evidence?.mode === "PARTIAL" ? "Some settings known" : "Settings not known"}
               {evidence?.weightReview ? " · Check the plan weight" : ""}
               {roast.dryEndConflict ? " · Check the dry end time, it does not match an older marker" : ""}
             </small>
@@ -260,7 +260,7 @@ function RoastView({
           </div>
           <p style={{ margin: 0, ...muted }}>
             {unplaced > 0
-              ? "The sheet includes triggers without a known time. See the run sheet for settings in sequence."
+              ? "No graph for this roast, as some steps start at a BT and the time it was reached isn't recorded. Steps you used below has the settings in order."
               : "Times are from the plan unless you added the actual time. Each square is 30 s, with a darker line every minute. Heat squares are 10%. Air and Drum squares are one step."}
           </p>
         </section>
@@ -306,10 +306,10 @@ function RoastView({
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
           <h2 style={h2Style}>This lot</h2>
           <span style={{ fontSize: 14, color: "var(--muted)" }}>
-            Showing {[roast.roasterName, roast.sheet?.slotId ? "same roaster size" : roast.chargeGrams === null ? null : `${roast.chargeGrams} g`].filter(Boolean).join(" · ")} roasts. Select roasts to compare.
+            Showing {[roast.roasterName, roast.sheet?.slotId ? "same batch size" : roast.chargeGrams === null ? null : `${roast.chargeGrams} g`].filter(Boolean).join(" · ")} roasts. Select roasts to compare.
           </span>
         </div>
-        {!roast.sheet?.slotId && <small>No set size, so batches of the same weight are shown for reference only.</small>}
+        {!roast.sheet?.slotId && <small>No batch size set, so roasts of the same weight are shown to look at only. How consistent doesn't use them.</small>}
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse" }}>
             <thead>
@@ -347,7 +347,7 @@ function RoastView({
           </table>
         </div>
         <TrialComparison roast={roast} others={Object.values(compared)} />
-        <p style={{ margin: 0, ...muted }}>One cupping per roast. Scores can move 1–2 points between sessions, so treat small gaps as noise.</p>
+        <p style={{ margin: 0, ...muted }}>One cupping per roast. Scores can move 1–2 points from one cupping to the next, so a gap that small may not mean anything.</p>
       </section>
 
       {canEdit && <DeleteRoast roast={roast} lotTitle={roast.lotTitle} onDeleted={() => void navigate({ to: "/" })} />}

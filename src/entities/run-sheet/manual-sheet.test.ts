@@ -36,7 +36,7 @@ describe("manual sheets", () => {
     expect(check(start, row("x", { kind: "BT", probe: "ET", c: 170 }), drop).errors.join()).toContain("probe");
     expect(check(start, row("x", bt(135)), drop).errors.join()).toContain("overlapping");
     expect(check(start, row("first", bt(140)), drop).errors.join()).toContain("Duplicate");
-    expect(check(start, row("x", { kind: "FC", seconds: 20 }), drop).errors.join()).toContain("precedes");
+    expect(check(start, row("x", { kind: "FC", seconds: 20 }), drop).errors.join()).toContain("comes before an earlier step");
     expect(check(start, drop, row("x", { kind: "FC", seconds: 20 })).errors.join()).toContain("before Drop");
     expect(check(start, row("drop", bt(209))).errors.join()).toContain("hard drop");
     expect(check(start, row("x", { kind: "WINDOW", probe: "bean", low: 150, high: 160, action: "" }), drop).status).toBe("Invalid");

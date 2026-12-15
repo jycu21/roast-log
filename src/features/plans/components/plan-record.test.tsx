@@ -81,8 +81,8 @@ describe("plan, record, and the lot", () => {
     await user.click(screen.getByRole("button", { name: "Save roast" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
-    expect(await screen.findByRole("heading", { level: 1, name: "Batches pending info" })).toBeInTheDocument();
-    expect(screen.getByText("Pending info")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Roasts to finish" })).toBeInTheDocument();
+    expect(screen.getByText("To finish")).toBeInTheDocument();
     expect(screen.getByText(/ · 1 roast pending$/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Roasted weight · g")).toBeNull();
     expect(screen.getByRole("link", { name: "Finish details · 1" })).toBeInTheDocument();
@@ -101,7 +101,7 @@ describe("plan, record, and the lot", () => {
     await user.click(screen.getByRole("button", { name: "Followed the plan" }));
     expect(screen.getByLabelText("Actual charge BT · °C")).toHaveValue("");
     await user.type(screen.getByLabelText("First crack BT · °C"), "199");
-    expect(screen.getByRole("link", { name: /^Batches pending info \/ Rwanda Inzovu Peaberry · plan for \d\d [A-Z][a-z]{2} \/$/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Roasts to finish \/ Rwanda Inzovu Peaberry · plan for \d\d [A-Z][a-z]{2} \/$/ })).toBeInTheDocument();
 
     await user.type(screen.getByRole("textbox", { name: "Dry end" }), "4:52");
     await user.type(screen.getByRole("textbox", { name: "First crack" }), "8:34");
@@ -115,7 +115,7 @@ describe("plan, record, and the lot", () => {
 
     await user.click(screen.getByRole("button", { name: "Save roast" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
-    expect(await screen.findByText("No batches pending.")).toBeInTheDocument();
+    expect(await screen.findByText("No roasts to finish.")).toBeInTheDocument();
 
     const roast = await call<RoastRecord>("GET", `/api/roast-records/${draft!.id}`);
     expect(roast).toMatchObject({
@@ -212,7 +212,7 @@ describe("plan, record, and the lot", () => {
     for (const label of ["Green weight · g", "Roasted weight · g"]) expect(within(weights).getByLabelText(label)).toBeInTheDocument();
     expect(within(weights).getByText("Not weighed")).toBeInTheDocument();
     expect(weights).toHaveStyle({ flex: "1 1 100%" });
-    expect(screen.getByText("Only about settings. Times and temperatures you read go in Roast moments.")).toBeInTheDocument();
+    expect(screen.getByText("Machine settings only. Times and temperatures go in Roast moments.")).toBeInTheDocument();
     const moments = screen.getByRole("region", { name: "Roast moments" });
     const after = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     const how = screen.getByRole("region", { name: "How you roasted it" });
@@ -501,16 +501,16 @@ describe("plan, record, and the lot", () => {
     expect(screen.getByText("Saving takes 1000 g off Rwanda Inzovu Peaberry.")).toBeInTheDocument();
   });
 
-  it("links to Batches pending info from the roast log, with how many are waiting", async () => {
+  it("links to Roasts to finish from the roast log, with how many are waiting", async () => {
     const { lot, roaster } = await setUp();
     const first = renderApp("/");
-    expect(await screen.findByRole("link", { name: "Batches pending info · none →" })).toHaveAttribute("href", "/pending");
+    expect(await screen.findByRole("link", { name: "Roasts to finish · none →" })).toHaveAttribute("href", "/pending");
     first.unmount();
     await call("POST", "/api/roast-records", {
       planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-05", roastedAt: "2026-12-05T10:00:00Z",
     });
     renderApp("/");
-    expect(await screen.findByRole("link", { name: /1 batch pending info/ })).toHaveAttribute("href", "/pending");
+    expect(await screen.findByRole("link", { name: /1 roast to finish/ })).toHaveAttribute("href", "/pending");
   });
 
   it("lists the lots under Green lots, and opens the one you pick", async () => {
@@ -532,9 +532,9 @@ it("authors a manual BT plan, checks the controls and opens its saved read-only 
   await user.click(await screen.findByRole("radio", { name: /Blank sheet/ }));
   expect(screen.getByText("No steps yet")).toBeInTheDocument();
   const halfSlot = roaster.sizes.find(s => s.grams === 500)!;
-  await user.selectOptions(screen.getByLabelText("Roaster size"), halfSlot.slotId!);
+  await user.selectOptions(screen.getByLabelText("Batch size"), halfSlot.slotId!);
   // A slot never changes a batch that is already typed.
-  expect(screen.getByLabelText("Green batch · g")).toHaveValue("1000");
+  expect(screen.getByLabelText("Green weight · g")).toHaveValue("1000");
   expect(screen.getByText("Planning 1000 g in the 500 g size.")).toBeInTheDocument();
   await user.type(screen.getByLabelText("Charge BT · °C"), "201");
   await user.type(screen.getByLabelText("Drop limit · °C"), "208");
@@ -546,7 +546,7 @@ it("authors a manual BT plan, checks the controls and opens its saved read-only 
 
   await user.click(screen.getByRole("button", { name: "Add charge settings" }));
   let dialog = within(screen.getByRole("dialog"));
-  expect(dialog.getByLabelText("Trigger")).toHaveValue("CHARGE");
+  expect(dialog.getByLabelText("When")).toHaveValue("CHARGE");
   await user.type(dialog.getByLabelText("Heat %"), "70");
   await user.type(dialog.getByLabelText("Air %"), "40");
   await user.type(dialog.getByLabelText("Drum rpm"), "65");
@@ -559,7 +559,7 @@ it("authors a manual BT plan, checks the controls and opens its saved read-only 
 
   await user.click(screen.getByRole("button", { name: "+ Add step" }));
   dialog = within(screen.getByRole("dialog"));
-  expect(dialog.getByLabelText("Trigger")).toHaveValue("BT");
+  expect(dialog.getByLabelText("When")).toHaveValue("BT");
   await user.type(dialog.getByLabelText("Rising BT · °C"), "212");
   await user.click(dialog.getByRole("button", { name: "Add step" }));
   expect(dialog.getByRole("alert")).toHaveTextContent("Keep this below the 208 °C drop limit.");
@@ -736,7 +736,7 @@ it("says what moving to another roaster's sheet changes before it moves the plan
   renderApp(`/plans/new?lotId=${lot.id}&roasterId=${roaster.id}`);
   expect(await screen.findByRole("heading", { level: 1, name: "Plan · 1000 g" })).toBeInTheDocument();
   const slot = roaster.sizes.find((s) => s.grams === 1000)!.slotId!;
-  await user.selectOptions(screen.getByLabelText("Roaster size"), slot);
+  await user.selectOptions(screen.getByLabelText("Batch size"), slot);
   expect(screen.getByLabelText("Temperature guides")).toHaveValue("m10");
   await user.click(screen.getByText(/Other coffees and sizes/));
   const benchDefault = () => screen.getByRole("radio", { name: /Roaster default for this size · 500 g.*Bench drum/ });
@@ -744,16 +744,16 @@ it("says what moving to another roaster's sheet changes before it moves the plan
   await user.click(benchDefault());
   const ask = screen.getByRole("alertdialog", { name: "Move this plan to Bench drum?" });
   expect(ask).toHaveTextContent("The green batch changes from 1000 g to 500 g.");
-  expect(ask).toHaveTextContent("The 1000 g roaster size is cleared.");
+  expect(ask).toHaveTextContent("The 1000 g batch size is cleared.");
   expect(ask).toHaveTextContent("Its temperature guides are removed");
   await user.click(within(ask).getByRole("button", { name: "Keep my edits" }));
   expect(screen.getByRole("heading", { level: 1, name: "Plan · 1000 g" })).toBeInTheDocument();
-  expect(screen.getByLabelText("Roaster size")).toHaveValue(slot);
+  expect(screen.getByLabelText("Batch size")).toHaveValue(slot);
 
   await user.click(benchDefault());
   await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Move plan" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Plan · 500 g" })).toBeInTheDocument();
-  expect(screen.getByLabelText("Roaster size")).toHaveValue("");
+  expect(screen.getByLabelText("Batch size")).toHaveValue("");
   expect(screen.getByLabelText("Temperature guides")).toHaveValue("none");
 });
 
@@ -846,7 +846,7 @@ it("blocks unfinished times on both saves and stores Extra readings and long ses
   expect((await api.roastRecord(roast.id)).evidence).toMatchObject({
     observations: [{ seconds: 245, state: "CONFIRMED" }], session: { gapSeconds: 7209 },
   });
-  expect(await screen.findByText("Session · 120:09 gap")).toBeInTheDocument();
+  expect(await screen.findByText("Session · 120:09 since last drop")).toBeInTheDocument();
 });
 
 it("suggests the previous batch on this roaster and saves an edited session without copying its gap or warm-up", async () => {

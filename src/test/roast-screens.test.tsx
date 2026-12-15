@@ -123,14 +123,14 @@ describe("the roast page", () => {
     expect(screen.queryByRole("heading", { name: "Roast comparison" })).toBeNull();
     expect(screen.queryByText(/^Session ·/)).toBeNull();
     rerender(<TrialComparison roast={{ ...first, evidence: { ...first.evidence!, session: { id: "14 Dec morning", position: 2, previous: "R-001", gapSeconds: 300 } } }} others={[]} />);
-    expect(screen.getByText("Session · 14 Dec morning · #2 · after R-001 · 5:00 gap")).toBeInTheDocument();
+    expect(screen.getByText("Session · 14 Dec morning · batch 2 · after R-001 · 5:00 since last drop")).toBeInTheDocument();
     expect(screen.queryByText(/^Grey values/)).toBeNull();
   });
 
   it("groups the comparison, greys values that aren't confirmed, and folds rows with nothing in them", async () => {
     const { first, second } = await setUp();
     render(<TrialComparison roast={first} others={[second]} />);
-    expect(screen.getByText("Grey values are recorded but not confirmed, so How consistent leaves them out. A dash means nothing was recorded.")).toBeInTheDocument();
+    expect(screen.getByText("Grey values are rough or not checked, so How consistent leaves them out. A dash means nothing was recorded.")).toBeInTheDocument();
     const groups = screen.getAllByRole("table").slice(0, 4).map(table => within(table).getAllByRole("columnheader")[0]!.textContent);
     expect(groups).toEqual(["How it was roasted", "Timeline · m:ss", "Temperatures · °C", "Result"]);
     const fc = screen.getByRole("row", { name: "First crack 8:40 8:40" });

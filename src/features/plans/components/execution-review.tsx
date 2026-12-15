@@ -28,7 +28,7 @@ export function ScheduleReview({ mode, choose, revision, conflict, plain = false
             onClick={() => choose(key)}>{choices[key]}</button>)}
     </div>
     <small>{conflict && revision !== null ? "You changed some steps below, so pick Changed some steps." :
-      "Only about settings. Times and temperatures you read go in Roast moments."}</small>
+      "Machine settings only. Times and temperatures go in Roast moments."}</small>
   </section>;
 }
 

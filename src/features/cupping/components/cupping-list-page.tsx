@@ -103,7 +103,7 @@ function CuppedTable({ roasts }: { roasts: readonly RoastSummary[] }) {
           options={[["", "Any"], ...lots]} />
         <ChipSelect label="Score" value={filters.score === "Any" ? "" : filters.score} onChange={(v) => filter({ score: (v === "" ? "Any" : v) as ScoreBand })}
           options={SCORE_BANDS.map((band): [string, string] => [band === "Any" ? "" : band, band])} />
-        <ChipSelect label="Roast verdict" value={filters.verdict ?? ""} onChange={(v) => filter({ verdict: v === "" ? null : (v as RoastVerdict) })}
+        <ChipSelect label="Roast level" value={filters.verdict ?? ""} onChange={(v) => filter({ verdict: v === "" ? null : (v as RoastVerdict) })}
           options={[["", "Any"], ...VERDICTS]} />
         <SearchPill label="Search cuppings" placeholder="Roast, lot or tasting note" value={filters.search} onChange={(search) => filter({ search })} />
       </div>

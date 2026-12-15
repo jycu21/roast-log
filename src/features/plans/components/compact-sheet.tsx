@@ -33,7 +33,7 @@ export function CompactSheet({ plan, lot, roaster, close, unsaved = false, check
   const issues = [...result.errors, ...result.review, ...checks];
   if (!sheet) issues.push("Plan was made before the roaster's controls were saved.");
   if (sheet && !unsaved && sheet.configRevision !== roaster.configRevision) issues.push("The roaster's controls changed after this plan was saved.");
-  if (sheet?.slotId && !roaster.sizes.some(size => size.slotId === sheet.slotId)) issues.push(`The ${sheet.nominalGrams == null ? "" : sheet.nominalGrams + " g "}roaster size was removed.`);
+  if (sheet?.slotId && !roaster.sizes.some(size => size.slotId === sheet.slotId)) issues.push(`The ${sheet.nominalGrams == null ? "" : sheet.nominalGrams + " g "}batch size was removed.`);
   const slotGrams = sheet?.nominalGrams ?? roaster.sizes.find(size => size.slotId === sheet?.slotId)?.grams ?? null;
   const drum = machine.controls.find(c => c.id === roaster.id + ":drum" && c.name === "Drum");
   const controls = machine.controls.filter(c => c !== drum);
@@ -94,7 +94,7 @@ export function CompactSheet({ plan, lot, roaster, close, unsaved = false, check
         {issues.length > 0 && <aside>{issues.join(" ")}</aside>}
         <p className="sheet-setup"><strong>Charge BT {plan.chargeC == null ? "not set" : plan.chargeC + " °C"}</strong>
           {limit != null && <> · <strong>Drop limit {limit} °C</strong></>}
-          <br />{plan.grams} g green batch · {slotGrams == null ? "No set size" : `${slotGrams} g size`}
+          <br />{plan.grams} g green · {slotGrams == null ? "No batch size" : `${slotGrams} g batch size`}
           · BT probe {machine.btProbe ?? "name not set on the Roasters page"}
           {constant && <span> · {drum.name} {initial}{drum.unit === "level" ? "" : " " + drum.unit}</span>}
           {grid && <><br />Guides {grid.startC}–{grid.endC} °C · {PATTERN_LABEL[grid.pattern]}</>}</p>
@@ -113,7 +113,7 @@ export function CompactSheet({ plan, lot, roaster, close, unsaved = false, check
           <thead>
             {limit != null && <tr><th className="hard-limit" colSpan={span}>Drop by {limit} °C even if a step says later.</th></tr>}
             {preFC.size > 0 && <tr><th className="fc-rule" colSpan={span}><strong>Early first crack</strong> · Skip the steps marked Before FC only and go to the FC steps. Keep any Rising BT step after FC and the Drop step. Hold keeps the last setting you actually used.</th></tr>}
-            <tr><th>Trigger</th>{controls.map(c => {
+            <tr><th>When</th>{controls.map(c => {
               const panel = panelName(c, roaster.id);
               return <th key={c.id}>{panel ?? c.name}<small>{panel ? `${c.name} ${c.unit}` : c.unit}</small></th>;
             })}<th>Target</th></tr>

@@ -81,10 +81,10 @@ describe("the shell", () => {
     expect(screen.queryByRole("button", { name: "Save roast" })).not.toBeInTheDocument();
   });
 
-  it("opens Batches pending info to a visitor, read only", async () => {
+  it("opens Roasts to finish to a visitor, read only", async () => {
     server.use(http.get("*/api/session", () => HttpResponse.json({ canEdit: false })));
     renderApp("/pending");
-    expect(await screen.findByRole("heading", { name: "Batches pending info" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Roasts to finish" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "View only" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "+ Record next roast" })).not.toBeInTheDocument();
   });

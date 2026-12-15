@@ -306,7 +306,7 @@ function RecordEditor({
       <PageBand
         above={
           roast.draft
-            ? <Link to="/pending" className="lbl">Batches pending info / {lotTitle(lot)}{plan === null ? "" : ` · plan for ${shortDay(plan.plannedFor ?? plan.updatedAt)}`} /</Link>
+            ? <Link to="/pending" className="lbl">Roasts to finish / {lotTitle(lot)}{plan === null ? "" : ` · plan for ${shortDay(plan.plannedFor ?? plan.updatedAt)}`} /</Link>
             : <Link to="/roasts/$roastId" params={{ roastId: roast.id }} className="lbl">{lotTitle(lot)} / {roast.number} /</Link>
         }
         title={roast.number}
@@ -316,7 +316,7 @@ function RecordEditor({
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
 
       {roast.sheet && <small>{roast.sheet.objective?.label ?? "No goal"} · {roast.sheet.nominalGrams == null
-        ? "No set size" : `${roast.sheet.nominalGrams} g size`}{roast.sheet.experimental ? " · Test roast" : ""}</small>}
+        ? "No batch size" : `${roast.sheet.nominalGrams} g batch size`}{roast.sheet.experimental ? " · Test roast" : ""}</small>}
       {plan && number_("charge") !== plan.grams && (roast.evidence?.weightReview || number_("charge") !== grams) &&
         <label><input type="checkbox" checked={weightConfirmed} onChange={e => setWeightConfirmed(e.target.checked)} />
           {number_("charge") == null ? "Check the green weight." : `You charged ${number_("charge")} g, but the plan is for ${plan.grams} g.`} Tick to keep this roast on the plan. Leave unticked to look at it later.</label>}
@@ -326,7 +326,7 @@ function RecordEditor({
             <PhotoStrip photos={photos} onAdd={(files) => void addPhotos(files)} adding={adding} onSelect={setSelectedPhoto} />
             {photo && <details className="photo-check">
               <summary>Check numbers against photo {photos.indexOf(photo) + 1}</summary>
-              <p>Look at the photo and mark how sure you are of each number. Doesn't change the run sheet.</p>
+              <p>Look at the photo and mark how sure you are of each number. Doesn't change the steps.</p>
               {(Object.keys(keys) as Field[]).filter(k => values[k].trim()).map(k => {
                 const key = keys[k], ref = "photo:" + photo.id;
                 const linkedPhoto = review.sourceRefs?.[key] === ref;
@@ -488,7 +488,7 @@ function RecordEditor({
             {review.method === "PROGRAM" && <label>Program name
               <input className="in" value={review.program ?? ""} onChange={e => setReview({ ...review, program: e.target.value })} />
             </label>}
-            <p>Plan targets are not counted as readings. Older roasts show Not checked until you set them.</p>
+            <p>Numbers copied from the plan don't count as measured. Older roasts show Not checked until you mark them.</p>
             <div style={pairGrid}>
               {(Object.keys(keys) as Field[]).filter(k => values[k] !== "").map(k => {
                 const key = keys[k];

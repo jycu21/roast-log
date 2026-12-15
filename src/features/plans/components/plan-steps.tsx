@@ -113,7 +113,7 @@ export function PlanSteps({ projection, controls, roasterId, diffs, hidden, sele
   return (
     <div className="plan-steps" style={{ "--n": controls.length } as CSSProperties}>
       <div className="plan-steps-head lbl" aria-hidden="true">
-        <span>Trigger</span>{controls.map((c) => {
+        <span>When</span>{controls.map((c) => {
           const panel = panelName(c, roasterId);
           return <span key={c.id}>{c.name} {c.unit}{panel && ` · ${panel}`}</span>;
         })}<span />

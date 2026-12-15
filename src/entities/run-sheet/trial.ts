@@ -23,9 +23,9 @@ function setupIssue(a: RoastSummary, b: RoastSummary) {
   if (!sameBatch(a, b)) {
     if (a.roasterId !== b.roasterId || !a.roasterId) return "Different roaster";
     if (a.lotId !== b.lotId) return "Different lot";
-    return "Different roaster size";
+    return "Different batch size";
   }
-  if (!a.sheet?.slotId) return "No set size";
+  if (!a.sheet?.slotId) return "No batch size";
   const m = a.sheet.machine, n = b.sheet?.machine;
   if (!m?.verified || !n?.verified) return "Controls not checked against the roaster";
   if (!m.btProbe || !n.btProbe) return "BT probe name not set on the Roasters page";
@@ -187,14 +187,14 @@ export function evidenceCounts(records: readonly RoastSummary[]) {
   };
   return [
     ["First crack BT", count(r => targets(r).firstCrackTempC != null), "Mark First crack BT as Exact on Edit roast"],
-    ["Drying", count(r => targets(r).dryEndSeconds != null), "Mark Dry end time as Exact"],
-    ["Maillard", count(r => targets(r).maillardSeconds != null), "Mark Dry end and First crack times as Exact"],
-    ["Development", count(r => targets(r).developmentSeconds != null), "Mark First crack and Drop times as Exact"],
+    ["Drying time", count(r => targets(r).dryEndSeconds != null), "Mark Dry end time as Exact"],
+    ["Maillard time", count(r => targets(r).maillardSeconds != null), "Mark Dry end and First crack times as Exact"],
+    ["Development time", count(r => targets(r).developmentSeconds != null), "Mark First crack and Drop times as Exact"],
     ["Weight loss", count(r => targets(r).weightLossPct != null), "Mark both weights as Exact"],
-    ["Rising BT", count(r => trajectory(r).valid.size > 0), "Fill in Time at each BT"],
-    ["Setting changes with a BT or time", count(r => compatible(r, r) && !!r.evidence?.observations.some(o =>
+    ["Time at each BT", count(r => trajectory(r).valid.size > 0), "Fill in Time at each BT"],
+    ["Setting changes", count(r => compatible(r, r) && !!r.evidence?.observations.some(o =>
       o.state === "CONFIRMED" && o.value != null && r.sheet?.machine?.controls.some(c => c.id === o.controlId) &&
-      (o.seconds != null || (o.btC != null && o.crossing === "RISING")))), "Add one under Extra readings, on a roast with a roaster size set"],
-    ["Scores with a tasting date", count(r => r.cuppedOn != null && r.score != null), "Add a tasting on the roast"],
+      (o.seconds != null || (o.btC != null && o.crossing === "RISING")))), "Add one under Extra readings on Edit roast. The roast needs a batch size."],
+    ["Cupping scores", count(r => r.cuppedOn != null && r.score != null), "Cup the roast"],
   ] as const;
 }

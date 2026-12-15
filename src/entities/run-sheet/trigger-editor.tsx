@@ -40,7 +40,7 @@ function Amount({ label, value, change, placeholder, changed, hint, unit, lab = 
 
 function CueFields({ time: t, set, probe }: { time: SheetTime; set: (t: SheetTime) => void; probe: string }) {
   return <>
-    <label className="te-trig"><span className="te-lab">Trigger</span>
+    <label className="te-trig"><span className="te-lab">When</span>
       <select className="in" value={t.kind} onChange={e => set(trigger(e.target.value as SheetTime["kind"], probe))}>
         {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>
@@ -187,10 +187,10 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
   return <div className={change ? "te" : "te ro"} role="list" aria-label="Run sheet" style={{ "--n": columns.length } as CSSProperties}>
     <p className="te-help">
       {change && "Steps run in the order shown. A blank setting keeps the one above. Mark the last step as Drop. "}
-      <span className="te-key"><i className="te-held-key">Grey italic</i> held from above · <b>?</b> no setting above to keep</span>
+      <span className="te-key"><i className="te-held-key">Grey italic</i> kept from the step above · <b>?</b> no setting yet</span>
     </p>
     <div className="te-cols" aria-hidden="true">
-      <span>#</span><span>Trigger</span>
+      <span>#</span><span>When</span>
       {columns.map(c => <span key={c.id} title={`${c.label} ${c.unit}`} className="te-col-n">{c.label} <small>{c.unit}</small></span>)}
       <span>Milestone</span>{change && <span />}
     </div>

@@ -27,8 +27,8 @@ function Pending({ drafts }: { drafts: RoastSummary[] }) {
 
   return (
     <div className="pending" style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 640 }}>
-      <PageBand title="Batches pending info" below={drafts.length === 0 ? undefined : pendingLine(drafts, groups.length === 1 ? groups[0]!.day : null)} gap={10} />
-      {drafts.length === 0 ? <EmptyBox heading="No batches pending." /> : null}
+      <PageBand title="Roasts to finish" below={drafts.length === 0 ? undefined : pendingLine(drafts, groups.length === 1 ? groups[0]!.day : null)} gap={10} />
+      {drafts.length === 0 ? <EmptyBox heading="No roasts to finish." /> : null}
       {groups.map((group) => (
         <section key={group.day} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {groups.length > 1 ? <span className="lbl" style={{ color: "var(--ink)" }}>{shortDay(group.day)}</span> : null}
@@ -40,7 +40,7 @@ function Pending({ drafts }: { drafts: RoastSummary[] }) {
                   <span style={{ fontSize: 13 }}>{roast.lotTitle} · {roast.chargeGrams ?? BLANK} g green · {localTime(roast.roastedAt)}</span>
                 </div>
                 <span className="lbl" style={{ color: "var(--ink)", border: "1px solid var(--ink)", padding: "3px 6px", whiteSpace: "nowrap" }}>
-                  Pending info
+                  To finish
                 </span>
               </>
             );
@@ -57,7 +57,7 @@ function Pending({ drafts }: { drafts: RoastSummary[] }) {
           <Link to="/roasts/$roastId/record" params={{ roastId: first.id }} search={{ pending: true }} className="btn2" style={{ width: "100%", boxSizing: "border-box", padding: 0 }}>
             Finish details · {drafts.length}
           </Link>
-          <span style={helperStyle}>Finish details goes through each roast: milestones from the photos, settings you changed, Agtron and notes.</span>
+          <span style={helperStyle}>Finish details takes you through each roast: times and temperatures from the photos, settings you changed, Agtron and notes.</span>
         </>
       )}
     </div>

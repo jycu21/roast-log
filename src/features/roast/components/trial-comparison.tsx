@@ -39,9 +39,10 @@ function sample(r: RoastRecord) {
   const rest = restDays(r.roastDate, r.cuppedOn);
   const e = r.evidence;
   const session = e?.session;
-  const context = [session?.id, session?.position && "#" + session.position, session?.previous && "after " + session.previous,
-    session?.previousDropC != null && session.previousDropC + " °C previous drop",
-    session?.gapSeconds != null && clock(session.gapSeconds) + " gap", session?.soak].filter(Boolean).join(" · ");
+  const context = [session?.id, session?.position && "batch " + session.position,
+    session?.previous && "after " + session.previous + (session.previousDropC != null ? ` (dropped at ${session.previousDropC} °C)` : ""),
+    !session?.previous && session?.previousDropC != null && `last batch dropped at ${session.previousDropC} °C`,
+    session?.gapSeconds != null && clock(session.gapSeconds) + " since last drop", session?.soak].filter(Boolean).join(" · ");
   const execution = e?.mode === "FOLLOWED" ? "Yes" : e?.mode === "CHANGED" ? "With changes" :
     reviewedSheet(e) && r.rows.length ? "Own sheet" : e?.mode === "PARTIAL" ? "Some known" : "Don't know";
   const deviations = real(r) && reviewedSheet(e) && r.rows.length && r.sourceRows.length && r.sheet?.machine
@@ -104,7 +105,7 @@ export function TrialComparison({ roast, others }: { roast: RoastRecord; others:
   const heading = (title: string) => <thead><tr><th>{title}</th>{records.map(r => <th key={r.id}>{r.number}</th>)}</tr></thead>;
   const value = (confirmed: number | null | undefined, typed: number | null | undefined, show: (v: number) => string): Cell =>
     confirmed != null ? { node: show(confirmed), empty: false }
-      : typed != null ? { node: <span className="unconfirmed" title="Not confirmed">{show(typed)}</span>, empty: false }
+      : typed != null ? { node: <span className="unconfirmed" title="Rough or not checked">{show(typed)}</span>, empty: false }
         : { node: "—", empty: true };
   const text = (shownText: string): Cell => ({ node: shownText, empty: shownText === "—" });
   const m = (seconds: number) => formatClock(seconds);
@@ -185,13 +186,13 @@ export function TrialComparison({ roast, others }: { roast: RoastRecord; others:
     {others.length === 0 && samples[0]!.context && <p>Session · {samples[0]!.context}</p>}
     {others.length > 0 && <>
       <h3>Roast comparison</h3>
-      <p>Grey values are recorded but not confirmed, so How consistent leaves them out. A dash means nothing was recorded.</p>
+      <p>Grey values are rough or not checked, so How consistent leaves them out. A dash means nothing was recorded.</p>
       {tables}
       {empty.length > 0 && <p className="trial-note">Nothing recorded yet for these roasts: {empty.join(", ")}. Each one shows as a row once a ticked roast has it.</p>}
       {group.length < 2 && <div className="trial-box">
         <strong>How consistent · needs 2 matching roasts</strong>
         {[...leftOut].map(([reason, numbers]) => <p key={reason}>Left out · {reason}: {numbers.join(", ")}</p>)}
-        <p>Roasts match when they follow the same plan with Followed the plan picked, on the same roaster size with the same goal, and the roaster's controls are checked on the Roasters page.</p>
+        <p>Roasts match when they follow the same plan with Followed the plan picked, on the same batch size with the same goal, and the roaster's controls are checked on the Roasters page.</p>
       </div>}
       <p className="trial-note">A difference doesn't show the cause on its own. Scroll sideways for more roasts.</p>
     </>}

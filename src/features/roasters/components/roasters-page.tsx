@@ -496,7 +496,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
           {canEdit && <button type="button" className="btn" disabled={saving} onClick={() => void save()}>Save sheet</button>}
         </div>
       </div>
-      {canEdit && !manual && <button className="btn2" type="button" onClick={() => setManual(true)}>Edit BT and event triggers</button>}
+      {canEdit && !manual && <button className="btn2" type="button" onClick={() => setManual(true)}>Edit when each step starts</button>}
       <RunSheetTable manual={manual} probe={roaster.btProbe} columns={columns} rows={rows} onChange={canEdit ? setRows : undefined} variant="plain" timeWidth={114} stageWidth="auto" settingWidth={90} />
       {error ? <p style={errorStyle}>{error}</p> : null}
     </section>

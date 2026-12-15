@@ -174,9 +174,9 @@ function QuickRecord({
       </section>
 
       <section style={sectionStyle}>
-        <span className="lbl" style={labelStyle}>Batch size</span>
+        <span className="lbl" style={labelStyle}>Green weight · g</span>
         {sizes.length === 0 ? null : (
-          <div role="radiogroup" aria-label="Batch size" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
+          <div role="radiogroup" aria-label="Common green weights" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
             {sizes.map((size) => {
               const on = valid === size;
               return (
@@ -189,8 +189,7 @@ function QuickRecord({
           </div>
         )}
         <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span className="lbl">Green weight · g</span>
-          <input className="in" inputMode="decimal" value={green} disabled={savedId !== null || saving} aria-invalid={green !== "" && valid === null ? true : undefined}
+          <input className="in" aria-label="Green weight · g" inputMode="decimal" value={green} disabled={savedId !== null || saving} aria-invalid={green !== "" && valid === null ? true : undefined}
             onChange={(event) => changeWeight(event.target.value)}
             style={{ fontSize: 24, height: 56, fontWeight: 500, ...(green !== "" && valid === null ? { borderColor: "var(--error)" } : {}) }} />
         </label>
@@ -206,12 +205,12 @@ function QuickRecord({
           </select>
         </label>}
         {selected?.sheet && <small>{selected.sheet.objective?.label ?? "No goal"} · {selected.sheet.nominalGrams == null
-          ? "No set size" : `${selected.sheet.nominalGrams} g size`}{selected.sheet.experimental ? " · Test roast" : ""}</small>}
+          ? "No batch size" : `${selected.sheet.nominalGrams} g batch size`}{selected.sheet.experimental ? " · Test roast" : ""}</small>}
         {!selected && !needsChoice && choice && <details>
-          <summary>Roaster size · {size ? `${size.grams} g` : "not set"}</summary>
-          <label>Roaster size<select className="in" disabled={savedId !== null || saving}
+          <summary>Batch size · {size ? `${size.grams} g` : "not set"}</summary>
+          <label>Batch size<select className="in" disabled={savedId !== null || saving}
             value={slot} onChange={e => setSlot(e.target.value)}>
-            <option value="">No set size</option>
+            <option value="">No batch size</option>
             {roaster.sizes.map(size => <option key={size.slotId} value={size.slotId}>{size.grams} g</option>)}
           </select></label>
         </details>}
@@ -241,9 +240,9 @@ function Band({ roaster, roasts }: { roaster: Roaster; roasts: readonly RoastSum
   return (
     <PageBand
       above={
-        <Link to="/pending" aria-label="Back to batches pending info" className="back-link" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <Link to="/pending" aria-label="Back to roasts to finish" className="back-link" style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <BackIcon />
-          <span className="lbl">Batches pending info · {roaster.name}</span>
+          <span className="lbl">Roasts to finish · {roaster.name}</span>
         </Link>
       }
       title="Record roast"

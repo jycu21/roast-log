@@ -47,7 +47,7 @@ export function validateManualSheet(
     if (ids.has(row.id)) fail("Duplicate step ID.");
     ids.add(row.id);
     const after = (event: string, seconds: number) => {
-      if (seconds <= (offsets.get(event) ?? -1)) fail("This trigger duplicates or precedes an earlier step.");
+      if (seconds <= (offsets.get(event) ?? -1)) fail("This step repeats or comes before an earlier step.");
       offsets.set(event, seconds);
     };
     if (t.kind === "CHARGE" && i !== 0) fail("Charge must be first.");
@@ -56,7 +56,7 @@ export function validateManualSheet(
       const low = t.kind === "BT" ? t.c : t.low;
       const high = t.kind === "BT" ? t.c : t.high;
       if (!(low > 0) || (t.kind === "WINDOW" && (!(high > low) || !t.action.trim()))) fail("Enter a rising BT range and what to do in it.");
-      if (low <= previousC) fail("BT must rise without overlapping a previous trigger.");
+      if (low <= previousC) fail("BT must go up from step to step, without overlapping an earlier step.");
       if (maxDropC !== null && (high > maxDropC || (!drop && high === maxDropC))) fail("The hard drop limit takes priority.");
       previousC = high;
       if (machine.btProbe) {
