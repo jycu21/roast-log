@@ -17,6 +17,7 @@ import { useCanEdit } from "../../../shared/session/can-edit";
 import { TrialComparison } from "./trial-comparison";
 import { sameBatch as inBatch, compatible } from "../../../entities/run-sheet/trial";
 import { SettingsChart } from "./settings-chart";
+import { UseAsTable } from "./use-as-table";
 
 const load = (roastId: string) => async () => {
   const roast = await api.roastRecord(roastId);
@@ -137,6 +138,7 @@ function RoastView({
           <>
             <Link to="/roasts/$roastId/record" params={{ roastId: roast.id }} className="btn2">Edit roast</Link>
             {canEdit && profileButton(false)}
+            {canEdit && <UseAsTable roast={roast} roaster={roaster} />}
             <Link to="/plans/new" search={planSearch} className="btn">Plan next roast</Link>
           </>
         }

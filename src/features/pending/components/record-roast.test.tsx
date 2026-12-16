@@ -164,3 +164,70 @@ describe("Record roast", () => {
     expect(screen.queryByRole("button", { name: "Not sure what was followed · check at end of day" })).toBeNull();
   });
 });
+
+describe("a roast day", () => {
+  it("records three batches, survives a failed photo and a reload, weighs out of order and finishes", async () => {
+    const user = userEvent.setup();
+    const { lot } = await setUp();
+    const { api } = await import("../../../shared/api/client");
+    const first = renderApp("/record");
+    await user.click(await screen.findByRole("button", { name: "Save R-001" }));
+    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+
+    const attach = vi.spyOn(api, "attach").mockRejectedValueOnce(new Error("Photo didn't upload. Try again."));
+    onTestFinished(() => attach.mockRestore());
+    await user.upload(screen.getByLabelText("Add photo"), new File(["x"], "r2.jpg", { type: "image/jpeg" }));
+    await user.click(screen.getByRole("button", { name: "Save R-002" }));
+    await user.click(screen.getByRole("button", { name: "Still cooling" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Photo didn't upload. Try again.");
+    await user.click(screen.getByRole("button", { name: "Save R-002" }));
+    expect(await screen.findByText("R-002 saved. Next batch is ready.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save R-003" }));
+    expect(screen.getByText("Weigh R-002 first")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Still cooling" }));
+    expect(await screen.findByText("R-003 saved. Next batch is ready.")).toBeInTheDocument();
+    first.unmount();
+
+    renderApp("/record");
+    const strip = await screen.findByRole("region", { name: "To weigh" });
+    for (const [number, grams] of [["R-003", "722"], ["R-001", "718"]] as const) {
+      const row = within(strip).getByText(number).closest("div")!;
+      await user.type(within(row).getByRole("textbox"), grams);
+      await user.click(within(row).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(within(screen.getByRole("region", { name: "To weigh" })).queryByText(number)).toBeNull());
+    }
+    const all = await drafts();
+    expect(all.map(d => [d.number, d.roastedGrams, d.chargeGrams]).sort()).toEqual([["R-001", 718, 833], ["R-002", null, 833], ["R-003", 722, 833]]);
+    expect(new Set(await Promise.all(all.map(async d => (await record(d.id)).planId))).size).toBe(3);
+    expect(all.find(d => d.number === "R-002")!.photoId).not.toBeNull();
+    expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).stockGrams).toBe(5000 - 3 * 833);
+    const r1 = all.find(d => d.number === "R-001")!;
+    const finished = await call<RoastRecord>("PUT", `/api/roast-records/${r1.id}`, {
+      roastedGrams: 718, dropTempC: 207, dryEndSeconds: 270, firstCrackSeconds: 493, dropSeconds: 554, chargeGrams: 833, chargeC: 200,
+      colour: { bean: null, ground: null }, sourceKind: "PLAN", sourceRows: (await record(r1.id)).sourceRows, rows: [], notes: "",
+      review: { mode: "FOLLOWED", states: { roastedGrams: "CONFIRMED" }, observations: [] }, revision: r1.revision, finish: true,
+    });
+    expect(finished).toMatchObject({ draft: false, evidence: { mode: "FOLLOWED" } });
+  });
+
+  it("makes a roast's steps the batch size's table from its page", async () => {
+    const user = userEvent.setup();
+    const { roaster } = await setUp();
+    renderApp("/record");
+    const heat = await screen.findByRole("textbox", { name: "Heat at step 2" });
+    await user.clear(heat);
+    await user.type(heat, "60");
+    await user.click(screen.getByRole("button", { name: "Save R-001 · 1 change" }));
+    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    const [saved] = await drafts();
+    const page = renderApp(`/roasts/${saved!.id}`);
+    await user.click(await screen.findByRole("button", { name: "Use as the 833 g table" }));
+    expect(screen.getByText(/This replaces the 833 g table on Kaleido M10 with R-001's 4 steps, charge 202 °C/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Replace table" }));
+    expect(await screen.findByText("The 833 g table on Kaleido M10 now has R-001's 4 steps.")).toBeInTheDocument();
+    const size = (await call<Roaster>("GET", `/api/roasters/${roaster.id}`)).sizes.find(s => s.grams === 833)!;
+    expect(size).toMatchObject({ revision: 1, chargeC: 202 });
+    expect(Object.values(size.rows![1]!.settings)).toContain(60);
+    page.unmount();
+  });
+});
