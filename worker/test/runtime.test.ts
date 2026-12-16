@@ -178,6 +178,38 @@ describe("Cloudflare runtime roast book", () => {
     expect((await call("GET", `/api/green-lots/${lot.id}`)).body).toMatchObject({ stockGrams: 5000 });
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM roast_attachments WHERE id = 'a-draft'").first("n")).toBe(0);
   });
+  it("records batches from the roaster's table on D1 and deletes the copied plan with its roast", async () => {
+    const lot = (await call("POST", "/api/green-lots", {
+      name: "D1 table lot", origin: null, region: null, variety: null, altitudeMinM: null,
+      altitudeMaxM: null, supplier: null, cropYear: null, receivedDate: null, process: null, receivedGrams: 5000,
+      densityGramsPerLitre: null, moisturePct: null,
+    })).body as { id: string };
+    const m = (await call("POST", "/api/roasters", { name: "D1 table roaster" })).body as Roaster;
+    const machine = (await call("PUT", `/api/roasters/${m.id}/controls`, {
+      controls: ["Heat", "Air", "Drum"].map(name => ({ id: null, name, unit: "%", min: 0, max: 100, step: 5 })),
+      btProbe: "BT", verified: true, configRevision: m.configRevision,
+    })).body as Roaster;
+    const [heat, air, drum] = machine.controls.map(c => c.id);
+    const rows = [
+      { id: "charge", time: { kind: "CHARGE" }, stage: "Charge", watchFor: "", settings: { [heat!]: 75, [air!]: 30, [drum!]: 70 } },
+      { id: "drop", time: { kind: "BT", probe: "BT", c: 207 }, stage: "Drop", watchFor: "", milestone: "DROP", settings: {} },
+    ];
+    const slot = ((await call("PUT", `/api/roasters/${m.id}/sizes/833`, { chargeC: 202, rows })).body as Roaster).sizes.find(s => s.grams === 833)!;
+    const record = (requestId: string, tableRevision = slot.revision!) => call("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: m.id, chargeGrams: 833, roastDate: "2026-12-16", roastedAt: "2026-12-16T10:14:00+08:00",
+      requestId, followed: "TABLE", table: { slotId: slot.slotId, tableRevision, configRevision: machine.configRevision },
+    });
+    const first = (await record("t1")).body as { id: string; planId: string; evidence: { mode: string } };
+    expect(first.evidence.mode).toBe("FOLLOWED");
+    const second = await record("t2");
+    expect(second.response.status).toBe(201);
+    expect((await record("t3", slot.revision! + 1)).response.status).toBe(409);
+    expect((await call("GET", `/api/green-lots/${lot.id}`)).body).toMatchObject({ stockGrams: 5000 - 2 * 833 });
+    const gone = await worker.fetch(new Request(`https://worker.test/api/roast-records/${first.id}`, { method: "DELETE" }), env);
+    expect(gone.status).toBe(204);
+    expect((await call("GET", `/api/plans/${first.planId}`)).response.status).toBe(404);
+    await worker.fetch(new Request(`https://worker.test/api/roast-records/${(second.body as { id: string }).id}`, { method: "DELETE" }), env);
+  });
 });
 
 describe("Cloudflare runtime roasting loop", () => {

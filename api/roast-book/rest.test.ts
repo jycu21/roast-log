@@ -1,4 +1,5 @@
 import { plannedCheckpoints, observedCheckpoints } from "../../src/entities/run-sheet/checkpoint-evidence";
+import { repeats } from "../../src/entities/run-sheet/trial";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -539,5 +540,82 @@ describe("typed plans and explicit slot identity", () => {
     const loose = await call<RoastRecord>("POST", "/api/roast-records", { ...quickOf(lot, machine, null), chargeGrams: 627 });
     expect(loose.body.intendedGrams).toBeNull();
     expect(loose.body.sheet?.slotId).toBeFalsy();
+  });
+});
+
+describe("recording from the roaster's table", () => {
+  const path = "/api/roast-records";
+  const setUpTable = async () => {
+    const { lot } = await setUp();
+    const m = (await call<Roaster[]>("GET", "/api/roasters")).body.find(r => r.name === "Kaleido M10")!;
+    const machine = (await call<Roaster>("PUT", `/api/roasters/${m.id}/controls`, {
+      controls: m.controls, btProbe: "BT", verified: true, configRevision: m.configRevision,
+    })).body;
+    const [heat, air, drum] = machine.controls.map(c => c.id);
+    const table: RunSheetRow[] = [
+      { id: "charge", time: { kind: "CHARGE" }, stage: "Charge", watchFor: "", settings: { [heat!]: 75, [air!]: 30, [drum!]: 70 } },
+      { id: "160", time: { kind: "BT", probe: "BT", c: 160 }, stage: "Drying", watchFor: "", settings: { [heat!]: 65, [air!]: null, [drum!]: null } },
+      { id: "drop", time: { kind: "BT", probe: "BT", c: 207 }, stage: "Drop", watchFor: "", milestone: "DROP", settings: { [heat!]: null, [air!]: null, [drum!]: null } },
+    ];
+    const roaster = (await call<Roaster>("PUT", `/api/roasters/${m.id}/sizes/833`, { chargeC: 202, rows: table })).body;
+    const slot = roaster.sizes.find(s => s.grams === 833)!;
+    const create = (requestId: string, extra: Partial<CreateRoastRecordRequest> = {}): CreateRoastRecordRequest => ({
+      ...quickOf(lot, roaster, null), chargeGrams: 833, requestId, followed: "TABLE",
+      table: { slotId: slot.slotId!, tableRevision: slot.revision!, configRevision: roaster.configRevision! }, ...extra,
+    });
+    return { lot, roaster, slot, table, heat: heat!, create };
+  };
+
+  it("copies the table into a plan locked to each batch, so repeat batches compare with no extra input", async () => {
+    const { lot, table, slot, create } = await setUpTable();
+    const batches = [];
+    for (const requestId of ["b1", "b2", "b3"]) batches.push((await call<RoastRecord>("POST", path, create(requestId))).body);
+    expect(new Set(batches.map(b => b.planId)).size).toBe(3);
+    expect(batches[0]).toMatchObject({
+      draft: true, chargeGrams: 833, intendedGrams: 833, sourceKind: "PLAN", sourceRows: table, rows: table.map(r => ({ ...r, why: "" })),
+      sheet: { slotId: slot.slotId, tableRevision: 0 }, evidence: { mode: "FOLLOWED", plannedChargeC: 202, planRevision: 0 },
+    });
+    const plan = (await call<Plan>("GET", `/api/plans/${batches[0]!.planId}`)).body;
+    expect(plan).toMatchObject({ origin: "GENERATED", roastId: batches[0]!.id, grams: 833, chargeC: 202, rows: table });
+    expect((await call<{ plans: Plan[] }>("GET", "/api/plans")).body.plans).toEqual([]);
+    expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).body.stockGrams).toBe(10000 - 3 * 833);
+
+    const finished: RoastRecord[] = [];
+    for (const batch of batches) finished.push((await call<RoastRecord>("PUT", `${path}/${batch.id}`, {
+      ...fieldsOf(null), chargeGrams: 833, roastedGrams: 720, chargeC: 202, sourceRows: table, rows: [], revision: batch.revision,
+      review: { mode: "FOLLOWED", states: { roastedGrams: "CONFIRMED" }, observations: [] },
+    })).body);
+    expect(repeats(finished).map(r => r.id)).toEqual(batches.map(b => b.id));
+    expect(finished[0]!.measuredWeightLossPct).toBeCloseTo(13.6, 1);
+  });
+
+  it("keeps the changes said at record time, and leaves an unsure batch for the end of the day", async () => {
+    const { table, heat, create } = await setUpTable();
+    const changed = table.map(r => ({ ...r, why: "", ...(r.id === "160" ? { settings: { ...r.settings, [heat]: 60 } } : {}) }));
+    const withChange = (await call<RoastRecord>("POST", path, create("c1", { followed: "CHANGED", rows: changed }))).body;
+    expect(withChange).toMatchObject({ rows: changed, sourceRows: table, evidence: { mode: "CHANGED" } });
+    const noChange = await call("POST", path, create("c2", { followed: "CHANGED", rows: table.map(r => ({ ...r, why: "" })) }));
+    expect(noChange.status).toBe(409);
+    const unsure = (await call<RoastRecord>("POST", path, create("c3", { followed: "UNSURE", roastedGrams: 721 }))).body;
+    expect(unsure).toMatchObject({ rows: [], roastedGrams: 721, evidence: { mode: "UNKNOWN", reviewedAt: null, states: { roastedGrams: "CONFIRMED" } } });
+  });
+
+  it("refuses a table or roaster that changed since the page loaded, and replays a lost response", async () => {
+    const { roaster, table, create } = await setUpTable();
+    const first = await call<RoastRecord>("POST", path, create("r1"));
+    expect(await call("POST", path, create("r1"))).toEqual(first);
+    await call("PUT", `/api/roasters/${roaster.id}/sizes/833`, { revision: 0, chargeC: 200, rows: table });
+    expect((await call("POST", path, create("r2"))).status).toBe(409);
+    const fresh = (await call<Roaster>("GET", `/api/roasters/${roaster.id}`)).body.sizes.find(s => s.grams === 833)!;
+    await call("PUT", `/api/roasters/${roaster.id}/controls`, { controls: roaster.controls, btProbe: "BT", verified: true, configRevision: roaster.configRevision });
+    expect((await call("POST", path, create("r3", { table: { slotId: fresh.slotId!, tableRevision: 1, configRevision: roaster.configRevision! } }))).status).toBe(409);
+    expect((await call("POST", path, create("r4", { planId: "plan-x" }))).status).toBe(409);
+  });
+
+  it("deletes the copied plan with its roast", async () => {
+    const { create } = await setUpTable();
+    const roast = (await call<RoastRecord>("POST", path, create("d1"))).body;
+    expect((await app.handle(new Request(`http://local${path}/${roast.id}`, { method: "DELETE" }))).status).toBe(204);
+    expect((await call("GET", `/api/plans/${roast.planId}`)).status).toBe(404);
   });
 });

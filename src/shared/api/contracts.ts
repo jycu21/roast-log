@@ -2163,6 +2163,8 @@ export const SheetContextSchema = z.object({
   maxDropC: z.number().positive().nullable(),
   experimental: z.boolean(),
   configRevision: z.number().int().nonnegative(),
+  /** The roaster table's revision, when the roast was recorded straight from it. */
+  tableRevision: z.number().int().nonnegative().optional(),
   machine: z.object({
     name: z.string(), btProbe: Probe.nullable(), verified: z.boolean(), controls: z.array(RoasterControlSchema),
   }).optional(),
@@ -2192,6 +2194,8 @@ export type PlanFields = z.infer<typeof PlanFieldsSchema>;
 
 export const PlanSchema = PlanFieldsObjectSchema.extend({
   id: z.string(),
+  /** GENERATED: copied from a roaster's table when a roast was recorded from it. */
+  origin: z.enum(["USER", "GENERATED"]).optional(),
   /** Set once the roast is recorded; the plan is locked from then on. */
   roastId: z.string().nullable(),
   updatedAt: z.string(),
@@ -2329,8 +2333,18 @@ export const RoastRecordFieldsSchema = z.object({
 });
 export type RoastRecordFields = z.infer<typeof RoastRecordFieldsSchema>;
 
+/** What was followed, said when the roast is recorded. UNSURE leaves it for the end of the day. */
+export const FollowedSchema = z.enum(["TABLE", "CHANGED", "UNSURE"]);
+export type Followed = z.infer<typeof FollowedSchema>;
+
 /** Quick record, during the session: the rest is entered afterwards. */
 export const CreateRoastRecordRequestSchema = z.object({
+  /** Record from the roaster's table for this batch size, instead of a plan. */
+  table: z.object({ slotId: z.string().min(1), tableRevision: Revision, configRevision: Revision }).optional(),
+  followed: FollowedSchema.optional(),
+  /** The table as roasted, when followed is CHANGED. */
+  rows: z.array(AsRoastedRowSchema).optional(),
+  roastedGrams: GramsSchema.nullable().optional(),
   slotId: z.string().min(1).nullable().optional(),
   objective: ObjectiveSchema.nullable().optional(),
   requestId: RequestId.optional(),
