@@ -2036,9 +2036,14 @@ export const GramsSchema = z
   .positive()
   .refine((grams) => Math.abs(Math.round(grams * 100) - grams * 100) < 1e-6, { message: "Use at most two decimals." });
 
+/** A roaster's batch size: whole grams (833). */
+export const BatchGramsSchema = z.number().int("Use whole grams.").positive();
+
 export const RoasterSizeSchema = z.object({
   slotId: z.string().min(1).optional(),
-  grams: GramsSchema,
+  /** Goes up each time the table or charge BT is saved. */
+  revision: z.number().int().nonnegative().optional(),
+  grams: BatchGramsSchema,
   chargeC: z.number().nullable(),
   /** Null until a default run sheet is saved for this size. */
   rows: z.array(RunSheetRowSchema).nullable(),
@@ -2056,6 +2061,8 @@ export const RoasterSchema = z.object({
   name: z.string(),
   /** When a roast was last recorded on it; picks the roaster to open on. */
   lastUsedAt: z.string().nullable(),
+  /** The batch size Record roast starts on, for every coffee. */
+  defaultSlotId: z.string().nullable().optional(),
   controls: z.array(RoasterControlSchema),
   /** Largest first. */
   sizes: z.array(RoasterSizeSchema),
@@ -2075,10 +2082,14 @@ export const SaveControlsRequestSchema = z.object({
 export type SaveControlsRequest = z.infer<typeof SaveControlsRequestSchema>;
 
 export const SaveSizeRequestSchema = z.object({
+  /** The table revision this edit started from. Absent for a new size. */
+  revision: z.number().int().nonnegative().optional(),
   chargeC: z.number().nullable(),
   rows: z.array(RunSheetRowSchema).nullable(),
 });
 export type SaveSizeRequest = z.infer<typeof SaveSizeRequestSchema>;
+
+export const SetDefaultSizeRequestSchema = z.object({ slotId: z.string().min(1).nullable() });
 
 /* -- Green lots, as the poster screens edit them --------------------------- */
 

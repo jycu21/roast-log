@@ -50,11 +50,11 @@ describe("checkNewSize", () => {
   });
 
   it("takes a weight to the hundredth of a gram", () => {
-    expect(checkNewSize("833.33", [size(1000, 7)])).toEqual({ ok: true, grams: 833.33 });
+    expect(checkNewSize("833", [size(1000, 7)])).toEqual({ ok: true, grams: 833 });
   });
 
-  it.each(["", "abc", "50", "12.5", "833.333"])("refuses %j as a weight", (text) => {
-    expect(checkNewSize(text, [])).toEqual({ ok: false, message: "Enter a batch weight in grams." });
+  it.each(["", "abc", "50", "12.5", "833.33"])("refuses %j as a weight", (text) => {
+    expect(checkNewSize(text, [])).toEqual({ ok: false, message: "Enter a batch weight in whole grams." });
   });
 
   it("refuses a size that already exists", () => {

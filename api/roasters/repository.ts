@@ -32,6 +32,26 @@ export const ROASTER_SCHEMA = `
     PRIMARY KEY (machine_id, grams)
   );
 `;
+/** Kept verbatim in migrations/0013_whole_gram_tables.sql. Safe to run again. */
+export const WHOLE_GRAMS = `-- 833.33 g becomes 833 g. Recorded charges and locked plans keep what was weighed.
+UPDATE machine_batch_sizes SET grams = CAST(ROUND(grams) AS INTEGER), revision = revision + 1
+  WHERE grams <> CAST(grams AS INTEGER)
+    AND NOT EXISTS (SELECT 1 FROM machine_batch_sizes other
+      WHERE other.machine_id = machine_batch_sizes.machine_id AND other.grams = CAST(ROUND(machine_batch_sizes.grams) AS INTEGER));
+UPDATE roast_plans SET grams = CAST(ROUND(grams) AS INTEGER), revision = revision + 1,
+    sheet_json = CASE WHEN json_extract(sheet_json, '$.nominalGrams') IS NULL THEN sheet_json
+      ELSE json_set(sheet_json, '$.nominalGrams', CAST(ROUND(json_extract(sheet_json, '$.nominalGrams')) AS INTEGER)) END
+  WHERE roast_id IS NULL AND grams <> CAST(grams AS INTEGER);
+UPDATE OR IGNORE lot_profiles SET grams = CAST(ROUND(grams) AS INTEGER) WHERE grams <> CAST(grams AS INTEGER);
+
+-- Stops here if a rounded size would collide with one already saved.
+CREATE TABLE whole_gram_check (fractional INTEGER NOT NULL CHECK (fractional = 0));
+INSERT INTO whole_gram_check SELECT
+  (SELECT COUNT(*) FROM machine_batch_sizes WHERE grams <> CAST(grams AS INTEGER)) +
+  (SELECT COUNT(*) FROM roast_plans WHERE roast_id IS NULL AND grams <> CAST(grams AS INTEGER)) +
+  (SELECT COUNT(*) FROM lot_profiles WHERE grams <> CAST(grams AS INTEGER));
+DROP TABLE whole_gram_check;`;
+
 export const ROASTER_SEEDED_COLUMN =
   "ALTER TABLE machines ADD COLUMN roaster_seeded INTEGER NOT NULL DEFAULT 0";
 
@@ -54,13 +74,13 @@ export class RoasterError extends Error {
   }
 }
 
-interface MachineRow { config_revision: number; bt_probe: string | null; controls_verified: number; id: string; name: string; config_key: string | null; last_used_at: string | null }
+interface MachineRow { default_slot_id: string | null; config_revision: number; bt_probe: string | null; controls_verified: number; id: string; name: string; config_key: string | null; last_used_at: string | null }
 interface ControlRow {
   allowed_json: string | null;
   id: string; machine_id: string; name: string; unit: string;
   min_value: number | null; max_value: number | null; step: number;
 }
-interface SizeRow { slot_id: string; machine_id: string; grams: number; charge_c: number | null; rows_json: string | null }
+interface SizeRow { slot_id: string; revision: number; machine_id: string; grams: number; charge_c: number | null; rows_json: string | null }
 
 const toControl = (row: ControlRow): RoasterControl => ({
   ...(row.allowed_json ? { allowed: JSON.parse(row.allowed_json) } : {}),
@@ -68,7 +88,7 @@ const toControl = (row: ControlRow): RoasterControl => ({
 });
 
 const toSize = (row: SizeRow): RoasterSize => ({
-  slotId: row.slot_id, grams: row.grams,
+  slotId: row.slot_id, revision: row.revision, grams: row.grams,
   chargeC: row.charge_c,
   rows: row.rows_json === null ? null : (JSON.parse(row.rows_json) as RoasterSize["rows"]),
 });
@@ -111,7 +131,7 @@ export const createRoasterRepository = (store: Store) => {
   const list = async (): Promise<Roaster[]> => {
     await seed();
     const [machines, controls, sizes] = await Promise.all([
-      store.all<MachineRow>(sql("SELECT id, name, config_key, last_used_at, bt_probe, controls_verified, config_revision FROM machines WHERE active = 1 ORDER BY rowid")),
+      store.all<MachineRow>(sql("SELECT id, name, config_key, last_used_at, bt_probe, controls_verified, config_revision, default_slot_id FROM machines WHERE active = 1 ORDER BY rowid")),
       store.all<ControlRow>(sql("SELECT * FROM machine_controls ORDER BY machine_id, position")),
       store.all<SizeRow>(sql("SELECT * FROM machine_batch_sizes ORDER BY machine_id, grams DESC")),
     ]);
@@ -119,6 +139,7 @@ export const createRoasterRepository = (store: Store) => {
       id: machine.id,
       name: machine.name,
       configRevision: machine.config_revision, btProbe: machine.bt_probe, verified: machine.controls_verified === 1,
+      defaultSlotId: sizes.some((s) => s.slot_id === machine.default_slot_id) ? machine.default_slot_id : null,
       lastUsedAt: machine.last_used_at,
       controls: controls.filter((c) => c.machine_id === machine.id).map(toControl),
       sizes: sizes.filter((s) => s.machine_id === machine.id).map(toSize),
@@ -169,6 +190,9 @@ export const createRoasterRepository = (store: Store) => {
 
   const saveSize = async (machineId: string, grams: number, size: SaveSizeRequest): Promise<Roaster> => {
     const machine = await get(machineId);
+    const was = machine.sizes.find((s) => s.grams === grams);
+    if (size.revision !== undefined && size.revision !== (was?.revision ?? 0))
+      throw new RoasterError("INVALID_ACTION", "This table changed. Reload before saving.");
     if (size.rows && needsTypedSheet(size.rows)) {
       const { errors } = validateManualSheet(machine, size.rows, size.chargeC, null);
       if (errors.length) throw new RoasterError("INVALID_ACTION", errors[0]!);
@@ -176,7 +200,8 @@ export const createRoasterRepository = (store: Store) => {
     await store.batch([
       sql(
         `INSERT INTO machine_batch_sizes (machine_id, grams, charge_c, rows_json, slot_id) VALUES (?, ?, ?, ?, lower(hex(randomblob(16))))
-         ON CONFLICT (machine_id, grams) DO UPDATE SET charge_c = excluded.charge_c, rows_json = excluded.rows_json`,
+         ON CONFLICT (machine_id, grams) DO UPDATE SET charge_c = excluded.charge_c, rows_json = excluded.rows_json,
+           revision = revision + 1`,
         machineId, grams, size.chargeC, size.rows === null ? null : JSON.stringify(size.rows),
       ),
     ]);
@@ -191,7 +216,16 @@ export const createRoasterRepository = (store: Store) => {
     return get(machineId);
   };
 
-  return { list, get, create, saveControls, saveSize, removeSize };
+  /** The batch size Record roast starts on, for every coffee. Null clears it. */
+  const setDefault = async (machineId: string, slotId: string | null): Promise<Roaster> => {
+    const machine = await get(machineId);
+    if (slotId !== null && !machine.sizes.some((s) => s.slotId === slotId))
+      throw new RoasterError("INVALID_ACTION", "Pick a batch size of this roaster.");
+    await store.batch([sql("UPDATE machines SET default_slot_id = ? WHERE id = ?", slotId, machineId)]);
+    return get(machineId);
+  };
+
+  return { list, get, create, saveControls, saveSize, removeSize, setDefault };
 };
 
 export type RoasterRepository = ReturnType<typeof createRoasterRepository>;

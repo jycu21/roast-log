@@ -24,7 +24,7 @@ import { SqliteRoastEventRepository } from "./roast-events/sqlite-repository";
 import { createWorklistRestHandler } from "./worklist/rest";
 import { routeOwner, type HandlerOwner } from "./routes";
 import { DatabaseSync } from "node:sqlite";
-import { ROASTER_SCHEMA, ROASTER_SEEDED_COLUMN, createRoasterRepository } from "./roasters/repository";
+import { ROASTER_SCHEMA, ROASTER_SEEDED_COLUMN, WHOLE_GRAMS, createRoasterRepository } from "./roasters/repository";
 import { createRoasterRestHandler } from "./roasters/rest";
 import { BACKFILL_RECEIVED, LOT_COLUMNS, createLotRepository } from "./green-lots/repository";
 import { createLotRestHandler } from "./green-lots/rest";
@@ -124,9 +124,14 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     ["machines", "bt_probe", "TEXT"], ["machines", "controls_verified", "INTEGER NOT NULL DEFAULT 0"],
     ["machine_controls", "allowed_json", "TEXT"], ["roast_plans", "sheet_json", "TEXT"],
     ["roast_core", "sheet_json", "TEXT"], ["roast_core", "intended_grams", "REAL"],
+    // 0013_whole_gram_tables.sql
+    ["machine_batch_sizes", "revision", "INTEGER NOT NULL DEFAULT 0"], ["machines", "default_slot_id", "TEXT"],
+    ["roast_plans", "origin", "TEXT NOT NULL DEFAULT 'USER' CHECK (origin IN ('USER', 'GENERATED'))"],
+    ["roast_core", "weight_status", "TEXT CHECK (weight_status IN ('NOT_TAKEN'))"],
   ] as const) addColumnIfMissing(database, table, column, `ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   database.exec(`UPDATE machine_batch_sizes SET slot_id = lower(hex(randomblob(16))) WHERE slot_id IS NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS machine_slots_by_id ON machine_batch_sizes(slot_id);`);
+  database.exec(WHOLE_GRAMS);
   const store = createSqliteStore(database);
 
   const empiricalService = createEmpiricalService(empiricalRepository);

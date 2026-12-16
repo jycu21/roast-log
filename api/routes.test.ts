@@ -47,7 +47,7 @@ describe("routeOwner", () => {
     ["/api/roasters/m-1", "roasters"],
     ["/api/roasters/m-1/controls", "roasters"],
     ["/api/roasters/m-1/sizes/750", "roasters"],
-    ["/api/roasters/m-1/sizes/833.33", "roasters"],
+    ["/api/roasters/m-1/default-size", "roasters"],
   ])("sends %s to %s", (path, owner) => {
     expect(routeOwner(path)).toBe(owner);
   });
@@ -65,7 +65,7 @@ describe("routeOwner", () => {
     "/api/roast-records/roast-1/events",
     "/api/plans/plan-1/record",
     "/api/roasters/m-1/sizes/big",
-    "/api/roasters/m-1/sizes/833.333",
+    "/api/roasters/m-1/sizes/833.33",
   ])("owns nothing at %s", (path) => {
     expect(routeOwner(path)).toBeNull();
   });

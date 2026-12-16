@@ -734,10 +734,12 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       const was = await roast(id);
       if (was.roasterId === null || was.chargeGrams === null)
         throw new RoastBookError("INVALID_ACTION", "Enter the charge weight before saving this roast as a profile.");
+      // Keyed by the batch size the roast was made for, so 833.4 g on the scale stays an 833 g profile.
+      const grams = was.sheet?.nominalGrams ?? was.intendedGrams ?? was.chargeGrams;
       await store.batch([sql(
         `INSERT INTO lot_profiles (lot_id, roaster_id, grams, roast_id) VALUES (?, ?, ?, ?)
          ON CONFLICT (lot_id, roaster_id, grams) DO UPDATE SET roast_id = excluded.roast_id`,
-        was.lotId, was.roasterId, was.chargeGrams, id,
+        was.lotId, was.roasterId, grams, id,
       )]);
       return roast(id);
     },

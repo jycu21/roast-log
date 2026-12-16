@@ -18,7 +18,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-const call = async (method: string, path: string, body?: unknown) => {
+const call = async <_T = never>(method: string, path: string, body?: unknown) => {
   const response = await app.handle(
     new Request(`http://local${path}`, {
       method,
@@ -92,17 +92,39 @@ describe("/api/roasters", () => {
     const added = (await call("PUT", `/api/roasters/${roaster.id}/sizes/750`, { chargeC: null, rows: null })).body as Roaster;
     expect(added.sizes.map((s) => s.grams)).toContain(750);
     const saved = (await call("PUT", `/api/roasters/${roaster.id}/sizes/750`, { chargeC: 210, rows: [ROW] })).body as Roaster;
-    expect(saved.sizes.find((s) => s.grams === 750)).toEqual({ slotId: expect.any(String), grams: 750, chargeC: 210, rows: [ROW] });
+    expect(saved.sizes.find((s) => s.grams === 750)).toEqual({ slotId: expect.any(String), revision: 1, grams: 750, chargeC: 210, rows: [ROW] });
     const removed = (await call("DELETE", `/api/roasters/${roaster.id}/sizes/750`)).body as Roaster;
     expect(removed.sizes.map((s) => s.grams)).not.toContain(750);
   });
 
-  it("takes a size to the hundredth of a gram", async () => {
+  it("takes whole grams only for a batch size", async () => {
     const roaster = await m10();
-    const saved = (await call("PUT", `/api/roasters/${roaster.id}/sizes/833.33`, { chargeC: 205, rows: [ROW] })).body as Roaster;
-    expect(saved.sizes.find((s) => s.grams === 833.33)).toEqual({ slotId: expect.any(String), grams: 833.33, chargeC: 205, rows: [ROW] });
-    const removed = (await call("DELETE", `/api/roasters/${roaster.id}/sizes/833.33`)).body as Roaster;
-    expect(removed.sizes.map((s) => s.grams)).not.toContain(833.33);
+    expect((await call("PUT", `/api/roasters/${roaster.id}/sizes/833.33`, { chargeC: 205, rows: [ROW] })).status).toBe(404);
+    const saved = (await call("PUT", `/api/roasters/${roaster.id}/sizes/833`, { chargeC: 205, rows: [ROW] })).body as Roaster;
+    expect(saved.sizes.find((s) => s.grams === 833)).toMatchObject({ grams: 833, chargeC: 205, revision: 0 });
+  });
+
+  it("counts each save of a table and refuses one started from an older table", async () => {
+    const roaster = await m10();
+    await call("PUT", `/api/roasters/${roaster.id}/sizes/833`, { chargeC: 205, rows: [ROW] });
+    const saved = (await call("PUT", `/api/roasters/${roaster.id}/sizes/833`, { revision: 0, chargeC: 202, rows: [ROW] })).body as Roaster;
+    expect(saved.sizes.find((s) => s.grams === 833)).toMatchObject({ chargeC: 202, revision: 1 });
+    const stale = await call("PUT", `/api/roasters/${roaster.id}/sizes/833`, { revision: 0, chargeC: 200, rows: [ROW] });
+    expect(stale.status).toBe(409);
+    expect((await m10()).sizes.find((s) => s.grams === 833)).toMatchObject({ chargeC: 202, revision: 1 });
+  });
+
+  it("keeps one default batch size per roaster, and drops it with its size", async () => {
+    const roaster = await m10();
+    const added = (await call("PUT", `/api/roasters/${roaster.id}/sizes/833`, { chargeC: 202, rows: [ROW] })).body as Roaster;
+    const slotId = added.sizes.find((s) => s.grams === 833)!.slotId!;
+    expect(added.defaultSlotId).toBeNull();
+    const set = (await call("PUT", `/api/roasters/${roaster.id}/default-size`, { slotId })).body as Roaster;
+    expect(set.defaultSlotId).toBe(slotId);
+    const m2 = (await call<never>("GET", "/api/roasters")).body as Roaster[];
+    expect((await call("PUT", `/api/roasters/${m2[1]!.id}/default-size`, { slotId })).status).toBe(409);
+    await call("DELETE", `/api/roasters/${roaster.id}/sizes/833`);
+    expect((await m10()).defaultSlotId).toBeNull();
   });
 
   it("creates a roaster with nothing seeded, and refuses a duplicate name", async () => {

@@ -62,7 +62,7 @@ describe("Cloudflare runtime roasters", () => {
     const saved = await call("PUT", `/api/roasters/${m10.id}/sizes/1000`, { chargeC: 212, rows: [row] });
     expect(m10.sizes[0]!.slotId).toEqual(expect.any(String));
     expect(saved.body).toMatchObject({ sizes: expect.arrayContaining([
-      { slotId: m10.sizes[0]!.slotId, grams: 1000, chargeC: 212, rows: [row] },
+      { slotId: m10.sizes[0]!.slotId, revision: 1, grams: 1000, chargeC: 212, rows: [row] },
     ]) });
 
     const created = await call("POST", "/api/roasters", { name: "Test roaster" });

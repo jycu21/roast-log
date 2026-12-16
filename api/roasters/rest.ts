@@ -5,6 +5,7 @@ import {
   RoasterSchema,
   SaveControlsRequestSchema,
   SaveSizeRequestSchema,
+  SetDefaultSizeRequestSchema,
 } from "../../src/shared/api/contracts";
 import { RoasterError, type RoasterRepository } from "./repository";
 
@@ -18,7 +19,7 @@ const parse = async <T>(schema: z.ZodType<T>, request: Request) => {
   return schema.safeParse(body);
 };
 
-const PATH = /^\/api\/roasters(?:\/([^/]+)(?:\/(controls|sizes)(?:\/(\d+(?:\.\d{1,2})?))?)?)?$/;
+const PATH = /^\/api\/roasters(?:\/([^/]+)(?:\/(controls|sizes|default-size)(?:\/(\d+))?)?)?$/;
 
 export const createRoasterRestHandler = (roasters: RoasterRepository) =>
   async (request: Request): Promise<Response> => {
@@ -46,6 +47,12 @@ export const createRoasterRestHandler = (roasters: RoasterRepository) =>
         const body = await parse(SaveControlsRequestSchema, request);
         if (!body.success) return refuse(400, "INVALID_REQUEST", body.error.issues[0]?.message ?? "Malformed controls.");
         return roaster(await roasters.saveControls(id, body.data));
+      }
+
+      if (id !== undefined && part === "default-size" && grams === undefined && request.method === "PUT") {
+        const body = await parse(SetDefaultSizeRequestSchema, request);
+        if (!body.success) return refuse(400, "INVALID_REQUEST", "Name the batch size.");
+        return roaster(await roasters.setDefault(id, body.data.slotId));
       }
 
       if (id !== undefined && part === "sizes" && grams !== undefined && grams > 0) {

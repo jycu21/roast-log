@@ -460,7 +460,7 @@ function DefaultSheetCard({ roaster, size, onSaved }: { roaster: Roaster; size: 
     if (chargeC !== null && !Number.isFinite(chargeC)) return setError("Enter the charge BT in °C.");
     setSaving(true);
     try {
-      onSaved(await api.saveRoasterSize(roaster.id, size.grams, { chargeC, rows }));
+      onSaved(await api.saveRoasterSize(roaster.id, size.grams, { revision: size.revision, chargeC, rows }));
       setError(null);
     } catch (reason) {
       setError(message(reason));

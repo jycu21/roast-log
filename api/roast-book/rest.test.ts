@@ -475,9 +475,9 @@ describe("typed plans and explicit slot identity", () => {
     const { lot } = await setUp();
     const m = (await call<Roaster[]>("GET", "/api/roasters")).body.find(r => r.name === "Kaleido M10")!;
     const path = `/api/roasters/${m.id}`;
-    const size = path + "/sizes/833.33";
+    const size = path + "/sizes/833";
     const createSize = () => call<Roaster>("PUT", size, { chargeC: null, rows: null });
-    const slotId = (await createSize()).body.sizes.find(s => s.grams === 833.33)!.slotId!;
+    const slotId = (await createSize()).body.sizes.find(s => s.grams === 833)!.slotId!;
     const machine = (await call<Roaster>("PUT", path + "/controls", {
       controls: m.controls.map((c, i) => i === 2 ? { ...c, step: 5, allowed: [60, 70], unit: "level" } : c),
       btProbe: "bead", verified: true, configRevision: m.configRevision,
@@ -492,7 +492,7 @@ describe("typed plans and explicit slot identity", () => {
     const sheet = { version: 2, slotId, configRevision: machine.configRevision, maxDropC: 208,
       checkpoints: { pattern: "0358", startC: 165, endC: 180 },
       objective: { key: "brazil", label: "Mature Brazil" }, experimental: true, notes: "7.5 per 30 s\n<keep this text>" };
-    const fields = { ...planOf(lot, machine), grams: 833.33, rows, sheet };
+    const fields = { ...planOf(lot, machine), grams: 833, rows, sheet };
     const badGrid = { ...sheet, checkpoints: { ...sheet.checkpoints, endC: 164 } };
     expect((await call("POST", "/api/plans", { ...fields, sheet: badGrid })).status).toBe(400);
     const invalid = await call("POST", "/api/plans", { ...fields, rows: [
@@ -500,7 +500,7 @@ describe("typed plans and explicit slot identity", () => {
     ] });
     expect(invalid.status).toBe(409);
     const saved = (await call<Plan>("POST", "/api/plans", fields)).body;
-    expect(saved).toMatchObject({ sheet: { ...sheet, nominalGrams: 833.33 }, rows });
+    expect(saved).toMatchObject({ sheet: { ...sheet, nominalGrams: 833 }, rows });
     const changed = { ...sheet, notes: "Revised\nnotes" };
     const edited = (await call<Plan>("PUT", `/api/plans/${saved.id}`, { ...fields, revision: saved.revision, sheet: changed })).body;
     expect(edited).toMatchObject({ revision: 1, sheet: changed });
@@ -513,12 +513,12 @@ describe("typed plans and explicit slot identity", () => {
     expect(vector.checkpoints[5]).toMatchObject({ btC: 178, stepId: null });
     expect(vector.checkpoints[5]!.controls[0]).toMatchObject({ state: "HOLD", value: 60, sourceStepId: "bt" });
     expect(vector.checkpoints[1]!.controls[0]).toMatchObject({ state: "SET", value: 60 });
-    expect(vector).toMatchObject({ planRevision: 1, slotId, intendedGrams: 833.33 });
+    expect(vector).toMatchObject({ planRevision: 1, slotId, intendedGrams: 833 });
     expect(edited.rows).toEqual(rows);
     const draft = (await call<RoastRecord>("POST", "/api/roast-records", {
       ...quickOf(lot, machine, edited), chargeGrams: 833.3, confirmWeightDifference: true,
     })).body;
-    expect(draft).toMatchObject({ chargeGrams: 833.3, intendedGrams: 833.33, rows: [], sourceRows: rows, sheet: changed });
+    expect(draft).toMatchObject({ chargeGrams: 833.3, intendedGrams: 833, rows: [], sourceRows: rows, sheet: changed });
     expect((await call<Lot>("GET", `/api/green-lots/${lot.id}`)).body.stockGrams).toBeCloseTo(9166.7);
     const actual = rows.map((row, i) => i === 1
       ? { ...row, time: { ...row.time, c: 170 }, settings: { [heat!.id]: 55 }, why: "Adjusted on the machine" }
@@ -532,7 +532,7 @@ describe("typed plans and explicit slot identity", () => {
     expect(plannedCheckpoints((await call<Plan>("GET", `/api/plans/${edited.id}`)).body, alignment)).toEqual(vector);
     expect((await call("GET", `/api/plans/${edited.id}`)).body).toMatchObject({ rows, sheet: changed });
     await call("DELETE", size);
-    const replacement = (await createSize()).body.sizes.find(s => s.grams === 833.33)!;
+    const replacement = (await createSize()).body.sizes.find(s => s.grams === 833)!;
     expect(replacement.slotId).not.toBe(slotId);
     expect((await call("POST", "/api/plans", fields)).status).toBe(409);
     expect((await call("GET", `/api/roast-records/${draft.id}`)).body).toMatchObject({ sheet: changed, sourceRows: rows });

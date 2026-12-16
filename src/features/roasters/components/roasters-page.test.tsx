@@ -29,7 +29,7 @@ describe("Roasters", () => {
     const input = await screen.findByPlaceholderText("e.g. 750");
     await user.type(input, "50");
     await user.click(screen.getByRole("button", { name: "Add size" }));
-    expect(screen.getByText("Enter a batch weight in grams.")).toBeInTheDocument();
+    expect(screen.getByText("Enter a batch weight in whole grams.")).toBeInTheDocument();
     await user.clear(input);
     await user.type(input, "1000");
     await user.click(screen.getByRole("button", { name: "Add size" }));
