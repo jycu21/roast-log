@@ -23,6 +23,16 @@ describe("Roasters", () => {
     expect(screen.getByRole("button", { name: /^1000 g/ })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("makes the picked batch size the default for every coffee", async () => {
+    const user = userEvent.setup();
+    renderApp("/roasters");
+    await user.click(await screen.findByRole("button", { name: /^800 g/ }));
+    await user.click(screen.getByRole("button", { name: "Make default for every coffee" }));
+    expect(await screen.findByText("Default for every coffee")).toBeInTheDocument();
+    const m10 = (await roasters()).find(r => r.name === "Kaleido M10")!;
+    expect(m10.sizes.find(s => s.slotId === m10.defaultSlotId)?.grams).toBe(800);
+  });
+
   it("adds a batch size, and says so when the weight is not usable", async () => {
     const user = userEvent.setup();
     renderApp("/roasters");

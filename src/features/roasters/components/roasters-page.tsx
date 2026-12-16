@@ -359,6 +359,14 @@ function SizesCard({
     }
   };
 
+  const makeDefault = async (slotId: string) => {
+    try {
+      onSaved(await api.setDefaultSize(roaster.id, slotId));
+    } catch (reason) {
+      setError(message(reason));
+    }
+  };
+
   const remove = async (grams: number) => {
     try {
       onSaved(await api.removeRoasterSize(roaster.id, grams));
@@ -398,6 +406,12 @@ function SizesCard({
                 <span style={{ fontSize: 26, fontWeight: 500 }}>{size.grams} g</span>
                 <span style={{ fontSize: 13 }}>{sizeLine(size)}</span>
               </button>
+              {size.slotId === roaster.defaultSlotId
+                ? <span className="lbl" style={{ display: "block", padding: "0 14px 12px", color: "inherit" }}>Default for every coffee</span>
+                : canEdit && on && size.slotId && <button type="button" onClick={() => void makeDefault(size.slotId!)}
+                    style={{ margin: "0 14px 12px", padding: 0, border: 0, background: "transparent", color: "inherit", fontFamily: "inherit", fontSize: 13, textDecoration: "underline", cursor: "pointer" }}>
+                    Make default for every coffee
+                  </button>}
               {canEdit && <button
                 type="button"
                 aria-label={`Remove ${size.grams} g`}

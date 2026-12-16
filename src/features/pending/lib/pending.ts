@@ -105,3 +105,8 @@ export const parseGrams = (text: string): number | null => {
   const value = Number(text.trim());
   return text.trim() !== "" && GramsSchema.safeParse(value).success ? value : null;
 };
+
+/** Where a batch is: waiting for its roasted weight, for its details, or done. */
+export type BatchState = "NEEDS_WEIGHT" | "NEEDS_DETAILS" | "FINISHED";
+export const batchState = (roast: Pick<RoastSummary, "draft" | "roastedGrams" | "weightNotTaken">): BatchState =>
+  !roast.draft ? "FINISHED" : roast.roastedGrams === null && roast.weightNotTaken !== true ? "NEEDS_WEIGHT" : "NEEDS_DETAILS";

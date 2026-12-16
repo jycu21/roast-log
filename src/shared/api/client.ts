@@ -307,10 +307,10 @@ export const api = {
       body: JSON.stringify(parseOrThrow(SaveRoastRecordRequestSchema, body, "saveRoastRecord body")),
     }),
 
-  saveRoastedWeight: (roastId: string, roastedGrams: number | null, requestId = crypto.randomUUID(), revision?: number) =>
+  saveRoastedWeight: (roastId: string, roastedGrams: number | null, requestId = crypto.randomUUID(), revision?: number, notTaken = false) =>
     request(`/roast-records/${encodeURIComponent(roastId)}/roasted-weight`, RoastRecordSchema, {
       method: "PUT",
-      body: JSON.stringify({ roastedGrams, requestId, revision }),
+      body: JSON.stringify({ roastedGrams, requestId, revision, ...(notTaken ? { notTaken } : {}) }),
     }),
 
   /** Its charge goes back into stock and its plan opens again. */
@@ -361,6 +361,13 @@ export const api = {
     request(`/roasters/${encodeURIComponent(roasterId)}/sizes/${grams}`, RoasterSchema, {
       method: "PUT",
       body: JSON.stringify(parseOrThrow(SaveSizeRequestSchema, body, "saveRoasterSize body")),
+    }),
+
+  /** The batch size Record roast starts on, for every coffee. */
+  setDefaultSize: (roasterId: string, slotId: string | null) =>
+    request(`/roasters/${encodeURIComponent(roasterId)}/default-size`, RoasterSchema, {
+      method: "PUT",
+      body: JSON.stringify({ slotId }),
     }),
 
   removeRoasterSize: (roasterId: string, grams: number) =>

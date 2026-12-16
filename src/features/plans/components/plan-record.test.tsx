@@ -72,13 +72,17 @@ describe("plan, record, and the lot", () => {
     expect(router.state.location.search).toEqual({ lotId: lot.id });
     expect(await screen.findByRole("heading", { level: 1, name: "Record roast" })).toBeInTheDocument();
     expect(screen.getByText("R-001 · 1st roast today")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /Rwanda Inzovu Peaberry/ })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText("Uses the saved plan for this lot (1000 g).")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "1000 g" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByLabelText("Green weight · g")).toHaveValue("1000");
-    expect(screen.getByText("Stock after this roast: 9.00 kg")).toBeInTheDocument();
-    expect(screen.getByText("Saving takes 1000 g off Rwanda Inzovu Peaberry and locks its plan.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Save roast" }));
+    expect(screen.getByRole("combobox", { name: "Coffee" })).toHaveValue(lot.id);
+    expect(screen.getByRole("radio", { name: "1000 g" })).toHaveAttribute("aria-checked", "false");
+    const testPlan = screen.getByRole("combobox", { name: "Test plan" });
+    await user.selectOptions(testPlan, within(testPlan).getAllByRole("option")[1]!);
+    expect(screen.getByText("Test plan")).toBeInTheDocument();
+    expect(screen.getByLabelText("Green in · g")).toHaveValue("1000");
+    expect(screen.getByText(/Stock after this roast: 9.00 kg/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Not sure what was followed · check at end of day" }));
+    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    expect(await screen.findByText("R-002 · 2nd roast today")).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Back to roasts to finish" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
     expect(await screen.findByRole("heading", { level: 1, name: "Roasts to finish" })).toBeInTheDocument();
@@ -164,7 +168,7 @@ describe("plan, record, and the lot", () => {
     expect((await call<Plan>("GET", `/api/plans/${plan.id}`)).chargeC).toBe(192);
   });
 
-  it("offers an unplanned choice for ambiguous plans and retries a lost response verbatim", async () => {
+  it("follows the batch size table unless a test plan is picked, and retries a lost response verbatim", async () => {
     const user = userEvent.setup();
     const { lot, roaster } = await setUp();
     for (const grams of [1000, 800]) await call("POST", "/api/plans", {
@@ -177,17 +181,16 @@ describe("plan, record, and the lot", () => {
       throw new Error("Lost response");
     });
     onTestFinished(() => saves.mockRestore());
-    const { router } = renderApp(`/record?lotId=${lot.id}`);
-    const save = await screen.findByRole("button", { name: "Save roast" });
+    renderApp(`/record?lotId=${lot.id}`);
+    const save = await screen.findByRole("button", { name: "Save R-001" });
+    expect(screen.getByRole("combobox", { name: "Test plan" })).toHaveValue("");
+    await user.click(screen.getByRole("radio", { name: "1000 g" }));
     await user.click(save);
-    expect(saves).not.toHaveBeenCalled();
-    await user.selectOptions(screen.getByLabelText("Plan for this batch"), "");
-    await user.click(save);
-    expect(await screen.findByText("Lost response")).toBeInTheDocument();
-    await user.click(save);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lost response");
+    await user.click(screen.getByRole("button", { name: "Save R-001" }));
+    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
     expect(saves.mock.calls[0]).toEqual(saves.mock.calls[1]);
-    expect(saves.mock.calls[0]![0]).toMatchObject({ planId: null, requestId: expect.any(String) });
+    expect(saves.mock.calls[0]![0]).toMatchObject({ planId: null, followed: "TABLE", requestId: expect.any(String) });
     expect((await api.openPlans())).toHaveLength(2);
     expect(await api.draftRoasts()).toHaveLength(1);
   });
@@ -491,18 +494,18 @@ describe("plan, record, and the lot", () => {
     expect(await screen.findByRole("combobox", { name: "Lot" })).toHaveValue(lot.id);
   });
 
-  it("records a roast from the tab bar with no lot picked until you pick one", async () => {
+  it("records a roast from the tab bar on the last coffee, and needs a green weight", async () => {
     const user = userEvent.setup();
-    await setUp();
+    const { lot } = await setUp();
     renderApp("/record");
     expect(await screen.findByRole("heading", { level: 1, name: "Record roast" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /Rwanda Inzovu Peaberry/ })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByText("Pick the lot this roast came from.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Save roast" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Pick the green lot this roast came from.");
+    expect(screen.getByRole("combobox", { name: "Coffee" })).toHaveValue(lot.id);
+    await user.click(screen.getByRole("button", { name: "Save R-001" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter the green weight in grams.");
     expect((await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records?drafts=1")).roasts).toEqual([]);
-    await user.click(screen.getByRole("radio", { name: /Rwanda Inzovu Peaberry/ }));
-    expect(screen.getByText("Saving takes 1000 g off Rwanda Inzovu Peaberry.")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "1000 g" }));
+    expect(screen.getByLabelText("Green in · g")).toHaveValue("1000");
+    expect(screen.getByText(/Stock after this roast: 9.00 kg/)).toBeInTheDocument();
   });
 
   it("links to Roasts to finish from the roast log, with how many are waiting", async () => {

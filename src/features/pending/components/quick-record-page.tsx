@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { CreateRoastRecordRequest, Lot, Plan, RoastSummary, Roaster } from "../../../shared/api/contracts";
+import type { CreateRoastRecordRequest, Lot, Plan, RoastSummary, Roaster, RoasterSize, RunSheetRow } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { photoTakenAt, uploadable } from "../../../shared/lib/photo";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
@@ -9,30 +9,39 @@ import { BackIcon } from "../../../shared/ui/poster/icons";
 import { EmptyBox } from "../../../shared/ui/poster/list-parts";
 import { LoadFailed, PageBand, errorStyle, helperStyle } from "../../../shared/ui/poster/page";
 import { PhotoPicker } from "../../../shared/ui/poster/photo-picker";
-import { kgText, lotTitle, stockAfterText } from "../../../entities/roast-log/display";
-import { localIso, nextRoastNumber, nthToday, parseGrams, planOptions, quickLots, startingGrams } from "../lib/pending";
+import { PHONE, useMediaQuery } from "../../../shared/ui/use-media-query";
+import { kgText, lossText, lotTitle, stockAfterText } from "../../../entities/roast-log/display";
+import { weightLossFraction } from "../../../entities/roast-log/maths";
+import { batchState, localIso, nextRoastNumber, nthToday, parseGrams, planOptions, quickLots } from "../lib/pending";
+import {
+  addStep, btOf, changedSteps, changedValue, followedClaim, isDrop, removeStep, saveLabel, saveStep, valuesAt, type StepValues,
+} from "../lib/record-table";
 import { localDay } from "../../../shared/lib/local-day";
 
-/** Everything quick record picks from: lots with their stock, open plans, and every roast so far. */
+/** Everything Record roast picks from: lots with their stock, open plans, finished roasts and drafts. */
 export const quickRecordResource = {
   key: "quick-record",
   load: async () => {
     const [{ lots }, plans, recorded, drafts] = await Promise.all([api.greenLots(), api.openPlans(), api.roastRecords(), api.draftRoasts()]);
-    return { lots, plans, roasts: [...recorded, ...drafts] };
+    return { lots, plans, recorded, drafts };
   },
 } satisfies ResourceSpec<unknown>;
 
 export function QuickRecordPage({ lotId }: { lotId?: string }) {
   const { resource, reload } = useResource(quickRecordResource.load, quickRecordResource.key);
-  const { roasters, current } = useCurrentRoaster();
+  const { roasters, current, select } = useCurrentRoaster();
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
-  if (current === null) return null;
-  return <QuickRecord key={current.id} {...resource.data} roaster={current} lotId={lotId} />;
+  if (current === null || roasters.state !== "ready") return null;
+  return <RecordRoast key={current.id} {...resource.data} roasters={roasters.data} roaster={current} select={select} lotId={lotId} reload={reload} />;
 }
 
 const sectionStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 10 };
 const labelStyle: CSSProperties = { color: "var(--ink)" };
+const chipStyle = (on: boolean): CSSProperties => ({
+  minHeight: 44, padding: "0 16px", borderRadius: 999, border: "1px solid var(--ink)", background: on ? "var(--ink)" : "transparent",
+  color: on ? "var(--paper)" : "var(--ink)", fontFamily: "inherit", fontSize: 15, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap",
+});
 
 /** When the roast came off the roaster: the first photo's own time, else now. */
 const takenAt = async (photos: readonly File[]): Promise<Date> => {
@@ -45,39 +54,59 @@ const takenAt = async (photos: readonly File[]): Promise<Date> => {
   }
 };
 
-function QuickRecord({
-  lots,
-  plans,
-  roasts,
-  roaster,
-  lotId,
+const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback;
+
+/** What the batch follows: the batch size's table, or a test plan for this coffee. */
+type Source = { kind: "TABLE"; size: RoasterSize; rows: RunSheetRow[] } | { kind: "PLAN"; plan: Plan; rows: RunSheetRow[] } | null;
+
+function RecordRoast({
+  lots, plans, recorded, drafts, roasters, roaster, select, lotId, reload,
 }: {
   lots: readonly Lot[];
   plans: readonly Plan[];
-  roasts: readonly RoastSummary[];
+  recorded: readonly RoastSummary[];
+  drafts: readonly RoastSummary[];
+  roasters: readonly Roaster[];
   roaster: Roaster;
+  select: (roasterId: string) => void;
   lotId?: string;
+  reload: () => Promise<void>;
 }) {
-  const navigate = useNavigate();
-  const offered = quickLots(lots, plans, roasts, roaster.id);
-  const sizes = roaster.sizes.map((s) => s.grams).sort((a, b) => a - b);
-  // Only a lot the page was opened from starts picked; otherwise the roaster picks.
-  const first = offered.find((q) => q.lot.id === lotId);
-  const [picked, setPicked] = useState<string | null>(null);
-  const choice = offered.find((q) => q.lot.id === (picked ?? lotId));
-  const [green, setGreen] = useState(() => {
-    const grams = startingGrams(sizes, first?.plan ?? null);
-    return grams === null ? "" : String(grams);
-  });
+  const phone = useMediaQuery(PHONE);
+  const roasts = [...recorded, ...drafts];
+  const offered = quickLots(lots, [], roasts, roaster.id);
+  const [picked, setPicked] = useState<string | null>(lotId ?? offered[0]?.lot.id ?? null);
+  const choice = offered.find((q) => q.lot.id === picked);
+  const startSize = roaster.sizes.find(s => s.slotId === roaster.defaultSlotId) ?? null;
+  const [slotId, setSlotId] = useState<string | null>(startSize?.slotId ?? null);
+  const size = roaster.sizes.find(s => s.slotId === slotId) ?? null;
+  const testPlans = plans.filter(p => p.lotId === picked && p.roasterId === roaster.id && p.roastId === null);
+  const [planId, setPlanId] = useState<string | null>(null);
+  const plan = testPlans.find(p => p.id === planId) ?? null;
+  const source: Source = plan ? { kind: "PLAN", plan, rows: plan.rows }
+    : size?.rows?.length ? { kind: "TABLE", size, rows: size.rows } : null;
+  const sourceKey = plan ? `plan:${plan.id}:${plan.revision}` : size ? `table:${size.slotId}:${size.revision}` : "none";
+  const [edit, setEdit] = useState<{ key: string; rows: RunSheetRow[] }>({ key: "", rows: [] });
+  const rows = edit.key === sourceKey ? edit.rows : source?.rows ?? [];
+  const setRows = (next: RunSheetRow[]) => setEdit({ key: sourceKey, rows: next });
+  const changes = source ? changedSteps(source.rows, rows).size : 0;
+
+  const [green, setGreen] = useState(startSize ? String(startSize.grams) : "");
+  const [roasted, setRoasted] = useState("");
   const [photos, setPhotos] = useState<File[]>([]);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const [slot, setSlot] = useState("");
-  const [planChoice, setPlanChoice] = useState<string>();
-  const attempt = useRef<CreateRoastRecordRequest | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [stillCooling, setStillCooling] = useState<ReadonlySet<string>>(new Set());
+  const [asking, setAsking] = useState<{ roast: RoastSummary; grams: string; error: string | null } | null>(null);
+  const attempt = useRef<{ input: string; request: CreateRoastRecordRequest } | null>(null);
   const busy = useRef(false);
+
+  const toWeigh = drafts
+    .filter(d => d.roasterId === roaster.id && batchState(d) === "NEEDS_WEIGHT")
+    .sort((a, b) => a.roastedAt.localeCompare(b.roastedAt));
+  const number = nextRoastNumber(roasts);
 
   if (offered.length === 0)
     return (
@@ -89,30 +118,27 @@ function QuickRecord({
     );
 
   const valid = parseGrams(green);
-  const size = roaster.sizes.find(s => s.slotId === slot);
-  const available = plans.filter(p => p.lotId === choice?.lot.id && p.roasterId === roaster.id && p.roastId === null);
-  const automatic = available.length === 1 && !available[0]!.sheet?.experimental && available[0]!.grams === valid ? available[0] : undefined;
-  const selected = planChoice === undefined ? automatic : available.find(p => p.id === planChoice);
-  const needsChoice = available.length > 0 && !selected && planChoice !== "";
-  const changeWeight = (value: string) => {
-    setSlot("");
-    setGreen(value);
-    setPlanChoice(undefined);
-  };
-  const pick = (id: string) => {
-    setSlot("");
-    setPlanChoice(undefined);
-    setPicked(id);
-    const plan = offered.find((q) => q.lot.id === id)?.plan ?? null;
-    if (plan !== null) setGreen(String(plan.grams));
-  };
   const after = valid === null || choice === undefined ? null : stockAfterText(choice.lot.stockGrams, valid);
-  const name = choice === undefined ? null : lotTitle(choice.lot);
+  const locked = savedId !== null || saving;
 
-  const save = async () => {
-    if (choice === undefined) return setError("Pick the green lot this roast came from.");
-    if (valid === null) return setError("Enter a batch weight in grams.");
-    if (needsChoice) return setError("Choose the plan you used or record without one.");
+  const pickSize = (next: RoasterSize) => {
+    setSlotId(next.slotId ?? null);
+    setPlanId(null);
+    setGreen(String(next.grams));
+  };
+  const pickPlan = (id: string) => {
+    const next = testPlans.find(p => p.id === id) ?? null;
+    setPlanId(next?.id ?? null);
+    if (next) setGreen(String(next.grams));
+  };
+
+  const save = async (unsure: boolean, weighFirst = true) => {
+    if (choice === undefined) return setError("Pick the coffee this roast came from.");
+    if (valid === null) return setError("Enter the green weight in grams.");
+    const out = roasted.trim() === "" ? null : parseGrams(roasted);
+    if (roasted.trim() !== "" && out === null) return setError("Enter the roasted weight in grams, or leave it for later.");
+    const waiting = toWeigh.find(d => !stillCooling.has(d.id));
+    if (weighFirst && savedId === null && waiting) return setAsking({ roast: waiting, grams: "", error: null });
     if (busy.current) return;
     busy.current = true;
     setSaving(true);
@@ -120,19 +146,22 @@ function QuickRecord({
     try {
       let id = savedId;
       if (id === null) {
-        const previous = attempt.current;
-        if (!previous || previous.lotId !== choice.lot.id || previous.chargeGrams !== valid ||
-            previous.slotId !== (selected ? undefined : slot || null) || previous.planId !== (selected?.id ?? null) || previous.planRevision !== selected?.revision) {
+        const claim = source === null ? null : unsure ? { followed: "UNSURE" as const } : followedClaim(source.rows, rows);
+        const input = JSON.stringify([choice.lot.id, valid, out, slotId, plan?.id, plan?.revision, size?.revision, claim]);
+        if (attempt.current?.input !== input) {
           const at = await takenAt(photos);
-          attempt.current = {
-            requestId: crypto.randomUUID(), lotId: choice.lot.id, roasterId: roaster.id,
-            slotId: selected ? undefined : slot || null,
-            planId: selected?.id ?? null, planRevision: selected?.revision, chargeGrams: valid,
-            confirmWeightDifference: !!selected && selected.grams !== valid,
+          attempt.current = { input, request: {
+            requestId: crypto.randomUUID(), lotId: choice.lot.id, roasterId: roaster.id, chargeGrams: valid, roastedGrams: out,
             roastDate: localDay(at), roastedAt: localIso(at),
-          };
+            ...(source?.kind === "PLAN"
+              ? { planId: source.plan.id, planRevision: source.plan.revision, confirmWeightDifference: source.plan.grams !== valid }
+              : source?.kind === "TABLE"
+                ? { planId: null, table: { slotId: source.size.slotId!, tableRevision: source.size.revision ?? 0, configRevision: roaster.configRevision ?? 0 } }
+                : { planId: null, slotId: size?.slotId ?? null }),
+            ...(claim ?? {}),
+          } };
         }
-        id = (await api.createRoastRecord(attempt.current!)).id;
+        id = (await api.createRoastRecord(attempt.current!.request)).id;
         setSavedId(id);
       }
       const left = [...photos];
@@ -141,97 +170,374 @@ function QuickRecord({
         left.shift();
         setPhotos([...left]);
       }
-      void navigate({ to: "/pending" });
+      setSaved(`${number} saved.`);
+      setSavedId(null);
+      attempt.current = null;
+      setRoasted("");
+      setEdit({ key: "", rows: [] });
+      await reload();
     } catch (reason) {
+      setError(message(reason, savedId === null ? "Couldn't save. Try again." : "Photo didn't upload. Try again."));
+    } finally {
       busy.current = false;
-      setError(reason instanceof Error ? reason.message : savedId === null ? "Couldn't save. Try again." : "Photo didn't upload. Try again.");
       setSaving(false);
     }
   };
 
+  const weigh = async (roast: RoastSummary, grams: number | null, notTaken = false) => {
+    await api.saveRoastedWeight(roast.id, grams, crypto.randomUUID(), roast.revision, notTaken);
+    await reload();
+  };
+
   return (
-    <div className="quick" style={{ display: "flex", flexDirection: "column", gap: 22, maxWidth: 640 }}>
+    <div className="quick" style={{ display: "flex", flexDirection: "column", gap: 22, maxWidth: phone ? 640 : 1200 }}>
       <Band roaster={roaster} roasts={roasts} />
+      {saved && <p role="status" style={{ margin: 0, padding: "10px 12px", background: "var(--green-light)", fontWeight: 500 }}>{saved} Next batch is ready.</p>}
+      {toWeigh.length > 0 && <WeighStrip roasts={toWeigh} weigh={weigh} />}
 
-      <section style={sectionStyle} role="radiogroup" aria-label="Green lot">
-        <span className="lbl" style={labelStyle}>Green lot</span>
-        {offered.map(({ lot, plan }) => {
-          const on = lot.id === choice?.lot.id;
-          return (
-            <button key={lot.id} type="button" role="radio" aria-checked={on} onClick={() => pick(lot.id)} disabled={savedId !== null || saving}
-              style={{ minHeight: 56, padding: "8px 14px", border: `1px solid ${on ? "var(--ink)" : "var(--line)"}`, background: on ? "var(--green-light)" : "var(--card)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left", fontFamily: "inherit", color: "var(--ink)", cursor: "pointer" }}>
-              <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <span style={{ fontSize: 16, fontWeight: 600 }}>{lotTitle(lot)}</span>
-                <span style={{ fontSize: 12, color: "#3A403C" }}>{[lot.origin, lot.process, plan === null ? null : "plan saved"].filter(Boolean).join(" · ")}</span>
-              </span>
-              <span style={{ fontSize: 13, whiteSpace: "nowrap" }}>{lot.stockGrams === null ? "Not tracked" : `${kgText(lot.stockGrams)} kg left`}</span>
-            </button>
-          );
-        })}
-        <span style={helperStyle}>
-          {choice === undefined ? "Pick the lot this roast came from." : needsChoice ? "Choose a plan below or record without one." : !selected ? "Recording without a plan." : `Uses the saved plan for this lot (${selected.grams} g).`}
-        </span>
-      </section>
+      <div style={phone ? { display: "flex", flexDirection: "column", gap: 22 } : { display: "grid", gridTemplateColumns: "minmax(320px, 420px) 1fr", gap: 32, alignItems: "start" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+          {roasters.length > 1 && <section style={sectionStyle} role="radiogroup" aria-label="Roaster">
+            <span className="lbl" style={labelStyle}>Roaster</span>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {roasters.map(r => <button key={r.id} type="button" role="radio" aria-checked={r.id === roaster.id} disabled={locked}
+                onClick={() => select(r.id)} style={chipStyle(r.id === roaster.id)}>{r.name}</button>)}
+            </div>
+          </section>}
 
-      <section style={sectionStyle}>
-        <span className="lbl" style={labelStyle}>Green weight · g</span>
-        {sizes.length === 0 ? null : (
-          <div role="radiogroup" aria-label="Common green weights" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
-            {sizes.map((size) => {
-              const on = valid === size;
-              return (
-                <button key={size} type="button" role="radio" aria-checked={on} onClick={() => changeWeight(String(size))} disabled={savedId !== null || saving}
-                  style={{ height: 48, border: "1px solid var(--ink)", background: on ? "var(--ink)" : "transparent", color: on ? "var(--paper)" : "var(--ink)", fontFamily: "inherit", fontSize: 16, fontWeight: 500, cursor: "pointer" }}>
-                  {size} g
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <input className="in" aria-label="Green weight · g" inputMode="decimal" value={green} disabled={savedId !== null || saving} aria-invalid={green !== "" && valid === null ? true : undefined}
-            onChange={(event) => changeWeight(event.target.value)}
-            style={{ fontSize: 24, height: 56, fontWeight: 500, ...(green !== "" && valid === null ? { borderColor: "var(--error)" } : {}) }} />
-        </label>
-        {available.length > 0 && <label>Plan for this batch
-          <select className="in" value={selected?.id ?? (needsChoice ? "?" : "")} disabled={savedId !== null || saving}
-            onChange={event => setPlanChoice(event.target.value)}>
-            {needsChoice && <option disabled value="?">Choose a plan</option>}
-            <option value="">Record without a plan</option>
-            {planOptions(available).map(p => <option key={p.id} value={p.id}>
-              {p.label}
-              {p.grams !== valid ? " · Use despite weight difference" : ""}
-            </option>)}
-          </select>
-        </label>}
-        {selected?.sheet && <small>{selected.sheet.objective?.label ?? "No goal"} · {selected.sheet.nominalGrams == null
-          ? "No batch size" : `${selected.sheet.nominalGrams} g batch size`}{selected.sheet.experimental ? " · Test roast" : ""}</small>}
-        {!selected && !needsChoice && choice && <details>
-          <summary>Batch size · {size ? `${size.grams} g` : "not set"}</summary>
-          <label>Batch size<select className="in" disabled={savedId !== null || saving}
-            value={slot} onChange={e => setSlot(e.target.value)}>
-            <option value="">No batch size</option>
-            {roaster.sizes.map(size => <option key={size.slotId} value={size.slotId}>{size.grams} g</option>)}
-          </select></label>
-        </details>}
-        {after === null ? null : <span style={helperStyle}>Stock after this roast: {after}</span>}
-      </section>
+          <section style={sectionStyle}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span className="lbl" style={labelStyle}>Coffee</span>
+              <select className="in" aria-label="Coffee" value={picked ?? ""} disabled={locked} style={{ height: 52, fontSize: 16 }}
+                onChange={e => { setPicked(e.target.value); setPlanId(null); }}>
+                {offered.map(({ lot }) => <option key={lot.id} value={lot.id}>
+                  {lotTitle(lot)}{lot.stockGrams === null ? "" : ` · ${kgText(lot.stockGrams)} kg left`}
+                </option>)}
+              </select>
+            </label>
+          </section>
 
-      <section style={sectionStyle}>
-        <span className="lbl" style={labelStyle}>Photos of the screen</span>
-        <PhotoPicker files={photos} onChange={setPhotos} />
-        <span style={helperStyle}>Get the event markers in frame. You can add more photos later.</span>
-      </section>
+          {roaster.sizes.length === 0
+            ? <p style={{ ...helperStyle, border: "1px dashed var(--muted)", padding: 14, margin: 0 }}>
+                No batch sizes set up for {roaster.name} yet. Add one on the <Link to="/roasters">Roasters</Link> page.
+              </p>
+            : <section style={sectionStyle} role="radiogroup" aria-label="Batch size">
+                <span className="lbl" style={labelStyle}>Batch size</span>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {[...roaster.sizes].sort((a, b) => a.grams - b.grams).map(s => {
+                    const on = !plan && s.slotId === slotId;
+                    return <button key={s.slotId} type="button" role="radio" aria-checked={on} disabled={locked} onClick={() => pickSize(s)} style={chipStyle(on)}>
+                      {s.grams} g{s.slotId === roaster.defaultSlotId ? " · default" : ""}
+                    </button>;
+                  })}
+                </div>
+                {testPlans.length > 0 && <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <span style={helperStyle}>Or follow a test plan for this coffee</span>
+                  <select className="in" aria-label="Test plan" value={plan?.id ?? ""} disabled={locked} onChange={e => pickPlan(e.target.value)}>
+                    <option value="">No test plan</option>
+                    {planOptions(testPlans).map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </select>
+                </label>}
+              </section>}
+
+          <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span className="lbl" style={labelStyle}>Green in · g</span>
+              <input className="in" aria-label="Green in · g" inputMode="decimal" value={green} disabled={locked}
+                aria-invalid={green !== "" && valid === null ? true : undefined} onChange={e => setGreen(e.target.value)}
+                style={{ fontSize: 24, height: 56, fontWeight: 500 }} />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span className="lbl" style={labelStyle}>Roasted out · g</span>
+              <input className="in" aria-label="Roasted out · g" inputMode="decimal" placeholder="After cooling" value={roasted} disabled={locked}
+                onChange={e => setRoasted(e.target.value)} style={{ fontSize: 24, height: 56, fontWeight: 500 }} />
+            </label>
+            <span style={{ ...helperStyle, gridColumn: "1 / -1" }}>
+              {roasted.trim() === "" ? "Leave roasted out empty while it cools. The next save asks for it." : `Weight loss ${lossText(lossOf(valid, parseGrams(roasted)))}`}
+              {after === null ? "" : ` Stock after this roast: ${after}.`}
+            </span>
+          </section>
+
+          <section style={sectionStyle}>
+            <span className="lbl" style={labelStyle}>Photo of the screen</span>
+            <PhotoPicker files={photos} onChange={setPhotos} />
+          </section>
+        </div>
+
+        <section style={sectionStyle} aria-label="Table">
+          {source === null
+            ? size && <p style={{ ...helperStyle, border: "1px dashed var(--muted)", padding: 16, margin: 0 }}>
+                No table saved for {size.grams} g yet. This batch saves without a table. A table for this size can be added on the <Link to="/roasters">Roasters</Link> page.
+              </p>
+            : <>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: "var(--ink)", color: "var(--paper)" }}>
+                  <span style={{ fontSize: 16, fontWeight: 600 }}>{source.kind === "PLAN" ? "Test plan" : `${source.size.grams} g table`}</span>
+                  {chargeOf(source) !== null && <span className="lbl" style={{ color: "var(--line)" }}>Charge {chargeOf(source)} °C</span>}
+                </div>
+                {phone
+                  ? <PhoneTable table={source.rows} rows={rows} roaster={roaster} setRows={setRows} locked={locked} />
+                  : <DesktopTable table={source.rows} rows={rows} roaster={roaster} setRows={setRows} locked={locked} />}
+                {changes > 0 && <span style={{ fontSize: 14, fontWeight: 500, padding: "10px 12px", background: "var(--neon)" }}>
+                  {changes} {changes === 1 ? "change" : "changes"} from the table.
+                </span>}
+              </>}
+        </section>
+      </div>
+
+      {asking && <section aria-label="Roasted weight first" className="card" style={{ ...sectionStyle, padding: 16, background: "var(--lime)" }}>
+        <span style={{ fontSize: 16, fontWeight: 600 }}>Weigh {asking.roast.number} first</span>
+        <span style={helperStyle}>{asking.roast.lotTitle} · {asking.roast.chargeGrams} g green. Save its roasted weight before {number}.</span>
+        <input className="in" aria-label={`Roasted weight of ${asking.roast.number} · g`} inputMode="decimal" value={asking.grams} autoFocus
+          onChange={e => setAsking({ ...asking, grams: e.target.value, error: null })} style={{ fontSize: 22, height: 52 }} />
+        {asking.error && <p role="alert" style={errorStyle}>{asking.error}</p>}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="btn" disabled={saving} onClick={async () => {
+            const grams = parseGrams(asking.grams);
+            if (grams === null) return setAsking({ ...asking, error: "Enter the roasted weight in grams." });
+            try {
+              await weigh(asking.roast, grams);
+            } catch (reason) {
+              return setAsking({ ...asking, error: message(reason, "Weight didn't save. Try again, or choose Still cooling.") });
+            }
+            setAsking(null);
+            void save(false, false);
+          }}>Save weight and {number}</button>
+          <button type="button" className="btn2" disabled={saving} onClick={() => {
+            setStillCooling(new Set([...stillCooling, asking.roast.id]));
+            setAsking(null);
+            void save(false, false);
+          }}>Still cooling</button>
+        </div>
+      </section>}
 
       <div className="form-bar" style={{ position: "sticky", bottom: 0, background: "var(--paper)", borderTop: "1px solid var(--ink)", padding: "12px 0 calc(16px + env(safe-area-inset-bottom))", display: "flex", flexDirection: "column", gap: 8 }}>
         {error === null ? null : <p role="alert" style={{ ...errorStyle, textAlign: "center" }}>{error}</p>}
-        <button type="button" className="btn" style={{ width: "100%", boxSizing: "border-box" }} disabled={saving} onClick={() => void save()}>Save roast</button>
-        <span style={{ fontSize: 12, color: "var(--muted)", textAlign: "center" }}>
-          {choice === undefined ? "Pick a green lot to save." : needsChoice ? "Select a plan or record without one." : !selected ? `Saving takes ${green} g off ${name}.` : `Saving takes ${green} g off ${name} and locks its plan.`}
-        </span>
+        <button type="button" className="btn" style={{ width: "100%", boxSizing: "border-box" }} disabled={saving || asking !== null} onClick={() => void save(false)}>
+          {saveLabel(number, changes)}
+        </button>
+        {source !== null && <button type="button" className="btn2" style={{ width: "100%", boxSizing: "border-box" }} disabled={saving || asking !== null}
+          onClick={() => void save(true)}>Not sure what was followed · check at end of day</button>}
       </div>
     </div>
   );
+}
+
+const lossOf = (green: number | null, roasted: number | null) =>
+  green === null || roasted === null ? null : weightLossFraction(green, roasted);
+
+const chargeOf = (source: NonNullable<Source>) => source.kind === "PLAN" ? source.plan.chargeC : source.size.chargeC;
+
+function WeighStrip({ roasts, weigh }: { roasts: readonly RoastSummary[]; weigh: (roast: RoastSummary, grams: number | null, notTaken?: boolean) => Promise<void> }) {
+  return (
+    <section aria-label="To weigh" style={{ ...sectionStyle, background: "var(--lime)", padding: 14 }}>
+      <span className="lbl" style={labelStyle}>Roasted weight after cooling</span>
+      {roasts.map(roast => <WeighRow key={roast.id} roast={roast} weigh={weigh} />)}
+    </section>
+  );
+}
+
+function WeighRow({ roast, weigh }: { roast: RoastSummary; weigh: (roast: RoastSummary, grams: number | null, notTaken?: boolean) => Promise<void> }) {
+  const [grams, setGrams] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const value = parseGrams(grams);
+  const run = async (next: number | null, notTaken = false) => {
+    setBusy(true);
+    try {
+      await weigh(roast, next, notTaken);
+    } catch (reason) {
+      setError(message(reason, "Weight didn't save. Try again."));
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <span style={{ flex: "1 1 160px", fontSize: 14 }}><b>{roast.number}</b> · {roast.lotTitle} · {roast.chargeGrams} g</span>
+      <input className="in" aria-label={`${roast.number} roasted · g`} inputMode="decimal" value={grams} onChange={e => { setGrams(e.target.value); setError(null); }}
+        style={{ width: 110, height: 44, fontSize: 18 }} />
+      <span style={{ ...helperStyle, width: 64 }}>{value === null ? "" : lossText(lossOf(roast.chargeGrams, value))}</span>
+      <button type="button" className="btn" disabled={busy || value === null} onClick={() => void run(value)}>Save</button>
+      <button type="button" className="btn2" disabled={busy} onClick={() => void run(null, true)}>Not taken</button>
+      {error && <p role="alert" style={{ ...errorStyle, flexBasis: "100%", margin: 0 }}>{error}</p>}
+    </div>
+  );
+}
+
+interface TableProps {
+  table: RunSheetRow[];
+  rows: RunSheetRow[];
+  roaster: Roaster;
+  setRows: (rows: RunSheetRow[]) => void;
+  locked: boolean;
+}
+
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+/** Where a step starts: Charge, a BT, or a time for older sheets. */
+const btText = (row: RunSheetRow) => {
+  const t = row.time;
+  return t.kind === "CHARGE" ? "Charge" : t.kind === "BT" ? `${t.c} °C` : t.kind === "CLOCK" ? clock(t.seconds)
+    : t.kind === "FC" ? `FC+${clock(t.seconds)}` : "—";
+};
+const valueText = (value: number | null | undefined) => value == null ? "—" : String(value);
+const tableValue = (table: readonly RunSheetRow[], row: RunSheetRow, key: string) => {
+  const index = table.findIndex(r => r.id === row.id);
+  if (index < 0) return null;
+  return key === "bt" ? btText(table[index]!) : valueText(table[index]!.settings[key]);
+};
+
+function PhoneTable({ table, rows, roaster, setRows, locked }: TableProps) {
+  const [open, setOpen] = useState<{ id: string; values: StepValues; added: boolean } | null>(null);
+  const controls = roaster.controls;
+  const probe = roaster.btProbe ?? "BT";
+  const close = () => setOpen(null);
+  return (
+    <div style={{ borderTop: "1px solid var(--ink)" }}>
+      <div style={{ display: "grid", gridTemplateColumns: `1.3fr repeat(${controls.length}, 1fr)`, padding: "6px 12px" }} aria-hidden="true">
+        <span className="lbl">BT</span>{controls.map(c => <span key={c.id} className="lbl" style={{ textAlign: "right" }}>{c.name}</span>)}
+      </div>
+      {rows.map((row, index) => {
+        const isOpen = open?.id === row.id;
+        const extra = !table.some(r => r.id === row.id);
+        return (
+          <div key={row.id} style={{ borderBottom: "1px solid var(--line)", background: isOpen ? "var(--card)" : undefined }}>
+            <button type="button" aria-expanded={isOpen} disabled={locked}
+              aria-label={`Step at ${btText(row)}${changedSteps(table, [row]).size ? ", changed" : ""}`}
+              onClick={() => setOpen(isOpen ? null : { id: row.id, values: valuesAt(rows, index, controls), added: false })}
+              style={{ width: "100%", display: "grid", gridTemplateColumns: `1.3fr repeat(${controls.length}, 1fr)`, alignItems: "center", gap: 4, padding: "12px", border: 0, background: "transparent", fontFamily: "inherit", fontSize: 16, color: "var(--ink)", textAlign: "left", cursor: "pointer" }}>
+              <Cell label={isDrop(row) ? "Drop" : extra ? "Extra" : null} changed={changedValue(table, row, "bt")} was={tableValue(table, row, "bt")} now={btText(row)} strong />
+              {controls.map(c => <Cell key={c.id} changed={!isDrop(row) && changedValue(table, row, c.id)} was={tableValue(table, row, c.id)}
+                now={isDrop(row) ? "" : valueText(row.settings[c.id])} right />)}
+            </button>
+            {isOpen && open && <StepEditor row={row} rowIndex={index} table={table} roaster={roaster} values={open.values}
+              change={values => setOpen({ ...open, values })}
+              cancel={() => { if (open.added) setRows(removeStep(rows, row.id)); close(); }}
+              save={() => { setRows(saveStep(table, rows, row.id, open.values, controls)); close(); }}
+              remove={extra ? () => { setRows(removeStep(rows, row.id)); close(); } : undefined} />}
+          </div>
+        );
+      })}
+      <button type="button" className="btn2" disabled={locked} style={{ marginTop: 10 }} onClick={() => {
+        const next = addStep(rows, probe);
+        setRows(next.rows);
+        const index = next.rows.findIndex(r => r.id === next.id);
+        setOpen({ id: next.id, values: valuesAt(next.rows, index, controls), added: true });
+      }}>+ Add extra step</button>
+    </div>
+  );
+}
+
+function Cell({ label, changed, was, now, strong, right }: { label?: string | null; changed: boolean; was: string | null; now: string; strong?: boolean; right?: boolean }) {
+  return (
+    <span style={{ display: "flex", flexDirection: "column", alignItems: right ? "flex-end" : "flex-start", minWidth: 0 }}>
+      {label && <span className="lbl" style={{ fontSize: 10 }}>{label}</span>}
+      {changed && was !== null && <s style={{ fontSize: 12, color: "var(--muted)" }}>{was}</s>}
+      <span style={{ fontWeight: strong ? 600 : 400, ...(changed ? { background: "var(--neon)", padding: "0 4px" } : {}) }}>{now}</span>
+    </span>
+  );
+}
+
+function StepEditor({ row, rowIndex, table, roaster, values, change, cancel, save, remove }: {
+  row: RunSheetRow; rowIndex: number; table: RunSheetRow[]; roaster: Roaster; values: StepValues;
+  change: (values: StepValues) => void; cancel: () => void; save: () => void; remove?: () => void;
+}) {
+  const own = table.findIndex(r => r.id === row.id);
+  const fields = [
+    ...(row.time.kind !== "BT" ? [] : [{ key: "bt", name: isDrop(row) ? "Drop at BT" : "At BT", unit: "°C", step: 1,
+      value: values.bt, table: own >= 0 ? btOf(table[own]!) : null }]),
+    ...(isDrop(row) ? [] : roaster.controls.map(c => ({ key: c.id, name: c.name, unit: c.unit, step: c.step,
+      value: values.settings[c.id] ?? null, table: own >= 0 ? valuesAt(table, own, roaster.controls).settings[c.id] ?? null : null }))),
+  ];
+  const set = (key: string, value: number | null) =>
+    change(key === "bt" ? { ...values, bt: value } : { ...values, settings: { ...values.settings, [key]: value } });
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 12px 14px" }} aria-label={`Edit step ${rowIndex + 1}`} role="group">
+      {fields.map(f => (
+        <div key={f.key} style={{ display: "grid", gridTemplateColumns: "1fr auto", alignItems: "center", gap: 8 }}>
+          <span style={{ display: "flex", flexDirection: "column" }}>
+            <span style={{ fontSize: 15, fontWeight: 500 }}>{f.name}</span>
+            <span style={helperStyle}>{own >= 0 ? `Table: ${f.table ?? "—"}` : "Extra step"}</span>
+          </span>
+          <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <button type="button" aria-label={`Lower ${f.name}`} className="btn2" style={{ width: 44, padding: 0 }}
+              onClick={() => set(f.key, (f.value ?? 0) - f.step)}>−</button>
+            <input className="in" aria-label={f.name} inputMode="decimal" value={f.value ?? ""} style={{ width: 72, height: 44, textAlign: "center", fontSize: 18,
+              ...(f.value !== f.table ? { background: "var(--neon)" } : {}) }}
+              onChange={e => set(f.key, e.target.value.trim() === "" ? null : Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : f.value)} />
+            <button type="button" aria-label={`Raise ${f.name}`} className="btn2" style={{ width: 44, padding: 0 }}
+              onClick={() => set(f.key, (f.value ?? 0) + f.step)}>+</button>
+          </span>
+        </div>
+      ))}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" className="btn2" style={{ flex: 1 }} onClick={cancel}>Cancel</button>
+        <button type="button" className="btn" style={{ flex: 1 }} onClick={save}>Save change</button>
+      </div>
+      {remove && <button type="button" className="btn2" onClick={remove}>Remove step</button>}
+    </div>
+  );
+}
+
+function DesktopTable({ table, rows, roaster, setRows, locked }: TableProps) {
+  const controls = roaster.controls;
+  const typed = (row: RunSheetRow, index: number, key: string, text: string) => {
+    const number = Number(text);
+    if (text.trim() !== "" && !Number.isFinite(number)) return;
+    const values = valuesAt(rows, index, controls);
+    const value = text.trim() === "" ? null : number;
+    setRows(saveStep(table, rows, row.id, key === "bt" ? { ...values, bt: value } : { ...values, settings: { ...values.settings, [key]: value } }, controls));
+  };
+  const undo = (row: RunSheetRow) => {
+    const was = table.find(r => r.id === row.id);
+    setRows(was ? rows.map(r => r.id === row.id ? was : r) : removeStep(rows, row.id));
+  };
+  return (
+    <div>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 15 }}>
+        <thead>
+          <tr style={{ borderBottom: "1px solid var(--ink)" }}>
+            <th className="lbl" style={{ textAlign: "left", padding: 8 }}>BT · °C</th>
+            {controls.map(c => <th key={c.id} className="lbl" style={{ textAlign: "right", padding: 8 }}>{c.name} · {c.unit}</th>)}
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => {
+            const dirty = changedSteps(table, [row]).size > 0;
+            return (
+              <tr key={row.id} style={{ borderBottom: "1px solid var(--line)", background: dirty ? "var(--neon-row)" : undefined }}>
+                <td style={{ padding: 6 }}>
+                  {row.time.kind !== "BT" ? <b>{btText(row)}</b> : <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    {isDrop(row) && <span className="lbl">Drop</span>}
+                    <BtInput key={`${row.id}:${btOf(row)}`} label={`BT at step ${index + 1}`} value={btOf(row)} disabled={locked}
+                      changed={changedValue(table, row, "bt")} commit={text => typed(row, index, "bt", text)} />
+                  </span>}
+                </td>
+                {controls.map(c => <td key={c.id} style={{ padding: 6, textAlign: "right" }}>
+                  {isDrop(row) ? null : <input className="in" aria-label={`${c.name} at step ${index + 1}`} inputMode="decimal" disabled={locked}
+                    value={row.settings[c.id] ?? ""} placeholder={valueText(valuesAt(rows, index, controls).settings[c.id])}
+                    onChange={e => typed(row, index, c.id, e.target.value)}
+                    style={{ width: 80, height: 38, textAlign: "right", ...(changedValue(table, row, c.id) ? { background: "var(--neon)", fontWeight: 600 } : {}) }} />}
+                </td>)}
+                <td style={{ padding: 6, textAlign: "right", width: 80 }}>
+                  {dirty && <button type="button" className="btn2" disabled={locked} onClick={() => undo(row)}>{table.some(r => r.id === row.id) ? "Undo" : "Remove"}</button>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <span style={{ ...helperStyle, display: "block", marginTop: 8 }}>Type over any number you changed. Tab moves to the next cell.</span>
+      <button type="button" className="btn2" disabled={locked} style={{ marginTop: 10 }} onClick={() => setRows(addStep(rows, roaster.btProbe ?? "BT").rows)}>+ Add extra step</button>
+    </div>
+  );
+}
+
+/** Takes the BT when the cell is left, so the row does not move while it is typed. */
+function BtInput({ label, value, disabled, changed, commit }: { label: string; value: number | null; disabled: boolean; changed: boolean; commit: (text: string) => void }) {
+  const [text, setText] = useState(value === null ? "" : String(value));
+  return <input className="in" aria-label={label} inputMode="numeric" disabled={disabled} value={text}
+    onChange={e => setText(e.target.value)} onBlur={() => { if (text !== (value === null ? "" : String(value))) commit(text); }}
+    style={{ width: 80, height: 38, ...(changed ? { background: "var(--neon)", fontWeight: 600 } : {}) }} />;
 }
 
 function Band({ roaster, roasts }: { roaster: Roaster; roasts: readonly RoastSummary[] }) {

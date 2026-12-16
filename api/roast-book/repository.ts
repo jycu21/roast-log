@@ -456,7 +456,8 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       }),
       tableRevision: table.tableRevision,
     };
-    const { errors } = validateManualSheet(sheet.machine, slot.rows, slot.chargeC, null);
+    // The same check the Roasters page ran when the table was saved.
+    const { errors } = needsTypedSheet(slot.rows) ? validateManualSheet(sheet.machine, slot.rows, slot.chargeC, null) : { errors: [] };
     if (errors.length) throw new RoastBookError("INVALID_ACTION", `Fix the ${slot.grams} g table on the Roasters page. ${errors.join(" ")}`);
     return {
       id: newId("plan"), origin: "GENERATED", revision: 0, lotId: request.lotId, roasterId: request.roasterId, grams: slot.grams,
