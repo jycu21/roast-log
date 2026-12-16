@@ -171,6 +171,7 @@ interface RoastRow {
   roaster_name: string | null;
   green_in_grams: number | null;
   roasted_out_grams: number | null;
+  weight_status: "NOT_TAKEN" | null;
   charge_temp_c: number | null;
   drop_temp_c: number | null;
   dry_end_seconds: number | null;
@@ -201,7 +202,7 @@ const colour = (form: string) => `(SELECT value FROM roast_colour_measurements c
 
 const SELECT_ROAST = `
   SELECT rc.roast_id, rc.sheet_json, rc.intended_grams, rc.batch, rc.roast_date, COALESCE(rc.roasted_at, rc.created_at) AS roasted_at, r.status, rc.green_lot_id, gl.name AS lot_name,
-    rc.roaster_id, m.name AS roaster_name, rc.green_in_grams, rc.roasted_out_grams, rc.charge_temp_c, rc.drop_temp_c,
+    rc.roaster_id, m.name AS roaster_name, rc.green_in_grams, rc.roasted_out_grams, rc.weight_status, rc.charge_temp_c, rc.drop_temp_c,
     (SELECT e.source_classification IN ('REAL_ARTIFACT','MANUALLY_ATTESTED_REAL')
       FROM empirical_roasts e WHERE e.roast_id = rc.roast_id) AS real_source,
     rc.dry_end_seconds <> ${milestone("DRY_END")} AS dry_conflict,
@@ -255,6 +256,7 @@ const toSummary = (row: RoastRow): RoastSummary => {
   const targets = confirmedTargets(measurements, realCompleted);
   return {
     ...measurements, realCompleted,
+    weightNotTaken: row.weight_status === "NOT_TAKEN",
     id: row.roast_id,
     sheet: row.sheet_json ? SheetContextSchema.parse(JSON.parse(row.sheet_json)) : undefined,
     intendedGrams: row.intended_grams,
@@ -396,6 +398,15 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
   const checkWeight = (green: number | null, roasted: number | null) => {
     if (roasted !== null && green !== null && roasted >= green)
       throw new RoastBookError("INVALID_ACTION", `Roasted weight must be less than ${green} g.`);
+  };
+
+  /** A finished roast keeps its weight, or says none was taken. */
+  const checkWeightKept = (was: RoastRecord, roasted: number | null, notTaken: boolean, finishing: boolean) => {
+    if (roasted !== null || notTaken) return;
+    if (finishing && was.draft)
+      throw new RoastBookError("INVALID_ACTION", "Enter the roasted weight, or mark it as not taken.");
+    if (!was.draft && (was.roastedGrams !== null || was.weightNotTaken))
+      throw new RoastBookError("INVALID_ACTION", "Mark the roasted weight as not taken to clear it.");
   };
 
   const correction = (was: RoastRecord, expected: number | undefined, at: string, changes: Statement[]) => {
@@ -613,8 +624,10 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       const was = await roast(id);
       const at = now();
       const linked = was.planId ? await plan(was.planId) : null;
-      const { finish, review, revision, confirmWeightDifference, ...fields } = request;
+      const { finish, review, revision, confirmWeightDifference, weightNotTaken, ...fields } = request;
       checkWeight(fields.chargeGrams, fields.roastedGrams);
+      const notTaken = fields.roastedGrams === null && (weightNotTaken ?? was.weightNotTaken === true);
+      checkWeightKept(was, fields.roastedGrams, notTaken, finish);
       const previous = was.evidence;
       if (review && revision === undefined && was.revision !== 0)
         throw new RoastBookError("INVALID_ACTION", "Reload this roast to review the current revision.");
@@ -665,12 +678,13 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
           throw new RoastBookError("INVALID_ACTION", "Confirm or estimate the colour measurement.");
         else if (fields.colour[key] !== was.colour[key] && !review?.states[key]) evidence.states[key] = "UNKNOWN";
       }
-      const changed = JSON.stringify(evidence) !== JSON.stringify(previous) ||
+      const changed = JSON.stringify(evidence) !== JSON.stringify(previous) || notTaken !== (was.weightNotTaken === true) ||
         Object.entries(measured).some(([key, value]) => key !== "requestId" &&
           JSON.stringify(was[key as keyof RoastRecord]) !== JSON.stringify(value));
       if (review && changed) evidence.reviewedAt = at;
       return correction(was, revision, at, [
         ...(changed ? [
+          sql("UPDATE roast_core SET weight_status = ? WHERE roast_id = ?", notTaken ? "NOT_TAKEN" : null, id),
           sql(`UPDATE roast_core SET green_in_grams = ?, roasted_out_grams = ?, charge_temp_c = ?, drop_temp_c = ?,
             dry_end_seconds = CASE WHEN ? THEN ? ELSE dry_end_seconds END, notes = ?, sheet_source_kind = ?, sheet_source_rows_json = ?, as_roasted_rows_json = ?,
             dry_end_temp_c = ?, first_crack_temp_c = ?, turning_point_seconds = ?, turning_point_temp_c = ?, execution_json = ?
@@ -683,22 +697,24 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       ]);
     }),
 
-    saveRoastedWeight: (id: string, roastedGrams: number | null, requestId?: string, revision?: number) =>
-      write(requestId, ["weight", id, roastedGrams, revision], async () => {
+    saveRoastedWeight: (id: string, roastedGrams: number | null, requestId?: string, revision?: number, notTaken = false) =>
+      write(requestId, ["weight", id, roastedGrams, revision, ...(notTaken ? ["not taken"] : [])], async () => {
         const was = await roast(id);
         if (was.evidence?.reviewedAt && revision === undefined)
           throw new RoastBookError("INVALID_ACTION", "Reload this roast before changing its weight.");
         checkWeight(was.chargeGrams, roastedGrams);
+        checkWeightKept(was, roastedGrams, notTaken, false);
         const evidence = was.evidence ? structuredClone(was.evidence) : {
           version: 1, mode: "UNKNOWN", states: {} as Record<string, string>, observations: [],
           planRevision: null, plannedChargeC: null, reviewedAt: null, dryEndCleared: false, weightReview: false,
         };
         if (roastedGrams === null) delete evidence.states.roastedGrams;
         else evidence.states.roastedGrams = "CONFIRMED";
-        return correction(was, revision, now(), was.roastedGrams === roastedGrams ? [] : [
-          sql("UPDATE roast_core SET roasted_out_grams = ?, execution_json = ? WHERE roast_id = ?",
-            roastedGrams, JSON.stringify(evidence), id),
-        ]);
+        return correction(was, revision, now(),
+          was.roastedGrams === roastedGrams && (was.weightNotTaken === true) === notTaken ? [] : [
+            sql("UPDATE roast_core SET roasted_out_grams = ?, weight_status = ?, execution_json = ? WHERE roast_id = ?",
+              roastedGrams, notTaken ? "NOT_TAKEN" : null, JSON.stringify(evidence), id),
+          ]);
       }),
 
     /**
@@ -743,6 +759,7 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
     /** One cupping per roast: saving again replaces it. */
     saveCupping: async (id: string, request: SaveCuppingRequest): Promise<RoastRecord> => {
       const was = await roast(id);
+      if (was.draft) throw new RoastBookError("INVALID_ACTION", "Finish this roast before cupping it.");
       const { nextRoast, ...form } = request;
       const a = form.attributes;
       const result = sca104Score(

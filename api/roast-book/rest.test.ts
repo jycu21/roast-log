@@ -379,7 +379,7 @@ describe("recording integrity", () => {
       ...fieldsOf(plan), chargeC: null, rows: [], roastedGrams: null, dryEndSeconds: null,
       firstCrackSeconds: null, dropSeconds: null, dropTempC: null, colour: { bean: null, ground: null },
       review: { mode: "UNKNOWN", observations: [], states: { chargeGrams: "CONFIRMED" } },
-      revision: draft.revision,
+      revision: draft.revision, weightNotTaken: true,
     };
     const finished = (await call<RoastRecord>("PUT", uri, empty)).body;
     expect(finished).toMatchObject({ draft: false, rows: [], chargeC: null, evidence: { mode: "UNKNOWN" } });
@@ -617,5 +617,45 @@ describe("recording from the roaster's table", () => {
     const roast = (await call<RoastRecord>("POST", path, create("d1"))).body;
     expect((await app.handle(new Request(`http://local${path}/${roast.id}`, { method: "DELETE" }))).status).toBe(204);
     expect((await call("GET", `/api/plans/${roast.planId}`)).status).toBe(404);
+  });
+});
+
+describe("roasted weight", () => {
+  const path = "/api/roast-records";
+  const draftOf = async () => {
+    const { lot, roaster } = await setUp();
+    return (await call<RoastRecord>("POST", path, quickOf(lot, roaster, null))).body;
+  };
+  const finish = (roast: RoastRecord, extra: Partial<SaveRoastRecordRequest> = {}) => call<RoastRecord>("PUT", `${path}/${roast.id}`, {
+    ...fieldsOf(null), sourceKind: "BLANK", rows: [], roastedGrams: null, revision: roast.revision, ...extra,
+  });
+
+  it("finishes a roast only with a weight or with no weight taken said on purpose", async () => {
+    const draft = await draftOf();
+    expect((await finish(draft)).status).toBe(409);
+    expect((await call<RoastRecord>("GET", `${path}/${draft.id}`)).body.draft).toBe(true);
+    const finished = (await finish(draft, { weightNotTaken: true })).body;
+    expect(finished).toMatchObject({ draft: false, roastedGrams: null, weightNotTaken: true });
+    const weighed = (await call<RoastRecord>("PUT", `${path}/${draft.id}/roasted-weight`, { roastedGrams: 860, revision: finished.revision })).body;
+    expect(weighed).toMatchObject({ roastedGrams: 860, weightNotTaken: false });
+  });
+
+  it("keeps a finished roast's weight unless it is marked as not taken", async () => {
+    const draft = await draftOf();
+    const finished = (await finish(draft, { roastedGrams: 860 })).body;
+    const weight = `${path}/${draft.id}/roasted-weight`;
+    expect((await call("PUT", weight, { roastedGrams: null, revision: finished.revision })).status).toBe(409);
+    expect((await finish(finished, { roastedGrams: null })).status).toBe(409);
+    expect((await call("PUT", weight, { roastedGrams: 860, notTaken: true, revision: finished.revision })).status).toBe(400);
+    const cleared = (await call<RoastRecord>("PUT", weight, { roastedGrams: null, notTaken: true, revision: finished.revision })).body;
+    expect(cleared).toMatchObject({ roastedGrams: null, weightNotTaken: true });
+  });
+
+  it("marks a draft as not weighed while it is still pending, and cups only finished roasts", async () => {
+    const draft = await draftOf();
+    const marked = (await call<RoastRecord>("PUT", `${path}/${draft.id}/roasted-weight`, { roastedGrams: null, notTaken: true })).body;
+    expect(marked).toMatchObject({ draft: true, weightNotTaken: true });
+    expect((await call("PUT", `${path}/${draft.id}/cupping`, cuppingOf())).status).toBe(409);
+    expect((await call<RoastRecord>("GET", `${path}/${draft.id}`)).body.draft).toBe(true);
   });
 });

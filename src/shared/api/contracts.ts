@@ -2319,6 +2319,8 @@ export const RoastRecordFieldsSchema = z.object({
   revision: Revision.optional(),
   requestId: RequestId.optional(),
   roastedGrams: GramsSchema.nullable(),
+  /** No roasted weight was taken, said on purpose. Cleared by entering a weight. */
+  weightNotTaken: z.boolean().optional(),
   dropTempC: z.number().nullable(),
   dryEndSeconds: z.number().int().nonnegative().nullable(),
   firstCrackSeconds: z.number().int().nonnegative().nullable(),
@@ -2367,7 +2369,10 @@ export const SaveRoastRecordRequestSchema = RoastRecordFieldsSchema.extend({ fin
 export type SaveRoastRecordRequest = z.infer<typeof SaveRoastRecordRequestSchema>;
 
 export const SaveRoastedWeightRequestSchema = z.object({
-  requestId: RequestId.optional(), revision: Revision.optional(), roastedGrams: GramsSchema.nullable() });
+  requestId: RequestId.optional(), revision: Revision.optional(), roastedGrams: GramsSchema.nullable(),
+  /** With no weight: none was taken. */
+  notTaken: z.boolean().optional(),
+}).refine(r => !(r.notTaken && r.roastedGrams !== null), "Enter a weight or mark it as not taken, not both.");
 
 export const RoastSummarySchema = z.object({
   realCompleted: z.boolean().optional(),
@@ -2393,6 +2398,7 @@ export const RoastSummarySchema = z.object({
   chargeGrams: z.number().nullable(),
   chargeC: z.number().nullable(),
   roastedGrams: z.number().nullable(),
+  weightNotTaken: z.boolean().optional(),
   dropTempC: z.number().nullable(),
   dryEndSeconds: z.number().nullable(),
   firstCrackSeconds: z.number().nullable(),

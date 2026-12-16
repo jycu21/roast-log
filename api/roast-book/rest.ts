@@ -87,8 +87,8 @@ export const createRoastBookRestHandler = (book: RoastBookRepository) =>
           return new Response(null, { status: 204 });
         }
         if (id !== undefined && part === "roasted-weight" && method === "PUT") {
-          const { roastedGrams, requestId, revision } = await body(SaveRoastedWeightRequestSchema);
-          return json(RoastRecordSchema.parse(await book.saveRoastedWeight(id, roastedGrams, requestId, revision)));
+          const { roastedGrams, requestId, revision, notTaken } = await body(SaveRoastedWeightRequestSchema);
+          return json(RoastRecordSchema.parse(await book.saveRoastedWeight(id, roastedGrams, requestId, revision, notTaken)));
         }
         if (id !== undefined && part === "cupping" && method === "PUT")
           return json(RoastRecordSchema.parse(await book.saveCupping(id, await body(SaveCuppingRequestSchema))));

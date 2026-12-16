@@ -140,6 +140,7 @@ function RecordEditor({
   }));
   const [remaining, setRemaining] = useState(review.mode === "CHANGED");
   const [weightConfirmed, setWeightConfirmed] = useState(false);
+  const [notWeighed, setNotWeighed] = useState(roast.weightNotTaken === true);
   const attempt = useRef<{ input: string; id: string } | null>(null);
   const linked = plan?.revision ?? null;
   const template = asRoasted(start.rows);
@@ -245,7 +246,10 @@ function RecordEditor({
       if (reading.value != null && !reading.controlId)
         return setError(`Pick a control for Reading ${i + 1} under Extra readings.`);
     }
+    const noWeight = read.roasted == null;
+    if (noWeight && !notWeighed && !finishLater) return setError("Enter the roasted weight, or tick No roasted weight taken.");
     const fields: RoastRecordFields = {
+      weightNotTaken: noWeight && notWeighed,
       roastedGrams: read.roasted ?? null, dropTempC: read.dropTemp ?? null, dryEndSeconds: read.dryEnd ?? null,
       firstCrackSeconds: read.firstCrack ?? null, dropSeconds: read.drop ?? null, chargeGrams: read.charge ?? null,
       chargeC: read.chargeC ?? null, dryEndTempC: read.dryBT ?? null, firstCrackTempC: read.fcBT ?? null,
@@ -401,7 +405,12 @@ function RecordEditor({
               <h2 id="weights-title" style={cardTitle}>Weights</h2>
               <div style={{ ...pairGrid, gridTemplateColumns: phone ? pairGrid.gridTemplateColumns : "repeat(3,minmax(0,1fr))" }}>
                 {field("charge", "Green weight · g")}
-                {field("roasted", "Roasted weight · g")}
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {field("roasted", "Roasted weight · g")}
+                  {values.roasted.trim() === "" && <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14 }}>
+                    <input type="checkbox" checked={notWeighed} onChange={e => setNotWeighed(e.target.checked)} /> No roasted weight taken
+                  </label>}
+                </div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <span className="lbl">Weight loss</span>
                   <span style={{ height: 44, display: "flex", alignItems: "center", fontSize: 22, fontWeight: 500 }}>

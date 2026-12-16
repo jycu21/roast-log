@@ -154,6 +154,7 @@ describe("plan, record, and the lot", () => {
     await user.click(screen.getByRole("button", { name: "Add reading" }));
     await user.type(screen.getByLabelText("BT · °C"), "175");
     await user.click(screen.getByRole("button", { name: "Don't know" }));
+    await user.click(screen.getByRole("checkbox", { name: "No roasted weight taken" }));
     await user.click(screen.getByRole("button", { name: "Save roast" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${draft.id}`));
     expect(await call("GET", `/api/roast-records/${draft.id}`)).toMatchObject({
@@ -240,7 +241,7 @@ describe("plan, record, and the lot", () => {
       .toMatchObject({ turningPointSeconds: 58, turningPointTempC: 94, dropTempC: 210, draft: true }));
   });
 
-  it("finishes a roast with no roasted weight and shows it as Not weighed", async () => {
+  it("finishes a roast with no roasted weight only when told none was taken, and shows it as Not weighed", async () => {
     const user = userEvent.setup();
     const { lot, roaster } = await setUp();
     const draft = await call<RoastRecord>("POST", "/api/roast-records", {
@@ -248,8 +249,11 @@ describe("plan, record, and the lot", () => {
     });
     const { router } = renderApp(`/roasts/${draft.id}/record`);
     await user.click(await screen.findByRole("button", { name: "Save roast" }));
+    expect(await screen.findByText("Enter the roasted weight, or tick No roasted weight taken.")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "No roasted weight taken" }));
+    await user.click(screen.getByRole("button", { name: "Save roast" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${draft.id}`));
-    expect(await call<RoastRecord>("GET", `/api/roast-records/${draft.id}`)).toMatchObject({ draft: false, roastedGrams: null });
+    expect(await call<RoastRecord>("GET", `/api/roast-records/${draft.id}`)).toMatchObject({ draft: false, roastedGrams: null, weightNotTaken: true });
     expect(await screen.findByText("Not weighed")).toBeInTheDocument();
 
     await router.navigate({ to: "/" });
@@ -779,6 +783,7 @@ it("records optional crossings and session context without attesting execution",
   await user.type(screen.getByLabelText("Session name"), "test morning");
   await user.type(screen.getByLabelText("Batch no. in session"), "3");
   await user.type(screen.getByLabelText("Time from last drop to this charge · m:ss"), "8:00");
+  await user.click(screen.getByRole("checkbox", { name: "No roasted weight taken" }));
   await user.click(screen.getByRole("button", { name: "Save roast" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${roast.id}`));
   const result = await call<RoastRecord>("GET", "/api/roast-records/" + roast.id);
@@ -808,6 +813,7 @@ it("attributes an individual historical reading to the selected photo without ve
   await user.type(await screen.findByLabelText("First crack BT · °C"), "195");
   await user.click(screen.getByText(/Check numbers against photo/));
   await user.selectOptions(screen.getByLabelText("First crack BT photo review"), "CONFIRMED");
+  await user.click(screen.getByRole("checkbox", { name: "No roasted weight taken" }));
   await user.click(screen.getByRole("button", { name: "Save roast" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${draft.id}`));
   const saved = await call<RoastRecord>("GET", "/api/roast-records/" + draft.id);
@@ -841,6 +847,7 @@ it("blocks unfinished times on both saves and stores Extra readings and long ses
   await user.type(time, "4:05");
   await user.click(screen.getByText("Session · optional"));
   await user.type(screen.getByLabelText("Time from last drop to this charge · m:ss"), "120:09");
+  await user.click(screen.getByRole("checkbox", { name: "No roasted weight taken" }));
   await user.click(screen.getByRole("button", { name: "Save roast" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${roast.id}`));
   expect((await api.roastRecord(roast.id)).evidence).toMatchObject({
