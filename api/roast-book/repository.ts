@@ -1,6 +1,5 @@
 import { createRoasterRepository } from "../roasters/repository";
 import { needsTypedSheet, validateManualSheet, snapshotMachine } from "../../src/entities/run-sheet/manual-sheet";
-import { changedInstructions, conflictsWithSheet } from "../../src/entities/run-sheet/execution";
 import { confirmedTargets } from "../../src/entities/run-sheet/checkpoint-evidence";
 import { sca104Score, restDays } from "../../src/entities/roast-log/maths";
 import {
@@ -25,6 +24,7 @@ import {
   type SheetSourceKind,
 } from "../../src/shared/api/contracts";
 import { sql, type Statement, type Store } from "../store";
+import { checkReview } from "./review";
 
 /** Node creates these; the Worker gets them from migrations 0007, 0009 and 0011. */
 export const ROAST_BOOK_SCHEMA = `
@@ -570,33 +570,14 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       if (previous?.reviewedAt && (!review || revision === undefined))
         throw new RoastBookError("INVALID_ACTION", "Reload to preserve the reviewed execution.");
       const mode = review?.mode ?? "UNKNOWN";
-      if ((mode === "FOLLOWED" || mode === "CHANGED") && (!linked || linked.roastId !== id))
-        throw new RoastBookError("INVALID_ACTION", "Confirm only the linked plan.");
       if (linked) {
         fields.sourceKind = "PLAN";
         fields.sourceRows = linked.rows;
       }
-      const exceptions = conflictsWithSheet(fields.sourceRows, review?.observations ?? []);
-      const edited = fields.rows.length > 0 && changedInstructions(fields.sourceRows, fields.rows);
-      if (review?.observations.some(o => o.stepId && !fields.sourceRows.some(row => row.id === o.stepId)))
-        throw new RoastBookError("INVALID_ACTION", "Choose an instruction on the saved sheet.");
-      if (mode === "FOLLOWED") {
-        if (exceptions) throw new RoastBookError("INVALID_ACTION", "Confirm the remaining instructions using Followed with changes.");
-        if (edited)
-          throw new RoastBookError("INVALID_ACTION", "Review the recorded changes before confirming the plan.");
-        // Cues belong to the sheet. Only observations carry actual intervention times.
-        if (!fields.rows.length) fields.rows = fields.sourceRows.map(row => ({ ...row, why: "" }));
-      }
-      if (mode === "CHANGED") {
-        if (!edited && !exceptions)
-          throw new RoastBookError("INVALID_ACTION", "Record the changed settings or select partial coverage.");
-        if (edited && conflictsWithSheet(fields.rows, review?.observations ?? []))
-          throw new RoastBookError("INVALID_ACTION", "Check the conflicting observation and edited setting.");
-        if (!edited && exceptions) {
-          // Sparse observations stay separate. Never persist a merged plan as actual readings.
-          fields.rows = [];
-        }
-      }
+      const checked = checkReview({ mode, linked: !!linked && linked.roastId === id,
+        sourceRows: fields.sourceRows, rows: fields.rows, observations: review?.observations ?? [] });
+      if ("error" in checked) throw new RoastBookError("INVALID_ACTION", checked.error);
+      fields.rows = checked.rows;
       if (review?.completeManualSheet && (!fields.rows.length || linked || mode !== "PARTIAL"))
         throw new RoastBookError("INVALID_ACTION", "Confirm only a manually entered sheet.");
       const evidence = ExecutionEvidenceSchema.parse({
