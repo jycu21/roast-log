@@ -260,7 +260,7 @@ function RecordRoast({
 
           <section style={sectionStyle}>
             <span className="lbl" style={labelStyle}>Photo of the screen</span>
-            <PhotoPicker files={photos} onChange={setPhotos} />
+            <PhotoPicker files={photos} onChange={setPhotos} camera={phone} />
           </section>
         </div>
 
@@ -403,7 +403,7 @@ function PhoneTable({ table, rows, roaster, setRows, locked }: TableProps) {
             <button type="button" aria-expanded={isOpen} disabled={locked}
               aria-label={`Step at ${btText(row)}${changedSteps(table, [row]).size ? ", changed" : ""}`}
               onClick={() => setOpen(isOpen ? null : { id: row.id, values: valuesAt(rows, index, controls), added: false })}
-              style={{ width: "100%", display: "grid", gridTemplateColumns: `1.3fr repeat(${controls.length}, 1fr)`, alignItems: "center", gap: 4, padding: "12px", border: 0, background: "transparent", fontFamily: "inherit", fontSize: 16, color: "var(--ink)", textAlign: "left", cursor: "pointer" }}>
+              style={{ width: "100%", boxSizing: "border-box", display: "grid", gridTemplateColumns: `1.3fr repeat(${controls.length}, 1fr)`, alignItems: "center", gap: 4, padding: "12px", border: 0, background: "transparent", fontFamily: "inherit", fontSize: 16, color: "var(--ink)", textAlign: "left", cursor: "pointer" }}>
               <Cell label={isDrop(row) ? "Drop" : extra ? "Extra" : null} changed={changedValue(table, row, "bt")} was={tableValue(table, row, "bt")} now={btText(row)} strong />
               {controls.map(c => <Cell key={c.id} changed={!isDrop(row) && changedValue(table, row, c.id)} was={tableValue(table, row, c.id)}
                 now={isDrop(row) ? "" : valueText(row.settings[c.id])} right />)}

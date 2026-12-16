@@ -26,24 +26,30 @@ function Thumb({ file, onRemove }: { file: File; onRemove: () => void }) {
   );
 }
 
-/** Photos of the roaster screen, taken with the camera or picked from the library, before they upload. */
-export function PhotoPicker({ files, onChange }: { files: readonly File[]; onChange: (files: File[]) => void }) {
-  const input = useRef<HTMLInputElement>(null);
+/**
+ * Photos of the roaster screen before they upload. With `camera`, Take photo
+ * opens the camera straight away and From library opens the photo library.
+ */
+export function PhotoPicker({ files, onChange, camera = false }: { files: readonly File[]; onChange: (files: File[]) => void; camera?: boolean }) {
+  const library = useRef<HTMLInputElement>(null);
+  const shoot = useRef<HTMLInputElement>(null);
+  const add = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = [...(event.target.files ?? [])];
+    event.target.value = "";
+    if (picked.length > 0) onChange([...files, ...picked]);
+  };
+  const tile = { width: 96, height: 72, border: "1px dashed #161512", background: "transparent", fontFamily: "inherit", fontSize: 13, fontWeight: 500, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, color: "var(--ink-text)" } as const;
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
       {files.map((file, index) => (
         <Thumb key={`${file.name}-${file.lastModified}-${index}`} file={file} onRemove={() => onChange(files.filter((_, i) => i !== index))} />
       ))}
-      <input ref={input} type="file" accept="image/*" multiple hidden aria-label="Add photo"
-        onChange={(event) => {
-          const picked = [...(event.target.files ?? [])];
-          event.target.value = "";
-          if (picked.length > 0) onChange([...files, ...picked]);
-        }} />
-      <button type="button" onClick={() => input.current?.click()}
-        style={{ width: 96, height: 72, border: "1px dashed #161512", background: "transparent", fontFamily: "inherit", fontSize: 13, fontWeight: 500, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, color: "var(--ink-text)" }}>
-        <CameraIcon />
-        Add photo
+      <input ref={library} type="file" accept="image/*" multiple hidden aria-label="Add photo" onChange={add} />
+      {camera && <input ref={shoot} type="file" accept="image/*" capture="environment" hidden aria-label="Take photo with the camera" onChange={add} />}
+      {camera && <button type="button" onClick={() => shoot.current?.click()} style={tile}><CameraIcon />Take photo</button>}
+      <button type="button" onClick={() => library.current?.click()} style={tile}>
+        {camera ? null : <CameraIcon />}
+        {camera ? "From library" : "Add photo"}
       </button>
     </div>
   );
