@@ -11,6 +11,7 @@ import {
   type AsRoastedRow,
   ExecutionEvidenceSchema,
   type CreateRoastRecordRequest,
+  type LinkStepsRequest,
   type Cupping,
   type LotProfile,
   type Plan,
@@ -717,6 +718,45 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
               roastedGrams, notTaken ? "NOT_TAKEN" : null, JSON.stringify(evidence), id),
           ]);
       }),
+
+    /**
+     * For a roast recorded before tables: says it followed the steps it ran.
+     * Its own steps become a plan for its batch size, locked to it, so it can
+     * be compared with other roasts of that table.
+     */
+    linkSteps: (id: string, request: LinkStepsRequest) => write(request.requestId, ["link", id, request], async () => {
+      const was = await roast(id);
+      if (was.draft) throw new RoastBookError("INVALID_ACTION", "Finish this roast before linking its steps.");
+      if (was.planId || (was.sourceKind !== null && was.sourceKind !== "BLANK"))
+        throw new RoastBookError("INVALID_ACTION", "This roast already has steps it was roasted from.");
+      if (!was.roasterId || was.rows.length === 0) throw new RoastBookError("INVALID_ACTION", "This roast has no steps to link.");
+      const machine = await roasters.get(was.roasterId);
+      const slot = machine.sizes.find(s => s.slotId === request.slotId);
+      if (!slot) throw new RoastBookError("INVALID_ACTION", "This batch size is not on the roast's roaster.");
+      const rows = was.rows.map(({ why: _why, ...row }) => row);
+      const checked = checkReview({ mode: "FOLLOWED", linked: true, sourceRows: rows, rows: was.rows, observations: was.evidence?.observations ?? [] });
+      if ("error" in checked) throw new RoastBookError("INVALID_ACTION", checked.error);
+      const sheet = await context(was.roasterId, {
+        version: 2, slotId: slot.slotId!, objective: null, notes: "", maxDropC: null, experimental: false,
+        configRevision: machine.configRevision!,
+      });
+      const at = now();
+      const evidence = ExecutionEvidenceSchema.parse({
+        ...(was.evidence ?? { version: 1, states: {}, observations: [], dryEndCleared: false, weightReview: false }),
+        mode: "FOLLOWED", plannedChargeC: request.plannedChargeC, planRevision: 0, reviewedAt: at,
+      });
+      const planId = newId("plan");
+      return correction(was, request.revision, at, [
+        sql(`INSERT INTO roast_plans (id, lot_id, roaster_id, grams, planned_for, source_kind, source_roast_id,
+            source_rows_json, charge_c, rows_json, roast_id, updated_at, sheet_json, origin)
+           VALUES (?, ?, ?, ?, NULL, 'ROAST', ?, ?, ?, ?, ?, ?, ?, 'GENERATED')`,
+          planId, was.lotId, was.roasterId, slot.grams, id, JSON.stringify(rows), request.plannedChargeC, JSON.stringify(rows), id, at,
+          JSON.stringify(sheet)),
+        sql(`UPDATE roast_core SET plan_id = ?, sheet_source_kind = 'PLAN', sheet_source_rows_json = ?, as_roasted_rows_json = ?,
+            sheet_json = ?, execution_json = ?, intended_grams = COALESCE(intended_grams, ?) WHERE roast_id = ? AND plan_id IS NULL`,
+          planId, JSON.stringify(rows), JSON.stringify(checked.rows), JSON.stringify(sheet), JSON.stringify(evidence), slot.grams, id),
+      ]);
+    }),
 
     /**
      * Deletes a roast and everything recorded about it. Its charge goes back

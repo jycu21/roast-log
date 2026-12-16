@@ -2374,6 +2374,13 @@ export const SaveRoastedWeightRequestSchema = z.object({
   notTaken: z.boolean().optional(),
 }).refine(r => !(r.notTaken && r.roastedGrams !== null), "Enter a weight or mark it as not taken, not both.");
 
+/** Links a finished roast with no plan to the steps it ran, as followed, for its batch size. */
+export const LinkStepsRequestSchema = z.object({
+  requestId: RequestId.optional(), revision: Revision, slotId: z.string().min(1),
+  plannedChargeC: z.number().finite().nullable(),
+});
+export type LinkStepsRequest = z.infer<typeof LinkStepsRequestSchema>;
+
 export const RoastSummarySchema = z.object({
   realCompleted: z.boolean().optional(),
   sheet: SheetContextSchema.optional(),

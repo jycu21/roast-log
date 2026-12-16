@@ -543,28 +543,29 @@ describe("typed plans and explicit slot identity", () => {
   });
 });
 
+const setUpTable = async () => {
+  const { lot } = await setUp();
+  const m = (await call<Roaster[]>("GET", "/api/roasters")).body.find(r => r.name === "Kaleido M10")!;
+  const machine = (await call<Roaster>("PUT", `/api/roasters/${m.id}/controls`, {
+    controls: m.controls, btProbe: "BT", verified: true, configRevision: m.configRevision,
+  })).body;
+  const [heat, air, drum] = machine.controls.map(c => c.id);
+  const table: RunSheetRow[] = [
+    { id: "charge", time: { kind: "CHARGE" }, stage: "Charge", watchFor: "", settings: { [heat!]: 75, [air!]: 30, [drum!]: 70 } },
+    { id: "160", time: { kind: "BT", probe: "BT", c: 160 }, stage: "Drying", watchFor: "", settings: { [heat!]: 65, [air!]: null, [drum!]: null } },
+    { id: "drop", time: { kind: "BT", probe: "BT", c: 207 }, stage: "Drop", watchFor: "", milestone: "DROP", settings: { [heat!]: null, [air!]: null, [drum!]: null } },
+  ];
+  const roaster = (await call<Roaster>("PUT", `/api/roasters/${m.id}/sizes/833`, { chargeC: 202, rows: table })).body;
+  const slot = roaster.sizes.find(s => s.grams === 833)!;
+  const create = (requestId: string, extra: Partial<CreateRoastRecordRequest> = {}): CreateRoastRecordRequest => ({
+    ...quickOf(lot, roaster, null), chargeGrams: 833, requestId, followed: "TABLE",
+    table: { slotId: slot.slotId!, tableRevision: slot.revision!, configRevision: roaster.configRevision! }, ...extra,
+  });
+  return { lot, roaster, slot, table, heat: heat!, create };
+};
+
 describe("recording from the roaster's table", () => {
   const path = "/api/roast-records";
-  const setUpTable = async () => {
-    const { lot } = await setUp();
-    const m = (await call<Roaster[]>("GET", "/api/roasters")).body.find(r => r.name === "Kaleido M10")!;
-    const machine = (await call<Roaster>("PUT", `/api/roasters/${m.id}/controls`, {
-      controls: m.controls, btProbe: "BT", verified: true, configRevision: m.configRevision,
-    })).body;
-    const [heat, air, drum] = machine.controls.map(c => c.id);
-    const table: RunSheetRow[] = [
-      { id: "charge", time: { kind: "CHARGE" }, stage: "Charge", watchFor: "", settings: { [heat!]: 75, [air!]: 30, [drum!]: 70 } },
-      { id: "160", time: { kind: "BT", probe: "BT", c: 160 }, stage: "Drying", watchFor: "", settings: { [heat!]: 65, [air!]: null, [drum!]: null } },
-      { id: "drop", time: { kind: "BT", probe: "BT", c: 207 }, stage: "Drop", watchFor: "", milestone: "DROP", settings: { [heat!]: null, [air!]: null, [drum!]: null } },
-    ];
-    const roaster = (await call<Roaster>("PUT", `/api/roasters/${m.id}/sizes/833`, { chargeC: 202, rows: table })).body;
-    const slot = roaster.sizes.find(s => s.grams === 833)!;
-    const create = (requestId: string, extra: Partial<CreateRoastRecordRequest> = {}): CreateRoastRecordRequest => ({
-      ...quickOf(lot, roaster, null), chargeGrams: 833, requestId, followed: "TABLE",
-      table: { slotId: slot.slotId!, tableRevision: slot.revision!, configRevision: roaster.configRevision! }, ...extra,
-    });
-    return { lot, roaster, slot, table, heat: heat!, create };
-  };
 
   it("copies the table into a plan locked to each batch, so repeat batches compare with no extra input", async () => {
     const { lot, table, slot, create } = await setUpTable();
@@ -617,6 +618,50 @@ describe("recording from the roaster's table", () => {
     const roast = (await call<RoastRecord>("POST", path, create("d1"))).body;
     expect((await app.handle(new Request(`http://local${path}/${roast.id}`, { method: "DELETE" }))).status).toBe(204);
     expect((await call("GET", `/api/plans/${roast.planId}`)).status).toBe(404);
+  });
+});
+
+describe("linking an older roast to the steps it ran", () => {
+  const path = "/api/roast-records";
+  const older = async () => {
+    const { lot, roaster, slot, table } = await setUpTable();
+    const make = async () => {
+      const draft = (await call<RoastRecord>("POST", path, { ...quickOf(lot, roaster, null), chargeGrams: 833 })).body;
+      return (await call<RoastRecord>("PUT", `${path}/${draft.id}`, {
+        ...fieldsOf(null), chargeGrams: 833, roastedGrams: 720, chargeC: 202, sourceKind: "BLANK", sourceRows: [],
+        rows: table.map(r => ({ ...r, why: "" })), revision: draft.revision,
+        review: { mode: "PARTIAL", states: { chargeGrams: "CONFIRMED", roastedGrams: "CONFIRMED" }, observations: [] },
+      })).body;
+    };
+    return { lot, roaster, slot, table, make };
+  };
+  const link = (roast: RoastRecord, slotId: string, extra: object = {}) =>
+    call<RoastRecord>("PUT", `${path}/${roast.id}/link-steps`, { slotId, plannedChargeC: 202, revision: roast.revision ?? 0, ...extra });
+
+  it("makes two older roasts of the same steps comparable", async () => {
+    const { slot, table, make } = await older();
+    const [a, b] = [await make(), await make()];
+    expect(repeats([a, b])).toEqual([]);
+    const linked = [(await link(a, slot.slotId!)).body, (await link(b, slot.slotId!)).body];
+    expect(linked[0]).toMatchObject({
+      sourceKind: "PLAN", sourceRows: table, rows: table.map(r => ({ ...r, why: "" })), roastedGrams: 720, notes: a.notes,
+      sheet: { slotId: slot.slotId }, evidence: { mode: "FOLLOWED", plannedChargeC: 202, planRevision: 0, states: { roastedGrams: "CONFIRMED" } },
+    });
+    expect(repeats(linked).map(r => r.id)).toEqual([a.id, b.id]);
+    expect((await call<Plan>("GET", `/api/plans/${linked[0]!.planId}`)).body).toMatchObject({ origin: "GENERATED", roastId: a.id, rows: table });
+    expect((await call<{ plans: Plan[] }>("GET", "/api/plans")).body.plans).toEqual([]);
+  });
+
+  it("refuses a roast that already has steps, a draft, a stale revision and another roaster's size", async () => {
+    const { lot, roaster, slot, make } = await older();
+    const a = await make();
+    expect((await link(a, slot.slotId!, { revision: a.revision! + 1 })).status).toBe(409);
+    expect((await link(a, "no-such-size")).status).toBe(409);
+    const done = (await link(a, slot.slotId!)).body;
+    expect((await link(done, slot.slotId!)).status).toBe(409);
+    const draft = (await call<RoastRecord>("POST", path, { ...quickOf(lot, roaster, null), requestId: "link-draft" })).body;
+    expect(draft.draft).toBe(true);
+    expect((await link(draft, slot.slotId!)).status).toBe(409);
   });
 });
 

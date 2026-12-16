@@ -13,6 +13,7 @@ import {
   SaveNextRoastRequestSchema,
   SaveRoastRecordRequestSchema,
   SaveRoastedWeightRequestSchema,
+  LinkStepsRequestSchema,
 } from "../../src/shared/api/contracts";
 import { RoastBookError, type RoastBookRepository } from "./repository";
 
@@ -37,7 +38,7 @@ export const guardRecordWrites = (store: Store, handler: (request: Request) => P
   };
 
 const PLANS = /^\/api\/plans(?:\/([^/]+))?$/;
-const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|next-roast|profile|roasted-weight))?)?$/;
+const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|next-roast|profile|roasted-weight|link-steps))?)?$/;
 
 export const createRoastBookRestHandler = (book: RoastBookRepository) =>
   async (request: Request): Promise<Response> => {
@@ -90,6 +91,8 @@ export const createRoastBookRestHandler = (book: RoastBookRepository) =>
           const { roastedGrams, requestId, revision, notTaken } = await body(SaveRoastedWeightRequestSchema);
           return json(RoastRecordSchema.parse(await book.saveRoastedWeight(id, roastedGrams, requestId, revision, notTaken)));
         }
+        if (id !== undefined && part === "link-steps" && method === "PUT")
+          return json(RoastRecordSchema.parse(await book.linkSteps(id, await body(LinkStepsRequestSchema))));
         if (id !== undefined && part === "cupping" && method === "PUT")
           return json(RoastRecordSchema.parse(await book.saveCupping(id, await body(SaveCuppingRequestSchema))));
         if (id !== undefined && part === "next-roast" && method === "PUT")
