@@ -109,6 +109,44 @@ describe("Record roast", () => {
     expect(within(strip).queryByText("R-001")).toBeNull();
   });
 
+  it("keeps Not sure when the next save first asks for the last batch's weight", async () => {
+    const user = userEvent.setup();
+    await setUp();
+    renderApp("/record");
+    await user.click(await screen.findByRole("button", { name: "Save R-001" }));
+    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Not sure what was followed · check at end of day" }));
+    await user.click(screen.getByRole("button", { name: "Still cooling" }));
+    expect(await screen.findByText("R-002 saved. Next batch is ready.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Not sure what was followed · check at end of day" }));
+    await user.type(screen.getByRole("textbox", { name: "Roasted weight of R-002 · g" }), "720");
+    await user.click(screen.getByRole("button", { name: "Save weight and R-003" }));
+    expect(await screen.findByText("R-003 saved. Next batch is ready.")).toBeInTheDocument();
+    const byNumber = Object.fromEntries((await drafts()).map(d => [d.number, d]));
+    expect(byNumber["R-002"]!.evidence?.mode).toBe("UNKNOWN");
+    expect(byNumber["R-003"]!.evidence?.mode).toBe("UNKNOWN");
+  });
+
+  it("flags a green weight that differs from the table, so it isn't compared with the table's batches", async () => {
+    const user = userEvent.setup();
+    await setUp();
+    renderApp("/record");
+    const green = await screen.findByLabelText("Green in · g");
+    await user.clear(green);
+    await user.type(green, "900");
+    expect(screen.getByText(/The table is for 833 g\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save R-001" }));
+    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    const [saved] = await drafts();
+    expect(saved).toMatchObject({ chargeGrams: 900, evidence: { mode: "FOLLOWED", weightReview: true } });
+    const page = renderApp(`/roasts/${saved!.id}/record`);
+    await user.click(await screen.findByRole("checkbox", { name: /You charged 900 g, but the plan is for 833 g/ }));
+    await user.type(screen.getByLabelText("Roasted weight · g"), "770");
+    await user.click(screen.getByRole("button", { name: "Save roast" }));
+    await waitFor(async () => expect((await record(saved!.id)).evidence?.weightReview).toBe(false));
+    page.unmount();
+  });
+
   it("keeps a batch saved when its photo fails, and sends the photo again without a second batch", async () => {
     const user = userEvent.setup();
     await setUp();

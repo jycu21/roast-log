@@ -99,7 +99,7 @@ function RecordRoast({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const [stillCooling, setStillCooling] = useState<ReadonlySet<string>>(new Set());
-  const [asking, setAsking] = useState<{ roast: RoastSummary; grams: string; error: string | null } | null>(null);
+  const [asking, setAsking] = useState<{ roast: RoastSummary; grams: string; error: string | null; unsure: boolean } | null>(null);
   const attempt = useRef<{ input: string; request: CreateRoastRecordRequest } | null>(null);
   const busy = useRef(false);
 
@@ -138,7 +138,7 @@ function RecordRoast({
     const out = roasted.trim() === "" ? null : parseGrams(roasted);
     if (roasted.trim() !== "" && out === null) return setError("Enter the roasted weight in grams, or leave it for later.");
     const waiting = toWeigh.find(d => !stillCooling.has(d.id));
-    if (weighFirst && savedId === null && waiting) return setAsking({ roast: waiting, grams: "", error: null });
+    if (weighFirst && savedId === null && waiting) return setAsking({ roast: waiting, grams: "", error: null, unsure });
     if (busy.current) return;
     busy.current = true;
     setSaving(true);
@@ -255,6 +255,8 @@ function RecordRoast({
             <span style={{ ...helperStyle, gridColumn: "1 / -1" }}>
               {roasted.trim() === "" ? "Leave roasted out empty while it cools. The next save asks for it." : `Weight loss ${lossText(lossOf(valid, parseGrams(roasted)))}`}
               {after === null ? "" : ` Stock after this roast: ${after}.`}
+              {source?.kind === "TABLE" && valid !== null && valid !== source.size.grams &&
+                ` The table is for ${source.size.grams} g. This roast is saved with a weight check and isn't compared with ${source.size.grams} g batches until you confirm the weight on its page.`}
             </span>
           </section>
 
@@ -300,12 +302,12 @@ function RecordRoast({
               return setAsking({ ...asking, error: message(reason, "Weight didn't save. Try again, or choose Still cooling.") });
             }
             setAsking(null);
-            void save(false, false);
+            void save(asking.unsure, false);
           }}>Save weight and {number}</button>
           <button type="button" className="btn2" disabled={saving} onClick={() => {
             setStillCooling(new Set([...stillCooling, asking.roast.id]));
             setAsking(null);
-            void save(false, false);
+            void save(asking.unsure, false);
           }}>Still cooling</button>
         </div>
       </section>}

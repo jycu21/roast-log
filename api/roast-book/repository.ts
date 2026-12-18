@@ -586,7 +586,8 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       const evidence = ExecutionEvidenceSchema.parse({
         version: 1, mode, states: { chargeGrams: "CONFIRMED", ...(roasted === null ? {} : { roastedGrams: "CONFIRMED" }) },
         observations: [], plannedChargeC: from?.chargeC ?? null, planRevision: from?.revision ?? null,
-        reviewedAt: mode === "UNKNOWN" ? null : at, weightReview: false, dryEndCleared: false,
+        reviewedAt: mode === "UNKNOWN" ? null : at, dryEndCleared: false,
+        weightReview: !!from && from.grams !== request.chargeGrams && !request.confirmWeightDifference,
       });
       return {
         id,
