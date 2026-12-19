@@ -150,7 +150,7 @@ describe("Cloudflare runtime roast book", () => {
       sweetnessWords: "", mainTastes: [], mouthfeel: [], verdict: null, overallImpression: "", nextRoast: "",
     });
     expect(cupped.body).toMatchObject({ score: 87 });
-    expect((await call("PUT", `/api/roast-records/${roast.id}/profile`)).body).toMatchObject({ savedAsProfile: true });
+    expect((await call("PUT", `/api/roast-records/${roast.id}/profile`, { name: "V4.3" })).body).toMatchObject({ savedAsProfile: true, profileName: "V4.3" });
     const next = await call("POST", "/api/plans", {
       lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: null, sourceKind: "ROAST", sourceRoastId: roast.id,
       sourceRows: sheet, chargeC: 214, rows: sheet,

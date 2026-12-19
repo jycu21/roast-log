@@ -335,8 +335,12 @@ export const api = {
       body: JSON.stringify({ nextRoast }),
     }),
 
-  saveAsProfile: (roastId: string) =>
-    request(`/roast-records/${encodeURIComponent(roastId)}/profile`, RoastRecordSchema, { method: "PUT" }),
+  saveAsProfile: (roastId: string, name: string) =>
+    request(`/roast-records/${encodeURIComponent(roastId)}/profile`, RoastRecordSchema, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    }),
 
   lotProfiles: async (lotId: string) =>
     (await request(`/lot-profiles?lotId=${encodeURIComponent(lotId)}`, LotProfileListSchema)).profiles,

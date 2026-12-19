@@ -442,7 +442,7 @@ function RecordEditor({
       <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <section aria-labelledby="how-title" className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <h2 id="how-title" style={cardTitle}>How you roasted it</h2>
-          <ScheduleReview plain mode={review.mode} revision={linked} conflict={differs || exceptions}
+          <ScheduleReview plain mode={review.mode} revision={linked} name={roast.planName ?? null} conflict={differs || exceptions}
             choose={mode => {
               if (mode === review.mode) return;
               setReview(r => ({ ...r, mode, completeManualSheet: false }));

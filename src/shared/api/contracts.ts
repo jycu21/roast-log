@@ -2196,6 +2196,8 @@ export const PlanSchema = PlanFieldsObjectSchema.extend({
   id: z.string(),
   /** GENERATED: copied from a roaster's table when a roast was recorded from it. */
   origin: z.enum(["USER", "GENERATED"]).optional(),
+  /** A plan copied from a saved profile carries its name. */
+  name: z.string().nullable().optional(),
   /** Set once the roast is recorded; the plan is locked from then on. */
   roastId: z.string().nullable(),
   updatedAt: z.string(),
@@ -2343,6 +2345,8 @@ export type Followed = z.infer<typeof FollowedSchema>;
 export const CreateRoastRecordRequestSchema = z.object({
   /** Record from the roaster's table for this batch size, instead of a plan. */
   table: z.object({ slotId: z.string().min(1), tableRevision: Revision, configRevision: Revision }).optional(),
+  /** Record from the coffee's saved profile, by the roast it was saved from. */
+  profile: z.object({ roastId: z.string().min(1) }).optional(),
   followed: FollowedSchema.optional(),
   /** The table as roasted, when followed is CHANGED. */
   rows: z.array(AsRoastedRowSchema).optional(),
@@ -2421,6 +2425,10 @@ export const RoastSummarySchema = z.object({
   nextRoast: z.string().nullable(),
   photoId: z.string().nullable(),
   savedAsProfile: z.boolean(),
+  /** The name it is saved under as a profile. */
+  profileName: z.string().nullable().optional(),
+  /** The profile it was recorded from. */
+  planName: z.string().nullable().optional(),
 });
 export type RoastSummary = z.infer<typeof RoastSummarySchema>;
 
@@ -2434,7 +2442,10 @@ export const RoastRecordSchema = RoastSummarySchema.extend({
 });
 export type RoastRecord = z.infer<typeof RoastRecordSchema>;
 
+export const SaveProfileRequestSchema = z.object({ name: z.string().trim().min(1, "Name the profile.").max(40) });
+
 export const LotProfileSchema = z.object({
+  name: z.string(),
   lotId: z.string(),
   roasterId: z.string(),
   grams: GramsSchema,

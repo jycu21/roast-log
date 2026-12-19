@@ -128,10 +128,7 @@ function RoastView({
   const sameBatch = lotRoasts.filter(r => inBatch(roast, r));
   const planSearch = { lotId: roast.lotId, ...(roast.chargeGrams === null ? {} : { grams: roast.chargeGrams }), ...(roast.roasterId === null ? {} : { roasterId: roast.roasterId }) };
   const profileButton = (primary: boolean) => (
-    <button type="button" className={primary ? "btn" : "btn2"} disabled={roast.savedAsProfile} style={primary ? { alignSelf: "flex-start" } : undefined}
-      onClick={() => void run(() => api.saveAsProfile(roast.id))}>
-      {roast.savedAsProfile ? "Saved as profile" : "Save as profile"}
-    </button>
+    <ProfileSave roast={roast} primary={primary} save={(name) => run(() => api.saveAsProfile(roast.id, name))} />
   );
 
   return (
@@ -376,5 +373,38 @@ function Result({ label, value, note }: { label: string; value: string; note: st
       <span style={{ fontSize: 26, fontWeight: 500 }}>{value}</span>
       {note === null ? null : <span style={{ fontSize: 12, color: "var(--muted)" }}>{note}</span>}
     </div>
+  );
+}
+
+/** Save as profile, with a name such as V4.3 that Record roast and the roast log show. */
+function ProfileSave({ roast, primary, save }: { roast: RoastRecord; primary: boolean; save: (name: string) => Promise<void> }) {
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const [missing, setMissing] = useState(false);
+  const grams = roast.sheet?.nominalGrams ?? roast.intendedGrams ?? roast.chargeGrams;
+  const id = `profile-name-${primary ? "a" : "b"}`;
+  if (roast.savedAsProfile)
+    return <button type="button" className={primary ? "btn" : "btn2"} disabled style={primary ? { alignSelf: "flex-start" } : undefined}>
+      Saved as {roast.profileName ?? "profile"}
+    </button>;
+  if (!naming)
+    return <button type="button" className={primary ? "btn" : "btn2"} style={primary ? { alignSelf: "flex-start" } : undefined}
+      onClick={() => setNaming(true)}>Save as profile</button>;
+  return (
+    <form style={{ display: "flex", flexDirection: "column", gap: 6, alignSelf: "flex-start" }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (name.trim() === "") return setMissing(true);
+        void save(name.trim());
+      }}>
+      <label htmlFor={id} className="lbl">Profile name</label>
+      <div style={{ display: "flex", gap: 8 }}>
+        <input id={id} className="in" value={name} maxLength={40} autoFocus aria-describedby={`${id}-for`}
+          onChange={(event) => { setName(event.target.value); setMissing(false); }} style={{ width: 180 }} />
+        <button type="submit" className="btn">Save profile</button>
+      </div>
+      <small id={`${id}-for`} style={{ color: "var(--muted)" }}>For {roast.lotTitle}{grams == null ? "" : ` at ${grams} g`}</small>
+      {missing && <small role="alert">Name the profile.</small>}
+    </form>
   );
 }

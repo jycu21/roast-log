@@ -106,7 +106,14 @@ describe("the roast page", () => {
     await waitFor(async () => expect((await call<RoastRecord>("GET", `/api/roast-records/${first.id}`)).nextRoast).toBe("Drop 10 s later."));
 
     await user.click(screen.getAllByRole("button", { name: "Save as profile" })[0]!);
-    expect((await screen.findAllByRole("button", { name: "Saved as profile" }))[0]).toBeDisabled();
+    const name = screen.getByRole("textbox", { name: "Profile name" });
+    expect(name).toHaveAccessibleDescription(/^For .+ at 1000 g$/);
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Name the profile.");
+    await user.type(name, "V4.3");
+    await user.click(screen.getByRole("button", { name: "Save profile" }));
+    expect((await screen.findAllByRole("button", { name: "Saved as V4.3" }))[0]).toBeDisabled();
+    expect((await call<RoastRecord>("GET", `/api/roast-records/${first.id}`)).profileName).toBe("V4.3");
   });
 
   it("draws the settings along rising BT when the steps start at a BT", async () => {
@@ -120,6 +127,25 @@ describe("the roast page", () => {
     expect(within(graph).getByText("DROP 6:35")).toBeInTheDocument();
     expect(screen.getByText("Along BT, not time. Development 0:11 · BT rose 2 °C from first crack to drop.")).toBeInTheDocument();
     expect(screen.queryByText(/No graph for this roast/)).not.toBeInTheDocument();
+  });
+
+  it("names the profile a roast was recorded from in the roast log", async () => {
+    const source = await btRoast();
+    await call("PUT", `/api/roast-records/${source.id}/profile`, { name: "V4.3" });
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: source.lotId, roasterId: source.roasterId, chargeGrams: 500, roastDate: "2026-12-13", roastedAt: "2026-12-13T10:00:00Z",
+      profile: { roastId: source.id }, followed: "TABLE",
+    });
+    const plan = await call<RoastRecord>("GET", `/api/roast-records/${draft.id}`);
+    const done = await call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
+      roastedGrams: 437, chargeGrams: 500, chargeC: 196, dryEndSeconds: 230, firstCrackSeconds: 380, dropSeconds: 392, dropTempC: 201,
+      colour: { bean: null, ground: null }, sourceKind: "PLAN", sourceRows: plan.sourceRows, rows: [], notes: "", finish: true,
+      revision: plan.revision, review: { mode: "FOLLOWED", states: {}, observations: [] },
+    });
+    expect(done).toMatchObject({ draft: false, planName: "V4.3" });
+    renderApp("/");
+    const row = (await screen.findAllByText(plan.number)).map((el) => el.closest("tr")).find(Boolean)!;
+    expect(within(row).getByText("V4.3")).toBeInTheDocument();
   });
 
   it("lays the steps out across, one row a setting, with kept values in grey", async () => {

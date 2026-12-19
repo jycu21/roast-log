@@ -10,8 +10,10 @@ const choices: Record<ExecutionMode, string> = {
   UNKNOWN: "Not recorded",
 };
 
-export function ScheduleReview({ mode, choose, revision, conflict, plain = false }: {
+export function ScheduleReview({ mode, choose, revision, name = null, conflict, plain = false }: {
   mode: ExecutionMode;
+  /** The saved profile the roast was recorded from, such as V4.3. */
+  name?: string | null;
   choose: (mode: ExecutionMode) => void;
   revision: number | null;
   conflict: boolean;
@@ -19,7 +21,7 @@ export function ScheduleReview({ mode, choose, revision, conflict, plain = false
   plain?: boolean;
 }) {
   return <section className={plain ? undefined : "card"} aria-label="Did you follow the plan">
-    <strong>{revision === null ? "Settings you used" : `Did you follow plan v${revision}?`}</strong>
+    <strong>{revision === null ? "Settings you used" : `Did you follow ${name ?? `plan v${revision}`}?`}</strong>
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBlock: 10 }}>
       {(Object.keys(choices) as ExecutionMode[]).map(key =>
         revision === null && (key === "FOLLOWED" || key === "CHANGED") ? null :

@@ -4,6 +4,7 @@ import {
   ApiErrorSchema,
   CreateRoastRecordRequestSchema,
   LotProfileListSchema,
+  SaveProfileRequestSchema,
   PlanFieldsSchema,
   PlanListSchema,
   PlanSchema,
@@ -97,7 +98,8 @@ export const createRoastBookRestHandler = (book: RoastBookRepository) =>
           return json(RoastRecordSchema.parse(await book.saveCupping(id, await body(SaveCuppingRequestSchema))));
         if (id !== undefined && part === "next-roast" && method === "PUT")
           return json(RoastRecordSchema.parse(await book.saveNextRoast(id, (await body(SaveNextRoastRequestSchema)).nextRoast)));
-        if (id !== undefined && part === "profile" && method === "PUT") return json(RoastRecordSchema.parse(await book.saveProfile(id)));
+        if (id !== undefined && part === "profile" && method === "PUT")
+          return json(RoastRecordSchema.parse(await book.saveProfile(id, (await body(SaveProfileRequestSchema)).name)));
       }
       return refuse(405, "INVALID_REQUEST", `${method} is not allowed here.`);
     } catch (error) {

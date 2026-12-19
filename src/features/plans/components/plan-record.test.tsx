@@ -454,7 +454,7 @@ describe("plan, record, and the lot", () => {
       roastedGrams: 862, dropTempC: 201, dryEndSeconds: 290, firstCrackSeconds: 520, dropSeconds: 590, chargeGrams: 1000, chargeC: 214,
       colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [], rows: [], notes: "", finish: true,
     });
-    await call("PUT", `/api/roast-records/${roast.id}/profile`);
+    await call("PUT", `/api/roast-records/${roast.id}/profile`, { name: "V4.3" });
 
     renderApp(`/green-lots/${lot.id}`);
     expect(await screen.findByRole("heading", { level: 1, name: /Rwanda Inzovu Peaberry/ })).toBeInTheDocument();
@@ -463,6 +463,7 @@ describe("plan, record, and the lot", () => {
     expect(screen.getByText("10.0 kg received · 1.0 kg roasted")).toBeInTheDocument();
     expect(screen.getByText("14 Oct 2026")).toBeInTheDocument();
     expect(screen.getAllByText("Not recorded")).toHaveLength(4);
+    expect(screen.getByText("V4.3")).toBeInTheDocument();
     expect(screen.getByText("FROM R-001")).toBeInTheDocument();
     expect(screen.queryByText(/No saved profile yet/)).not.toBeInTheDocument();
     expect(screen.queryByText("800 g")).not.toBeInTheDocument();

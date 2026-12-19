@@ -32,7 +32,7 @@ const roaster: Roaster = {
   id: "m10", name: "Kaleido M10", lastUsedAt: null, controls: [],
   sizes: [{ grams: 1000, chargeC: 210, rows: sheet }, { grams: 800, chargeC: null, rows: null }],
 };
-const profile = { lotId: "l", roasterId: "m10", grams: 1000, roastId: "r", roastNumber: "R-039", chargeC: 214, rows: sheet, firstCrackSeconds: null, dropSeconds: null } satisfies LotProfile;
+const profile = { name: "R-039", lotId: "l", roasterId: "m10", grams: 1000, roastId: "r", roastNumber: "R-039", chargeC: 214, rows: sheet, firstCrackSeconds: null, dropSeconds: null } satisfies LotProfile;
 
 describe("plan sources", () => {
   it("offers the lot profile, then the machine default, then a blank sheet", () => {

@@ -113,6 +113,7 @@ export function LotPage({ lotId }: { lotId: string }) {
               const grams = profile.grams;
               return (
                 <div key={`${profile.roasterId}:${grams}`} className="grain" style={{ background: "var(--lime-soft)", color: "var(--ink)", padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
+                  <span style={{ fontSize: 18, fontWeight: 600 }}>{profile.name}</span>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                     <span style={{ fontSize: 32, fontWeight: 500, color: "var(--ink-text)" }}>
                       {grams} g{manyRoasters ? <span style={{ fontSize: 14, marginLeft: 8 }}>{roasterName(profile.roasterId)}</span> : null}

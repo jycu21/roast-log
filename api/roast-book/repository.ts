@@ -130,10 +130,12 @@ interface PlanRow {
   roast_id: string | null;
   updated_at: string;
   origin: "USER" | "GENERATED";
+  name?: string | null;
 }
 
 const toPlan = (row: PlanRow): Plan => ({
   origin: row.origin,
+  name: row.name ?? null,
   sheet: row.sheet_json ? SheetContextSchema.parse(JSON.parse(row.sheet_json)) : undefined,
   revision: row.revision,
   id: row.id,
@@ -185,6 +187,8 @@ interface RoastRow {
   next_roast: string | null;
   photo_id: string | null;
   saved: number;
+  profile_name: string | null;
+  plan_name: string | null;
   plan_id: string | null;
   sheet_source_kind: SheetSourceKind | null;
   sheet_source_rows_json: string | null;
@@ -219,6 +223,8 @@ const SELECT_ROAST = `
     (SELECT a.id FROM roast_attachments a WHERE a.roast_id = rc.roast_id AND a.kind = 'CURVE_SCREENSHOT'
       ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS photo_id,
     EXISTS (SELECT 1 FROM lot_profiles p WHERE p.roast_id = rc.roast_id) AS saved,
+    (SELECT p.name FROM lot_profiles p WHERE p.roast_id = rc.roast_id LIMIT 1) AS profile_name,
+    (SELECT pl.name FROM roast_plans pl WHERE pl.id = rc.plan_id) AS plan_name,
     rc.plan_id, rc.sheet_source_kind, rc.sheet_source_rows_json, rc.as_roasted_rows_json
   FROM roast_core rc
   JOIN roasts r ON r.id = rc.roast_id
@@ -283,6 +289,9 @@ const toSummary = (row: RoastRow): RoastSummary => {
     nextRoast: row.next_roast,
     photoId: row.photo_id,
     savedAsProfile: row.saved === 1,
+    // Profiles saved before they had names go by their roast.
+    profileName: row.saved === 1 ? row.profile_name ?? roastNumber(row.batch) : null,
+    planName: row.plan_name ?? null,
   };
 };
 
@@ -467,6 +476,29 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
     };
   };
 
+  /** The coffee's saved profile, copied into a plan locked to the roast recorded from it. */
+  const profilePlan = async (request: CreateRoastRecordRequest, roastId: string, at: string): Promise<Plan> => {
+    const saved = await store.first<{ grams: number; name: string | null }>(sql(
+      "SELECT grams, name FROM lot_profiles WHERE roast_id = ? AND lot_id = ? AND roaster_id = ?", roastId, request.lotId, request.roasterId));
+    if (!saved) throw new RoastBookError("INVALID_ACTION", "That profile is gone or is for another coffee or roaster. Reload.");
+    const from = await roast(roastId);
+    const rows = withoutWhy(from.rows);
+    // The charge it was roasted at, else the one it was planned at.
+    const chargeC = from.chargeC ?? from.evidence?.plannedChargeC ?? null;
+    const machine = await roasters.get(request.roasterId);
+    const slotId = machine.sizes.find(s => s.grams === saved.grams)?.slotId ?? null;
+    const sheet = needsTypedSheet(rows) ? await context(request.roasterId, {
+      version: 2, slotId, objective: null, notes: "", maxDropC: null, experimental: false, configRevision: machine.configRevision!,
+    }) : undefined;
+    const { errors } = sheet ? validateManualSheet(sheet.machine, rows, chargeC, null) : { errors: [] };
+    if (errors.length) throw new RoastBookError("INVALID_ACTION", `The profile no longer fits the roaster's controls. ${errors.join(" ")}`);
+    return {
+      id: newId("plan"), origin: "GENERATED", name: saved.name ?? from.number, revision: 0, lotId: request.lotId,
+      roasterId: request.roasterId, grams: saved.grams, plannedFor: null, sourceKind: "PROFILE", sourceRoastId: roastId,
+      sourceRows: rows, chargeC, rows, roastId: null, updatedAt: at, sheet,
+    };
+  };
+
   const planSheet = async (fields: PlanFields) => {
     if (!fields.sheet) {
       if (needsTypedSheet(fields.rows)) throw new RoastBookError("INVALID_ACTION", "Include the manual sheet and controller revision.");
@@ -546,10 +578,11 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
      */
     createRoast: (request: CreateRoastRecordRequest) => write(request.requestId, ["create", request], async () => {
       await requireLotAndRoaster(request.lotId, request.roasterId);
-      if (request.table && request.planId !== null)
-        throw new RoastBookError("INVALID_ACTION", "Record from the table or from a plan, not both.");
+      if ([request.table, request.profile, request.planId].filter(source => source != null).length > 1)
+        throw new RoastBookError("INVALID_ACTION", "Record from one of the table, a profile or a plan.");
       const at = now();
-      const generated = request.table ? await tablePlan(request, request.table, at) : null;
+      const generated = request.table ? await tablePlan(request, request.table, at)
+        : request.profile ? await profilePlan(request, request.profile.roastId, at) : null;
       const from = generated ?? (request.planId === null ? null : await plan(request.planId));
       if (from && !generated) {
         if (from.roastId || from.lotId !== request.lotId || from.roasterId !== request.roasterId ||
@@ -592,9 +625,10 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       return {
         id,
         guard: generated
-          ? sql(`EXISTS (SELECT 1 FROM machine_batch_sizes WHERE slot_id = ? AND revision = ?)
+          ? request.table ? sql(`EXISTS (SELECT 1 FROM machine_batch_sizes WHERE slot_id = ? AND revision = ?)
               AND EXISTS (SELECT 1 FROM machines WHERE id = ? AND config_revision = ?)`,
-            request.table!.slotId, request.table!.tableRevision, request.roasterId, request.table!.configRevision)
+            request.table.slotId, request.table.tableRevision, request.roasterId, request.table.configRevision)
+            : sql("EXISTS (SELECT 1 FROM lot_profiles WHERE roast_id = ?)", request.profile!.roastId)
           : from ? sql("EXISTS (SELECT 1 FROM roast_plans WHERE id = ? AND roast_id = ? AND revision = ?)",
             from.id, id, from.revision!) : sql("1"),
         statements: [
@@ -612,10 +646,11 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
           sql("INSERT INTO empirical_roasts (roast_id, source_classification, execution, corrections_json) VALUES (?, 'MANUALLY_ATTESTED_REAL', NULL, '[]')", id),
           ...(generated ? [sql(
             `INSERT INTO roast_plans (id, lot_id, roaster_id, grams, planned_for, source_kind, source_roast_id,
-              source_rows_json, charge_c, rows_json, roast_id, updated_at, sheet_json, origin)
-             VALUES (?, ?, ?, ?, NULL, 'DEFAULT', NULL, ?, ?, ?, ?, ?, ?, 'GENERATED')`,
-            generated.id, request.lotId, request.roasterId, generated.grams, JSON.stringify(generated.rows), generated.chargeC,
-            JSON.stringify(generated.rows), id, at, JSON.stringify(generated.sheet),
+              source_rows_json, charge_c, rows_json, roast_id, updated_at, sheet_json, origin, name)
+             VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 'GENERATED', ?)`,
+            generated.id, request.lotId, request.roasterId, generated.grams, generated.sourceKind, generated.sourceRoastId,
+            JSON.stringify(generated.rows), generated.chargeC, JSON.stringify(generated.rows), id, at,
+            generated.sheet ? JSON.stringify(generated.sheet) : null, generated.name ?? null,
           )] : from ? [sql("UPDATE roast_plans SET roast_id = ?, updated_at = ? WHERE id = ? AND roast_id IS NULL AND revision = ?",
             id, at, from.id, from.revision!)] : []),
           sql("UPDATE machines SET last_used_at = ? WHERE id = ?", at, request.roasterId),
@@ -823,33 +858,34 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
     },
 
     /** One profile per lot, roaster and batch size: saving another replaces it. */
-    saveProfile: async (id: string): Promise<RoastRecord> => {
+    saveProfile: async (id: string, name: string): Promise<RoastRecord> => {
       const was = await roast(id);
       if (was.roasterId === null || was.chargeGrams === null)
         throw new RoastBookError("INVALID_ACTION", "Enter the charge weight before saving this roast as a profile.");
       // Keyed by the batch size the roast was made for, so 833.4 g on the scale stays an 833 g profile.
       const grams = was.sheet?.nominalGrams ?? was.intendedGrams ?? was.chargeGrams;
       await store.batch([sql(
-        `INSERT INTO lot_profiles (lot_id, roaster_id, grams, roast_id) VALUES (?, ?, ?, ?)
-         ON CONFLICT (lot_id, roaster_id, grams) DO UPDATE SET roast_id = excluded.roast_id`,
-        was.lotId, was.roasterId, grams, id,
+        `INSERT INTO lot_profiles (lot_id, roaster_id, grams, roast_id, name) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (lot_id, roaster_id, grams) DO UPDATE SET roast_id = excluded.roast_id, name = excluded.name`,
+        was.lotId, was.roasterId, grams, id, name,
       )]);
       return roast(id);
     },
 
     profiles: async (lotId: string): Promise<LotProfile[]> => {
-      const saved = await store.all<{ roaster_id: string; grams: number; roast_id: string }>(sql(
-        "SELECT roaster_id, grams, roast_id FROM lot_profiles WHERE lot_id = ? ORDER BY grams DESC", lotId,
+      const saved = await store.all<{ roaster_id: string; grams: number; roast_id: string; name: string | null }>(sql(
+        "SELECT roaster_id, grams, roast_id, name FROM lot_profiles WHERE lot_id = ? ORDER BY grams DESC", lotId,
       ));
       return Promise.all(saved.map(async (profile) => {
         const from = await roast(profile.roast_id);
         return {
+          name: profile.name ?? from.number,
           lotId,
           roasterId: profile.roaster_id,
           grams: profile.grams,
           roastId: from.id,
           roastNumber: from.number,
-          chargeC: from.chargeC,
+          chargeC: from.chargeC ?? from.evidence?.plannedChargeC ?? null,
           rows: withoutWhy(from.rows),
           firstCrackSeconds: from.firstCrackSeconds,
           dropSeconds: from.dropSeconds,

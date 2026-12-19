@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { renderApp } from "../../../test/render";
@@ -60,6 +60,38 @@ describe("Record roast", () => {
     expect((await record(saved!.id)).sourceRows).toEqual(table);
     expect(screen.getByLabelText("Green in · g")).toHaveValue("833");
     expect(within(screen.getByRole("region", { name: "To weigh" })).getByText("R-001")).toBeInTheDocument();
+  });
+
+  it("opens on the coffee's saved profile for the batch size, and can still use the table", async () => {
+    const user = userEvent.setup();
+    const { lot, roaster, table } = await setUp();
+    const sized = (await call<Roaster>("GET", `/api/roasters/${roaster.id}`)).sizes.find(s => s.grams === 833)!;
+    const [heat] = roaster.controls.map(c => c.id);
+    const changed = table.map(r => ({ ...r, why: "", ...(r.id === "160" ? { settings: { ...r.settings, [heat!]: 60 } } : {}) }));
+    const source = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 833, roastedGrams: 720, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:00:00Z",
+      followed: "CHANGED", rows: changed, table: { slotId: sized.slotId, tableRevision: sized.revision, configRevision: roaster.configRevision },
+    });
+    await call("PUT", `/api/roast-records/${source.id}/profile`, { name: "V4.3" });
+
+    renderApp("/record");
+    const steps = await screen.findByRole("radiogroup", { name: "Steps from" });
+    expect(within(steps).getByRole("radio", { name: /V4\.3 profile from R-001/ })).toHaveAttribute("aria-checked", "true");
+    await user.type(screen.getByLabelText("Roasted out · g"), "720");
+    await user.click(screen.getByRole("button", { name: "Save R-002" }));
+    expect(await screen.findByText("R-002 saved. Next batch is ready.")).toBeInTheDocument();
+    const fromProfile = (await drafts()).find(d => d.number === "R-002")!;
+    expect(fromProfile).toMatchObject({ planName: "V4.3", evidence: { mode: "FOLLOWED" } });
+    expect((await record(fromProfile.id)).sourceRows).toEqual(changed.map(({ why: _why, ...r }) => r));
+
+    await user.click(within(steps).getByRole("radio", { name: "833 g table" }));
+    await user.click(screen.getByRole("button", { name: "Save R-003" }));
+    expect(await screen.findByText("R-003 saved. Next batch is ready.")).toBeInTheDocument();
+    expect((await drafts()).find(d => d.number === "R-003")).toMatchObject({ planName: null });
+
+    cleanup();
+    renderApp(`/roasts/${fromProfile.id}/record`);
+    expect(await screen.findByText("Did you follow V4.3?")).toBeInTheDocument();
   });
 
   it("counts changed steps on the Save button, undoes one, and saves the changes", async () => {

@@ -187,14 +187,22 @@ describe("lot profiles", () => {
     const { lot, roaster } = await setUp();
     const first = await record(lot, roaster, null);
     const second = await record(lot, roaster, null);
-    expect((await call<RoastRecord>("PUT", `/api/roast-records/${first.id}/profile`)).body.savedAsProfile).toBe(true);
-    await call("PUT", `/api/roast-records/${second.id}/profile`);
+    expect((await call<RoastRecord>("PUT", `/api/roast-records/${first.id}/profile`, { name: "V4.2" })).body.savedAsProfile).toBe(true);
+    await call("PUT", `/api/roast-records/${second.id}/profile`, { name: " V4.3 " });
     const { profiles } = (await call<{ profiles: { roastNumber: string; grams: number; rows: RunSheetRow[] }[] }>(
       "GET", `/api/lot-profiles?lotId=${lot.id}`)).body;
     expect(profiles).toHaveLength(1);
-    expect(profiles[0]).toMatchObject({ roastNumber: "R-002", grams: 1000, chargeC: 214, firstCrackSeconds: 514 });
+    expect(profiles[0]).toMatchObject({ name: "V4.3", roastNumber: "R-002", grams: 1000, chargeC: 214, firstCrackSeconds: 514 });
     expect(profiles[0]!.rows[1]).not.toHaveProperty("why");
-    expect((await call<RoastRecord>("GET", `/api/roast-records/${first.id}`)).body.savedAsProfile).toBe(false);
+    expect((await call<RoastRecord>("GET", `/api/roast-records/${first.id}`)).body).toMatchObject({ savedAsProfile: false, profileName: null });
+    expect((await call<RoastRecord>("GET", `/api/roast-records/${second.id}`)).body).toMatchObject({ savedAsProfile: true, profileName: "V4.3" });
+  });
+
+  it("needs a name", async () => {
+    const { lot, roaster } = await setUp();
+    const roast = await record(lot, roaster, null);
+    expect((await call("PUT", `/api/roast-records/${roast.id}/profile`, { name: "  " })).status).toBe(400);
+    expect((await call("PUT", `/api/roast-records/${roast.id}/profile`, {})).status).toBe(400);
   });
 
   it("saves the next-roast note on its own", async () => {
@@ -268,7 +276,7 @@ describe("quick record", () => {
     }));
     expect(upload.status).toBe(200);
     expect((await call("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf())).status).toBe(200);
-    expect((await call("PUT", `/api/roast-records/${roast.id}/profile`)).status).toBe(200);
+    expect((await call("PUT", `/api/roast-records/${roast.id}/profile`, { name: "V4.3" })).status).toBe(200);
 
     const gone = await app.handle(new Request(`http://local/api/roast-records/${roast.id}`, { method: "DELETE" }));
     expect(gone.status).toBe(204);
@@ -611,6 +619,27 @@ describe("recording from the roaster's table", () => {
     await call("PUT", `/api/roasters/${roaster.id}/controls`, { controls: roaster.controls, btProbe: "BT", verified: true, configRevision: roaster.configRevision });
     expect((await call("POST", path, create("r3", { table: { slotId: fresh.slotId!, tableRevision: 1, configRevision: roaster.configRevision! } }))).status).toBe(409);
     expect((await call("POST", path, create("r4", { planId: "plan-x" }))).status).toBe(409);
+  });
+
+  it("records from the coffee's saved profile, and names it on the roast", async () => {
+    const { roaster, table, heat, create } = await setUpTable();
+    const changed = table.map(r => ({ ...r, why: "", ...(r.id === "160" ? { settings: { ...r.settings, [heat]: 60 } } : {}) }));
+    const source = (await call<RoastRecord>("POST", path, create("p1", { followed: "CHANGED", rows: changed }))).body;
+    await call("PUT", `${path}/${source.id}/profile`, { name: "V4.3" });
+    const { table: _table, ...fromProfile } = create("p2", { profile: { roastId: source.id } });
+    const roast = (await call<RoastRecord>("POST", path, fromProfile)).body;
+    const steps = changed.map(({ why: _why, ...r }) => r);
+    expect(roast).toMatchObject({ planName: "V4.3", sourceRows: steps, evidence: { mode: "FOLLOWED", plannedChargeC: 202 } });
+    expect((await call<Plan>("GET", `/api/plans/${roast.planId}`)).body).toMatchObject({
+      origin: "GENERATED", sourceKind: "PROFILE", sourceRoastId: source.id, name: "V4.3", rows: steps, roastId: roast.id,
+    });
+    const listed = (await call<{ roasts: RoastRecord[] }>("GET", `${path}?drafts=1`)).body.roasts.find(r => r.id === roast.id);
+    expect(listed?.planName).toBe("V4.3");
+    expect((await call<RoastRecord>("GET", `${path}/${source.id}`)).body.planName).toBeNull();
+
+    expect((await call("POST", path, create("p3", { profile: { roastId: source.id } }))).status).toBe(409);
+    expect((await call("POST", path, { ...fromProfile, requestId: "p4", profile: { roastId: "roast-x" } })).status).toBe(409);
+    expect((await call("POST", path, { ...fromProfile, requestId: "p5", roasterId: roaster.id + "-x" })).status).not.toBe(201);
   });
 
   it("deletes the copied plan with its roast", async () => {

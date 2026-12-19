@@ -1,7 +1,7 @@
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { CreateRoastRecordRequest, Lot, Plan, RoastSummary, Roaster, RoasterSize, RunSheetRow } from "../../../shared/api/contracts";
+import type { CreateRoastRecordRequest, Lot, LotProfile, Plan, RoastSummary, Roaster, RoasterSize, RunSheetRow } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { photoTakenAt, uploadable } from "../../../shared/lib/photo";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
@@ -57,7 +57,8 @@ const takenAt = async (photos: readonly File[]): Promise<Date> => {
 const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback;
 
 /** What the batch follows: the batch size's table, or a test plan for this coffee. */
-type Source = { kind: "TABLE"; size: RoasterSize; rows: RunSheetRow[] } | { kind: "PLAN"; plan: Plan; rows: RunSheetRow[] } | null;
+type Source = { kind: "TABLE"; size: RoasterSize; rows: RunSheetRow[] } | { kind: "PLAN"; plan: Plan; rows: RunSheetRow[] }
+  | { kind: "PROFILE"; profile: LotProfile; rows: RunSheetRow[] } | null;
 
 function RecordRoast({
   lots, plans, recorded, drafts, roasters, roaster, select, lotId, reload,
@@ -83,9 +84,23 @@ function RecordRoast({
   const testPlans = plans.filter(p => p.lotId === picked && p.roasterId === roaster.id && p.roastId === null);
   const [planId, setPlanId] = useState<string | null>(null);
   const plan = testPlans.find(p => p.id === planId) ?? null;
+  // The coffee's saved profile for this roaster and batch size comes first; the table stays one tap away.
+  const [lotProfiles, setLotProfiles] = useState<{ lotId: string; profiles: LotProfile[] } | null>(null);
+  useEffect(() => {
+    if (picked === null) return;
+    let live = true;
+    api.lotProfiles(picked).then(profiles => { if (live) setLotProfiles({ lotId: picked, profiles }); }, () => {});
+    return () => { live = false; };
+  }, [picked]);
+  const profile = (lotProfiles?.lotId === picked ? lotProfiles.profiles : [])
+    .find(p => p.roasterId === roaster.id && size !== null && p.grams === size.grams) ?? null;
+  const [tableOver, setTableOver] = useState<string | null>(null);
+  const useProfile = profile !== null && tableOver !== profile.roastId;
   const source: Source = plan ? { kind: "PLAN", plan, rows: plan.rows }
+    : useProfile ? { kind: "PROFILE", profile, rows: profile.rows }
     : size?.rows?.length ? { kind: "TABLE", size, rows: size.rows } : null;
-  const sourceKey = plan ? `plan:${plan.id}:${plan.revision}` : size ? `table:${size.slotId}:${size.revision}` : "none";
+  const sourceKey = plan ? `plan:${plan.id}:${plan.revision}` : useProfile ? `profile:${profile.roastId}`
+    : size ? `table:${size.slotId}:${size.revision}` : "none";
   const [edit, setEdit] = useState<{ key: string; rows: RunSheetRow[] }>({ key: "", rows: [] });
   const rows = edit.key === sourceKey ? edit.rows : source?.rows ?? [];
   const setRows = (next: RunSheetRow[]) => setEdit({ key: sourceKey, rows: next });
@@ -147,7 +162,7 @@ function RecordRoast({
       let id = savedId;
       if (id === null) {
         const claim = source === null ? null : unsure ? { followed: "UNSURE" as const } : followedClaim(source.rows, rows);
-        const input = JSON.stringify([choice.lot.id, valid, out, slotId, plan?.id, plan?.revision, size?.revision, claim]);
+        const input = JSON.stringify([choice.lot.id, valid, out, slotId, plan?.id, plan?.revision, size?.revision, source?.kind, claim]);
         if (attempt.current?.input !== input) {
           const at = await takenAt(photos);
           attempt.current = { input, request: {
@@ -155,6 +170,8 @@ function RecordRoast({
             roastDate: localDay(at), roastedAt: localIso(at),
             ...(source?.kind === "PLAN"
               ? { planId: source.plan.id, planRevision: source.plan.revision, confirmWeightDifference: source.plan.grams !== valid }
+              : source?.kind === "PROFILE"
+                ? { planId: null, profile: { roastId: source.profile.roastId } }
               : source?.kind === "TABLE"
                 ? { planId: null, table: { slotId: source.size.slotId!, tableRevision: source.size.revision ?? 0, configRevision: roaster.configRevision ?? 0 } }
                 : { planId: null, slotId: size?.slotId ?? null }),
@@ -238,6 +255,15 @@ function RecordRoast({
                     {planOptions(testPlans).map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
                   </select>
                 </label>}
+                {!plan && profile && size && <div role="radiogroup" aria-label="Steps from" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button type="button" role="radio" aria-checked={useProfile} disabled={locked} onClick={() => setTableOver(null)} style={chipStyle(useProfile)}>
+                    {profile.name} profile <span style={{ fontWeight: 400 }}>from {profile.roastNumber}</span>
+                  </button>
+                  <button type="button" role="radio" aria-checked={!useProfile} disabled={locked || !size.rows?.length}
+                    onClick={() => setTableOver(profile.roastId)} style={chipStyle(!useProfile)}>
+                    {size.grams} g table
+                  </button>
+                </div>}
               </section>}
 
           <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -255,8 +281,8 @@ function RecordRoast({
             <span style={{ ...helperStyle, gridColumn: "1 / -1" }}>
               {roasted.trim() === "" ? "Leave roasted out empty while it cools. The next save asks for it." : `Weight loss ${lossText(lossOf(valid, parseGrams(roasted)))}`}
               {after === null ? "" : ` Stock after this roast: ${after}.`}
-              {source?.kind === "TABLE" && valid !== null && valid !== source.size.grams &&
-                ` The table is for ${source.size.grams} g. This roast is saved with a weight check and isn't compared with ${source.size.grams} g batches until you confirm the weight on its page.`}
+              {source !== null && source.kind !== "PLAN" && valid !== null && valid !== gramsOf(source) &&
+                ` The ${source.kind === "TABLE" ? "table" : "profile"} is for ${gramsOf(source)} g. This roast is saved with a weight check and isn't compared with ${gramsOf(source)} g batches until you confirm the weight on its page.`}
             </span>
           </section>
 
@@ -273,14 +299,14 @@ function RecordRoast({
               </p>
             : <>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 12px", background: "var(--ink)", color: "var(--paper)" }}>
-                  <span style={{ fontSize: 16, fontWeight: 600 }}>{source.kind === "PLAN" ? "Test plan" : `${source.size.grams} g table`}</span>
+                  <span style={{ fontSize: 16, fontWeight: 600 }}>{source.kind === "PLAN" ? "Test plan" : source.kind === "PROFILE" ? `${source.profile.name} profile` : `${source.size.grams} g table`}</span>
                   {chargeOf(source) !== null && <span className="lbl" style={{ color: "var(--line)" }}>Charge {chargeOf(source)} °C</span>}
                 </div>
                 {phone
                   ? <PhoneTable table={source.rows} rows={rows} roaster={roaster} setRows={setRows} locked={locked} />
                   : <DesktopTable table={source.rows} rows={rows} roaster={roaster} setRows={setRows} locked={locked} />}
                 {changes > 0 && <span style={{ fontSize: 14, fontWeight: 500, padding: "10px 12px", background: "var(--neon)" }}>
-                  {changes} {changes === 1 ? "change" : "changes"} from the table.
+                  {changes} {changes === 1 ? "change" : "changes"} from the {source.kind === "PROFILE" ? "profile" : "table"}.
                 </span>}
               </>}
         </section>
@@ -327,7 +353,10 @@ function RecordRoast({
 const lossOf = (green: number | null, roasted: number | null) =>
   green === null || roasted === null ? null : weightLossFraction(green, roasted);
 
-const chargeOf = (source: NonNullable<Source>) => source.kind === "PLAN" ? source.plan.chargeC : source.size.chargeC;
+const chargeOf = (source: NonNullable<Source>) =>
+  source.kind === "PLAN" ? source.plan.chargeC : source.kind === "PROFILE" ? source.profile.chargeC : source.size.chargeC;
+const gramsOf = (source: NonNullable<Source>) =>
+  source.kind === "PLAN" ? source.plan.grams : source.kind === "PROFILE" ? source.profile.grams : source.size.grams;
 
 function WeighStrip({ roasts, weigh }: { roasts: readonly RoastSummary[]; weigh: (roast: RoastSummary, grams: number | null, notTaken?: boolean) => Promise<void> }) {
   return (

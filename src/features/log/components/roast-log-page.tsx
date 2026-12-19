@@ -195,7 +195,10 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
                           </button>
                         </td>
                         <td className="td">{shortDay(roast.roastDate)}</td>
-                        <td className="td" style={{ fontWeight: 500 }}>{roast.lotTitle}</td>
+                        <td className="td" style={{ fontWeight: 500 }}>
+                          {roast.lotTitle}
+                          {roast.planName && <span style={{ fontWeight: 400, color: "var(--muted)" }}> · <span>{roast.planName}</span></span>}
+                        </td>
                         <td className="td">{roast.chargeGrams === null ? BLANK : `${roast.chargeGrams} g`}</td>
                         <td className="td">{clockText(roast.firstCrackSeconds)}</td>
                         <td className="td">{clockText(roast.dropSeconds)}</td>
