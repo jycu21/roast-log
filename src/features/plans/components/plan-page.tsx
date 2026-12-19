@@ -529,7 +529,7 @@ function PlanEditor({
               <input className="in" inputMode="decimal" value={charge} disabled={locked} aria-invalid={invalid.includes("charge") || undefined}
                 onChange={(event) => { setCharge(event.target.value); setInvalid((l) => l.filter((f) => f !== "charge")); }} /></label>
             <label className="plan-f plan-big plan-limit"><span className="lbl">Drop limit · °C</span>
-              <input className="in" inputMode="decimal" placeholder="None" value={limit} disabled={locked} aria-describedby="plan-limit-note"
+              <input className="in" inputMode="decimal" placeholder="None" value={limit} disabled={locked}
                 aria-invalid={invalid.includes("limit") || undefined}
                 onChange={(event) => { setLimit(event.target.value); setInvalid((l) => l.filter((f) => f !== "limit")); }} /></label>
             <label className="plan-f"><span className="lbl">Green weight · g</span>
@@ -552,10 +552,6 @@ function PlanEditor({
                 {roaster.sizes.filter((s) => s.slotId).map((s) => <option key={s.slotId} value={s.slotId}>{s.grams} g</option>)}
               </select></label>
           </div>
-          <p className="plan-note" id="plan-limit-note">
-            {maxDropC !== null ? `Hard limit. Drop by ${maxDropC} °C even if a step says later. ` : ""}
-            Green weight is the coffee you plan to charge. Plans are only compared with roasts of the same batch size.
-          </p>
           {selectedSlot && grams !== null && selectedSlot.grams !== grams && (
             <div className="plan-callout">
               <span>Planning {grams} g in the {selectedSlot.grams} g size.</span>
