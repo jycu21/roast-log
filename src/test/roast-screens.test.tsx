@@ -4,7 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { TrialComparison } from "../features/roast/components/trial-comparison";
 import { renderApp } from "./render";
 import { withRealApi } from "./real-api";
-import type { Lot, RoastRecord, Roaster, RunSheetRow } from "../shared/api/contracts";
+import type { Lot, Plan, RoastRecord, Roaster, RunSheetRow } from "../shared/api/contracts";
 
 const { app } = withRealApi();
 
@@ -159,6 +159,47 @@ describe("the roast page", () => {
     expect((await call<RoastRecord>("GET", `/api/roast-records/${draft.id}`)).planName).toBe("UL-Fast");
     await user.click(screen.getByRole("button", { name: "Rename the profile" }));
     expect(screen.getByRole("textbox", { name: "Profile this roast ran" })).toHaveValue("UL-Fast");
+  });
+
+  it("sets the roast against its plan's targets, and next to the roast before it", async () => {
+    const { lot, roaster } = await setUp();
+    const rows = sheet(roaster).map(({ why: _, ...row }) => row);
+    const plan = await call<Plan>("POST", "/api/plans", {
+      lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: "2026-12-10", sourceKind: "BLANK", sourceRoastId: null,
+      sourceRows: [], chargeC: 213, rows,
+      targets: { drying: { low: 280, high: 290 }, maillard: { low: 240, high: 250 }, development: { low: 60, high: 75 } },
+    });
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: plan.id, planRevision: plan.revision, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000,
+      roastDate: "2026-12-10", roastedAt: "2026-12-10T10:00:00Z",
+    });
+    await call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
+      roastedGrams: 860, dropTempC: 202, dryEndSeconds: 286, firstCrackSeconds: 522, dropSeconds: 600, chargeGrams: 1000, chargeC: 213,
+      colour: { bean: null, ground: null }, sourceKind: "PLAN", sourceRows: plan.rows, rows: sheet(roaster), notes: "", finish: true,
+      review: { mode: "FOLLOWED", states: {}, observations: [] },
+    });
+    renderApp(`/roasts/${draft.id}`);
+    const table = await screen.findByRole("table", { name: "Target vs actual" });
+    const row = (name: string) => within(table).getByRole("rowheader", { name }).closest("tr")!;
+    expect(row("Drying")).toHaveTextContent("4:40–4:504:46Inside");
+    expect(row("Maillard")).toHaveTextContent("4:00–4:103:564 s short");
+    expect(row("First crack")).toHaveTextContent("No target8:42");
+    expect(row("Development")).toHaveTextContent("1:00–1:151:183 s over");
+
+    const related = screen.getByRole("list", { name: "Related roasts" });
+    const [pair] = within(related).getAllByRole("listitem");
+    expect(within(related).getAllByRole("listitem")).toHaveLength(1);
+    expect(pair).toHaveTextContent("R-002 → R-003");
+    expect(pair).toHaveTextContent("Same settings · Charge 1 °C lower");
+    expect(pair).toHaveTextContent("Drying −4 s · Maillard +6 s · First crack +2 s · Development +8 s · Drop BT +1 °C");
+  });
+
+  it("leaves out Target vs actual when the roast's plan had no targets", async () => {
+    const { first } = await setUp();
+    renderApp(`/roasts/${first.id}`);
+    expect(await screen.findByRole("heading", { level: 1, name: "R-001" })).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Target vs actual" })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "Related roasts" })).getByRole("listitem")).toHaveTextContent(/^R-001 → R-002Settings differ on 1 step, from 6:30/);
   });
 
   it("sends roasts missing Exact numbers to a page that lists them, and filters the log by them", async () => {

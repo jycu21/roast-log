@@ -111,6 +111,20 @@ describe("plans", () => {
     expect((await call<{ plans: Plan[] }>("GET", `/api/plans?lotId=${lot.id}`)).body.plans).toEqual([]);
   });
 
+  it("keeps the plan's targets, and its roast reads them", async () => {
+    const { lot, roaster } = await setUp();
+    const targets = { maillard: { low: 235, high: 245 }, development: { low: 60, high: 75 } };
+    const plan = (await call<Plan>("POST", "/api/plans", { ...planOf(lot, roaster), targets })).body;
+    expect(plan.targets).toEqual(targets);
+    expect((await call<Plan>("PUT", `/api/plans/${plan.id}`, { ...planOf(lot, roaster), targets: { drying: { low: 265, high: 275 } } })).body.targets)
+      .toEqual({ drying: { low: 265, high: 275 } });
+    expect((await call("PUT", `/api/plans/${plan.id}`, { ...planOf(lot, roaster), targets: { drying: { low: 275, high: 265 } } })).status).toBe(400);
+    const roast = await record(lot, roaster, (await call<Plan>("GET", `/api/plans/${plan.id}`)).body);
+    expect(roast.planTargets).toEqual({ drying: { low: 265, high: 275 } });
+    expect((await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records")).body.roasts[0]!.planTargets).toEqual({ drying: { low: 265, high: 275 } });
+    expect((await record(lot, roaster, null)).planTargets).toBeNull();
+  });
+
   it("keeps the plan as it was when the roast differed from it", async () => {
     const { lot, roaster } = await setUp();
     const plan = (await call<Plan>("POST", "/api/plans", planOf(lot, roaster))).body;

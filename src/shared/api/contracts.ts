@@ -2171,7 +2171,22 @@ export const SheetContextSchema = z.object({
 });
 export type SheetContext = z.infer<typeof SheetContextSchema>;
 
+/** A time range in seconds, such as 4:25–4:35 for drying. */
+export const TargetRangeSchema = z.object({ low: z.number().int().nonnegative(), high: z.number().int().nonnegative() })
+  .refine((r) => r.low <= r.high, { message: "Start of the range must come first." });
+export type TargetRange = z.infer<typeof TargetRangeSchema>;
+
+/** What a plan aims for. A missing moment has no target. The drop target is the sheet's drop limit. */
+export const PlanTargetsSchema = z.object({
+  drying: TargetRangeSchema.optional(),
+  maillard: TargetRangeSchema.optional(),
+  firstCrack: TargetRangeSchema.optional(),
+  development: TargetRangeSchema.optional(),
+});
+export type PlanTargets = z.infer<typeof PlanTargetsSchema>;
+
 const PlanFieldsObjectSchema = z.object({
+  targets: PlanTargetsSchema.optional(),
   sheet: SheetContextSchema.optional(),
   revision: Revision.optional(),
   lotId: z.string().min(1),
@@ -2429,6 +2444,8 @@ export const RoastSummarySchema = z.object({
   profileName: z.string().nullable().optional(),
   /** The profile it was recorded from. */
   planName: z.string().nullable().optional(),
+  /** The targets of the plan the roast was recorded from; null when it had none. */
+  planTargets: PlanTargetsSchema.nullable().optional(),
 });
 export type RoastSummary = z.infer<typeof RoastSummarySchema>;
 

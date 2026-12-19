@@ -24,6 +24,7 @@ import { ConfirmDialog, type Confirm } from "./plan-dialog";
 import { PlanChart } from "./plan-chart";
 import { PlanSteps } from "./plan-steps";
 import { StepDialog, type StepTarget } from "./step-dialog";
+import { AdjustRange, TargetsCard, parseTargets, targetTextOf } from "./plan-targets";
 
 export type PlanTarget =
   | { kind: "new"; lotId: string; grams?: number; roasterId?: string }
@@ -148,6 +149,7 @@ function PlanEditor({
   const [newKey] = useState(() => crypto.randomUUID());
   const [label, setLabel] = useState(plan?.sheet?.objective?.label ?? "");
   const [limit, setLimit] = useState(plan?.sheet?.maxDropC?.toString() ?? "");
+  const [targetText, setTargetText] = useState(() => targetTextOf(plan?.targets));
   const [reviewed, setReviewed] = useState(false);
   const [checkpoints, setCheckpoints] = useState<CheckpointGrid | undefined>(() => plan ? plan.sheet?.checkpoints : defaultGrid(initialRoaster));
   const [gridChosen, setGridChosen] = useState(!!plan?.sheet?.checkpoints);
@@ -175,7 +177,7 @@ function PlanEditor({
   }), []);
   // Everything a save would send, as loaded. Unsaved means it differs from this, not from the starting sheet.
   const snapshotOf = () => JSON.stringify([roasterId, weight.trim(), slot, limit.trim(), objectiveKey, label, notes, experimental, dayText.trim(),
-    checkpoints ?? null, gridChosen, start.kind, start.roastId, start.rows, charge.trim(), rows]);
+    checkpoints ?? null, gridChosen, start.kind, start.roastId, start.rows, charge.trim(), rows, targetText]);
   const [loaded] = useState(snapshotOf);
   // The sheet as it is now, for a roast fetched while the user keeps editing.
   const latest = useRef({ rows, charge });
@@ -198,7 +200,7 @@ function PlanEditor({
   const typed = !!plan?.sheet || needsTypedSheet(rows) || sheetFields;
   const validation = validateManualSheet(roaster, rows, parseCharge(charge) ?? null, maxDropC);
   const starts = planStarts(roasters, profiles);
-  const previous = roastSources(roasts, lot.id);
+  const previous = roastSources(roasts, lot.id, grams);
   const blank = planSources(roaster, 0, [])[0]!;
   const word = sourceWord(start.kind, roasts.find((r) => r.id === start.roastId)?.number);
   const diff = word === null ? null : diffRunSheet(start.rows, rows, columns);
@@ -366,6 +368,8 @@ function PlanEditor({
       ...(day === undefined ? ["day" as const] : []), ...(grams === null ? ["grams" as const] : [])];
     setInvalid(bad);
     if (badRows.size) return "Fix the settings marked in red. A setting must be a number, or blank to keep the one above.";
+    const badTargets = parseTargets(targetText).bad;
+    if (badTargets.length) return `Check the targets: ${badTargets.join(", ")}. Use m:ss, with the start of the range first.`;
     if (bad.length) return `Check the ${bad.map((b) => ({ charge: "charge BT", limit: "drop limit", day: "roast day", grams: "green batch" })[b]).join(", ")}.`;
     if (customPending) return "Press Show guides to use the range you typed, or choose another guide option.";
     return null;
@@ -396,6 +400,7 @@ function PlanEditor({
       sheet: typed ? sheetContext() : undefined,
       lotId: lot.id, roasterId: roaster.id, grams, plannedFor: day ?? null, sourceKind: start.kind,
       sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: chargeC ?? null, rows,
+      targets: parseTargets(targetText).targets,
     };
     setSaving(true);
     try {
@@ -582,6 +587,8 @@ function PlanEditor({
           </details>
         </section>
 
+        <TargetsCard text={targetText} setText={setTargetText} roasts={roasts} lotId={lot.id} grams={grams} maxDropC={maxDropC} locked={locked} />
+
         <section className="card plan-card plan-wide" aria-labelledby="plan-chart">
           <div className="plan-hd">
             <h2 id="plan-chart">Planned settings</h2>
@@ -656,6 +663,9 @@ function PlanEditor({
               {rows.length > 0 && <button type="button" className="btn2" onClick={() => drop ? setStepTarget({ row: drop }) : addStep("DROP")}>
                 {drop ? "Edit drop" : "+ Drop"}</button>}
             </div>
+          )}
+          {!locked && rows.some((r) => r.time.kind === "BT") && (
+            <AdjustRange rows={rows} controls={roaster.controls} apply={(next) => { freshSheet(); setRows([...next]); setError(null); }} />
           )}
           {projection.virtualIds.size > 0 && (
             <div className="plan-bar">

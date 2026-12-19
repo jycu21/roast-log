@@ -339,7 +339,7 @@ describe("plan, record, and the lot", () => {
     renderApp(`/plans/new?lotId=${lot.id}`);
 
     const list = await screen.findByRole("list", { name: "Run sheet" });
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "Run sheet" })).not.toBeInTheDocument();
     const steps = within(list).getAllByRole("listitem");
     expect(steps).toHaveLength(5);
     const maillard = within(steps[2]!);
@@ -416,6 +416,71 @@ describe("plan, record, and the lot", () => {
     expect(await screen.findByText("1000 G · FROM R-002")).toBeInTheDocument();
     const { plans } = await call<{ plans: Plan[] }>("GET", `/api/plans?lotId=${lot.id}`);
     expect(plans[0]).toMatchObject({ sourceKind: "ROAST", sourceRoastId: latest.id, chargeC: 212 });
+  });
+
+  it("sets targets next to what earlier roasts of this coffee did, and warns when one is outside them", async () => {
+    const user = userEvent.setup();
+    const { lot, roaster } = await setUp();
+    const roastOn = async (roastDate: string, dryEndSeconds: number, firstCrackSeconds: number, dropSeconds: number) => {
+      const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+        planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate, roastedAt: `${roastDate}T10:00:00Z`,
+      });
+      await call("PUT", `/api/roast-records/${draft.id}`, {
+        roastedGrams: 860, dropTempC: 207, dryEndSeconds, firstCrackSeconds, dropSeconds, chargeGrams: 1000, chargeC: 212,
+        colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [], rows: sheet(roaster).map((r) => ({ ...r, why: "" })), notes: "", finish: true,
+      });
+    };
+    await roastOn("2026-11-14", 290, 520, 600);
+    await roastOn("2026-11-15", 280, 515, 590);
+    const { router } = renderApp(`/plans/new?lotId=${lot.id}&grams=1000`);
+
+    const table = await screen.findByRole("table", { name: "Targets" });
+    const row = (name: string) => within(table).getByRole("rowheader", { name }).closest("tr")!;
+    expect(row("Maillard")).toHaveTextContent("3:50–3:55 · 2 roasts");
+    expect(row("Development")).toHaveTextContent("1:15–1:20 · 2 roasts");
+    await user.type(within(row("Maillard")).getByRole("textbox", { name: "Maillard from" }), "4:10");
+    await user.type(within(row("Maillard")).getByRole("textbox", { name: "Maillard to" }), "4:20");
+    expect(screen.getByText("Maillard target is 15–25 s above anything this coffee has done. The closest was R-002 at 3:55.")).toBeInTheDocument();
+    await user.type(within(row("Development")).getByRole("textbox", { name: "Development from" }), "1:15");
+    await user.type(within(row("Development")).getByRole("textbox", { name: "Development to" }), "1:00");
+    await user.click(screen.getByRole("button", { name: "Save plan" }));
+    expect(await screen.findByText("Check the targets: Development. Use m:ss, with the start of the range first.")).toBeInTheDocument();
+    const devTo = within(row("Development")).getByRole("textbox", { name: "Development to" });
+    await user.clear(devTo);
+    await user.type(devTo, "1:30");
+
+    await user.click(screen.getByRole("button", { name: "Save plan" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
+    const { plans } = await call<{ plans: Plan[] }>("GET", `/api/plans?lotId=${lot.id}`);
+    expect(plans[0]!.targets).toEqual({ maillard: { low: 250, high: 260 }, development: { low: 75, high: 90 } });
+  });
+
+  it("adds to one control across a range of BT steps", async () => {
+    const user = userEvent.setup();
+    const { lot, roaster } = await setUp();
+    const [heat, air, drum] = roaster.controls;
+    const at = (c: number, h: number | null): RunSheetRow =>
+      ({ id: `b${c}`, time: { kind: "BT", probe: roaster.btProbe ?? "BT", c }, stage: "Maillard", watchFor: "", settings: { [heat!.id]: h, [air!.id]: null, [drum!.id]: null } });
+    await call("PUT", `/api/roasters/${roaster.id}/sizes/1000`, { chargeC: 214, rows: [
+      { id: "charge", time: { kind: "CHARGE" }, stage: "Charge", watchFor: "", settings: { [heat!.id]: 80, [air!.id]: 20, [drum!.id]: 60 } },
+      at(170, 60), at(175, null), at(180, 50), at(190, 45),
+    ] });
+    renderApp(`/plans/new?lotId=${lot.id}&grams=1000`);
+    await user.click(await screen.findByText("Adjust a range"));
+    await user.type(screen.getByRole("textbox", { name: "From BT · °C" }), "170");
+    await user.type(screen.getByRole("textbox", { name: "To BT · °C" }), "180");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Control" }), heat!.id);
+    await user.type(screen.getByRole("textbox", { name: "Change by" }), "-5");
+    await user.click(screen.getByRole("button", { name: "Apply to sheet" }));
+    expect(await screen.findByText(`${heat!.name} −5 on 2 steps from 170 to 180 °C.`)).toBeInTheDocument();
+    expect(screen.getByText("Heat: 60 → 55")).toBeInTheDocument();
+    expect(screen.getByText("Heat: 50 → 45")).toBeInTheDocument();
+    await user.clear(screen.getByRole("textbox", { name: "From BT · °C" }));
+    await user.type(screen.getByRole("textbox", { name: "From BT · °C" }), "176");
+    await user.clear(screen.getByRole("textbox", { name: "To BT · °C" }));
+    await user.type(screen.getByRole("textbox", { name: "To BT · °C" }), "178");
+    await user.click(screen.getByRole("button", { name: "Apply to sheet" }));
+    expect(await screen.findByText(`No step from 176 to 178 °C sets ${heat!.name}.`)).toBeInTheDocument();
   });
 
   it("marks which step stands for each milestone, and saves the marks with the plan", async () => {

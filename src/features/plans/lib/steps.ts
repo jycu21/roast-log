@@ -1,4 +1,4 @@
-import type { RunSheetRow, SheetTrigger } from "../../../shared/api/contracts";
+import type { RoasterControl, RunSheetRow, SheetTrigger } from "../../../shared/api/contracts";
 import { formatClock, milestoneOf, parseSheetTime, type SheetMilestone } from "../../../entities/run-sheet/run-sheet";
 
 /**
@@ -266,4 +266,28 @@ export const limitIssue = (time: SheetTrigger, drop: boolean, maxDropC: number |
   if (top === null) return null;
   if (drop ? top > maxDropC : top >= maxDropC) return `Keep this below the ${maxDropC} °C drop limit.`;
   return null;
+};
+
+/**
+ * Adds `by` to one control on every rising-BT step from `fromC` to `toC` that sets it.
+ * A kept value (blank) stays kept. The result stays inside the control's limits and allowed values.
+ */
+export const adjustRange = (
+  rows: readonly RunSheetRow[], fromC: number, toC: number,
+  control: Pick<RoasterControl, "id" | "min" | "max" | "allowed">, by: number,
+): { rows: readonly RunSheetRow[]; changed: number } => {
+  const fit = (value: number) => {
+    const bounded = Math.min(control.max ?? Infinity, Math.max(control.min ?? -Infinity, value));
+    return control.allowed ? control.allowed.reduce((a, b) => (Math.abs(b - bounded) < Math.abs(a - bounded) ? b : a)) : bounded;
+  };
+  let changed = 0;
+  const next = rows.map((row) => {
+    const value = row.settings[control.id];
+    if (row.time.kind !== "BT" || row.time.c < fromC || row.time.c > toC || value == null) return row;
+    const moved = fit(value + by);
+    if (moved === value) return row;
+    changed += 1;
+    return { ...row, settings: { ...row.settings, [control.id]: moved } };
+  });
+  return changed === 0 ? { rows, changed } : { rows: next, changed };
 };

@@ -19,11 +19,15 @@ import { TrialComparison } from "./trial-comparison";
 import { sameBatch as inBatch, compatible } from "../../../entities/run-sheet/trial";
 import { SettingsChart } from "./settings-chart";
 import { UseAsTable } from "./use-as-table";
+import { RelatedRoasts, TargetVsActual } from "./targets-section";
+import { neighbours } from "../../../entities/run-sheet/targets";
 
 const load = (roastId: string) => async () => {
   const roast = await api.roastRecord(roastId);
   const lotRoasts = await api.roastRecords({ lotId: roast.lotId });
-  return { roast, lotRoasts };
+  const { before, after } = neighbours(roast, lotRoasts);
+  const near = await Promise.all([before, after].flatMap((r) => (r ? [api.roastRecord(r.id)] : [])));
+  return { roast, lotRoasts, near };
 };
 
 const PHASE_COLOUR = { Drying: "var(--phase-drying)", Maillard: "var(--phase-maillard)", Dev: "var(--phase-development)" } as const;
@@ -45,6 +49,7 @@ export function RoastPage({ roastId }: { roastId: string }) {
       key={roastId}
       roast={resource.data.roast}
       lotRoasts={resource.data.lotRoasts}
+      near={resource.data.near}
       roaster={roaster}
       onSaved={(roast) => replace({ ...resource.data, roast })}
     />
@@ -54,11 +59,14 @@ export function RoastPage({ roastId }: { roastId: string }) {
 function RoastView({
   roast,
   lotRoasts,
+  near,
   roaster,
   onSaved,
 }: {
   roast: RoastRecord;
   lotRoasts: readonly RoastSummary[];
+  /** The roasts just before and after this one, same coffee and size, with their steps. */
+  near: readonly RoastRecord[];
   roaster: Roaster | null;
   onSaved: (roast: RoastRecord) => void;
 }) {
@@ -313,6 +321,9 @@ function RoastView({
           {canEdit && profileButton(true)}
         </div>
       </section>
+
+      <TargetVsActual roast={roast} />
+      <RelatedRoasts roast={roast} near={near} />
 
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>

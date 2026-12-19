@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunSheetRow } from "../../../shared/api/contracts";
-import { axisLabel, formOf, kindOf, limitIssue, placeStep, stepClash, stepLabel, timeOf, type StepForm } from "./steps";
+import { adjustRange, axisLabel, formOf, kindOf, limitIssue, placeStep, stepClash, stepLabel, timeOf, type StepForm } from "./steps";
 
 const row = (id: string, time: RunSheetRow["time"], extra: Partial<RunSheetRow> = {}): RunSheetRow =>
   ({ id, time, stage: "", watchFor: "", settings: {}, ...extra });
@@ -122,5 +122,27 @@ describe("plan steps", () => {
     expect(limitIssue({ kind: "BT", probe: "BT", c: 209 }, true, 208)).not.toBeNull();
     expect(limitIssue({ kind: "FC", seconds: 64 }, true, 208)).toBeNull();
     expect(limitIssue({ kind: "BT", probe: "BT", c: 250 }, false, null)).toBeNull();
+  });
+});
+
+describe("adjusting a range of steps", () => {
+  const heat = { id: "heat", name: "Heat", unit: "%", min: 0, max: 100, step: 5 };
+  const at = (c: number, h: number | null) => ({ ...bt(c), settings: { heat: h, air: 30 } });
+  const sheet = [{ ...charge, settings: { heat: 85, air: 15 } }, at(128, 75), at(170, 60), at(175, null), at(180, 50), at(198, 45)];
+
+  it("changes the control on every step between the two BTs that sets it, and leaves kept values alone", () => {
+    const { rows, changed } = adjustRange(sheet, 170, 180, heat, -5);
+    expect(changed).toBe(2);
+    expect(rows.map((r) => r.settings.heat)).toEqual([85, 75, 55, null, 45, 45]);
+    expect(rows.map((r) => r.settings.air)).toEqual([15, 30, 30, 30, 30, 30]);
+  });
+
+  it("keeps the result inside the control's limits and its allowed values", () => {
+    expect(adjustRange(sheet, 120, 130, heat, 50).rows[1]!.settings.heat).toBe(100);
+    expect(adjustRange(sheet, 190, 200, { ...heat, allowed: [0, 40, 60] }, -2).rows[5]!.settings.heat).toBe(40);
+  });
+
+  it("changes nothing outside the range or when no step there sets the control", () => {
+    expect(adjustRange(sheet, 174, 176, heat, 5)).toEqual({ rows: sheet, changed: 0 });
   });
 });

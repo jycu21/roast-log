@@ -97,11 +97,13 @@ export interface RoastSource {
   thisLot: boolean;
 }
 
-/** Every finished roast, any roaster or batch size: this lot's first, then other coffees', each newest first. */
-export const roastSources = (roasts: readonly RoastSummary[], lotId: string): RoastSource[] =>
+/** Every finished roast, any roaster or batch size: this lot's first, then the batch size being planned, each newest first. */
+export const roastSources = (roasts: readonly RoastSummary[], lotId: string, grams: number | null = null): RoastSource[] =>
   roasts
     .filter((r) => !r.draft)
-    .sort((a, b) => Number(b.lotId === lotId) - Number(a.lotId === lotId) || Date.parse(b.roastedAt) - Date.parse(a.roastedAt))
+    .sort((a, b) => Number(b.lotId === lotId) - Number(a.lotId === lotId)
+      || (grams === null ? 0 : Number(b.chargeGrams === grams) - Number(a.chargeGrams === grams))
+      || Date.parse(b.roastedAt) - Date.parse(a.roastedAt))
     .map((r) => ({
       roastId: r.id,
       number: r.number,

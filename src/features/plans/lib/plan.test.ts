@@ -88,6 +88,8 @@ describe("roast sources", () => {
       ["b", "R-002 · 14 Nov", "1000 g · Not cupped yet", true],
       ["d", "R-004 · 16 Nov", "Guji Natural · 1000 g · Not cupped yet", false],
     ]);
+    // Planning 1000 g: this lot's 1000 g roasts come before its 800 g one.
+    expect(roastSources(roasts, "l", 1000).map((s) => s.roastId)).toEqual(["a", "b", "c", "d"]);
   });
 
   it("starts from any saved profile or machine default, with its roaster and batch size", () => {

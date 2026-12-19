@@ -132,6 +132,8 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     ["lot_profiles", "name", "TEXT"], ["roast_plans", "name", "TEXT"],
     // 0015_roast_profile_name.sql
     ["roast_core", "profile_name", "TEXT"],
+    // 0016_plan_targets.sql
+    ["roast_plans", "targets_json", "TEXT"],
   ] as const) addColumnIfMissing(database, table, column, `ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   database.exec(`UPDATE machine_batch_sizes SET slot_id = lower(hex(randomblob(16))) WHERE slot_id IS NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS machine_slots_by_id ON machine_batch_sizes(slot_id);`);

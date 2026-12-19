@@ -4,6 +4,8 @@ import { confirmedTargets } from "../../src/entities/run-sheet/checkpoint-eviden
 import { sca104Score, restDays } from "../../src/entities/roast-log/maths";
 import {
   SheetContextSchema,
+  PlanTargetsSchema,
+  type PlanTargets,
   type SheetContext,
   CuppingSchema,
   RunSheetRowSchema,
@@ -131,11 +133,22 @@ interface PlanRow {
   updated_at: string;
   origin: "USER" | "GENERATED";
   name?: string | null;
+  targets_json?: string | null;
 }
+
+/** Stored targets, or none when nothing was aimed for. */
+const targetsOf = (json: string | null | undefined): PlanTargets | null => {
+  if (!json) return null;
+  const parsed = PlanTargetsSchema.parse(JSON.parse(json));
+  return Object.keys(parsed).length === 0 ? null : parsed;
+};
+const targetsJson = (targets: PlanTargets | undefined): string | null =>
+  targets === undefined || Object.keys(targets).length === 0 ? null : JSON.stringify(targets);
 
 const toPlan = (row: PlanRow): Plan => ({
   origin: row.origin,
   name: row.name ?? null,
+  ...(targetsOf(row.targets_json) === null ? {} : { targets: targetsOf(row.targets_json)! }),
   sheet: row.sheet_json ? SheetContextSchema.parse(JSON.parse(row.sheet_json)) : undefined,
   revision: row.revision,
   id: row.id,
@@ -189,6 +202,7 @@ interface RoastRow {
   saved: number;
   profile_name: string | null;
   plan_name: string | null;
+  plan_targets_json: string | null;
   plan_id: string | null;
   sheet_source_kind: SheetSourceKind | null;
   sheet_source_rows_json: string | null;
@@ -225,6 +239,7 @@ const SELECT_ROAST = `
     EXISTS (SELECT 1 FROM lot_profiles p WHERE p.roast_id = rc.roast_id) AS saved,
     (SELECT p.name FROM lot_profiles p WHERE p.roast_id = rc.roast_id LIMIT 1) AS profile_name,
     COALESCE(rc.profile_name, (SELECT pl.name FROM roast_plans pl WHERE pl.id = rc.plan_id)) AS plan_name,
+    (SELECT pl.targets_json FROM roast_plans pl WHERE pl.id = rc.plan_id) AS plan_targets_json,
     rc.plan_id, rc.sheet_source_kind, rc.sheet_source_rows_json, rc.as_roasted_rows_json
   FROM roast_core rc
   JOIN roasts r ON r.id = rc.roast_id
@@ -292,6 +307,7 @@ const toSummary = (row: RoastRow): RoastSummary => {
     // Profiles saved before they had names go by their roast.
     profileName: row.saved === 1 ? row.profile_name ?? roastNumber(row.batch) : null,
     planName: row.plan_name ?? null,
+    planTargets: targetsOf(row.plan_targets_json),
   };
 };
 
@@ -531,10 +547,10 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       const id = newId("plan");
       await store.batch([sql(
         `INSERT INTO roast_plans (id, lot_id, roaster_id, grams, planned_for, source_kind, source_roast_id,
-          source_rows_json, charge_c, rows_json, roast_id, updated_at, sheet_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+          source_rows_json, charge_c, rows_json, roast_id, updated_at, sheet_json, targets_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
         id, fields.lotId, fields.roasterId, fields.grams, fields.plannedFor, fields.sourceKind, fields.sourceRoastId,
-        JSON.stringify(fields.sourceRows), fields.chargeC, JSON.stringify(fields.rows), now(), await planSheet(fields),
+        JSON.stringify(fields.sourceRows), fields.chargeC, JSON.stringify(fields.rows), now(), await planSheet(fields), targetsJson(fields.targets),
       )]);
       return plan(id);
     },
@@ -549,9 +565,9 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       await requireLotAndRoaster(fields.lotId, fields.roasterId);
       await store.batch([sql(
         `UPDATE roast_plans SET lot_id = ?, roaster_id = ?, grams = ?, planned_for = ?, source_kind = ?, source_roast_id = ?,
-          source_rows_json = ?, charge_c = ?, rows_json = ?, updated_at = ?, sheet_json = ?, revision = revision + 1 WHERE id = ? AND roast_id IS NULL AND revision = ?`,
+          source_rows_json = ?, charge_c = ?, rows_json = ?, updated_at = ?, sheet_json = ?, targets_json = ?, revision = revision + 1 WHERE id = ? AND roast_id IS NULL AND revision = ?`,
         fields.lotId, fields.roasterId, fields.grams, fields.plannedFor, fields.sourceKind, fields.sourceRoastId,
-        JSON.stringify(fields.sourceRows), fields.chargeC, JSON.stringify(fields.rows), now(), await planSheet(fields), id, was.revision!,
+        JSON.stringify(fields.sourceRows), fields.chargeC, JSON.stringify(fields.rows), now(), await planSheet(fields), targetsJson(fields.targets), id, was.revision!,
       )]);
       const saved = await plan(id);
       if (saved.roastId !== null || saved.revision !== was.revision! + 1 || saved.chargeC !== fields.chargeC ||

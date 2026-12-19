@@ -5,6 +5,7 @@ import type { RoastSummary } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
+import { useCanEdit } from "../../../shared/session/can-edit";
 import { evidenceCounts, real } from "../../../entities/run-sheet/trial";
 
 export const comparisonDataResource = { key: "comparison-data", load: api.roastRecords } satisfies ResourceSpec<RoastSummary[]>;
@@ -20,6 +21,7 @@ export function ComparisonDataPage() {
 }
 
 function ComparisonData({ roasts }: { roasts: readonly RoastSummary[] }) {
+  const canEdit = useCanEdit();
   const finished = roasts.filter(real);
   const counts = evidenceCounts(finished);
   const lots = new Set(finished.map((r) => r.lotId)).size;
@@ -33,7 +35,7 @@ function ComparisonData({ roasts }: { roasts: readonly RoastSummary[] }) {
         below={[plural(finished.length, "finished roast", "finished roasts"), plural(lots, "lot", "lots"), plural(sessions, "session", "sessions")].join(" · ")}
       />
       <p style={{ margin: 0, fontSize: 14, maxWidth: 720 }}>
-        Roasts are only compared on numbers marked Exact. Each row shows the roasts still missing that number. Open a roast to mark it.
+        Roasts are only compared on numbers marked Exact. Each row shows the roasts still missing that number.
       </p>
       <div className="card" style={{ minWidth: 0, overflowX: "auto" }}>
         <table aria-label="Comparison data" style={{ width: "100%", minWidth: 640, borderCollapse: "collapse" }}>
@@ -42,7 +44,7 @@ function ComparisonData({ roasts }: { roasts: readonly RoastSummary[] }) {
             <tr key={name} style={{ borderBottom: "1px solid var(--line)", verticalAlign: "top" }}>
               <th scope="row" style={{ ...cell, textAlign: "left" }}>
                 <span style={{ display: "block", fontWeight: 600 }}>{name}</span>
-                <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>{hint}.</span>
+                <span style={{ display: "block", fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>{hint.endsWith(".") ? hint : `${hint}.`}</span>
               </th>
               <td style={{ ...cell, whiteSpace: "nowrap" }}>{count.n} of {finished.length}{count.lots > 0 ? ` · ${plural(count.lots, "lot", "lots")}` : ""}</td>
               <td style={cell}>
@@ -50,7 +52,7 @@ function ComparisonData({ roasts }: { roasts: readonly RoastSummary[] }) {
                   : missing.length === finished.length && name === "Cupping scores" ? <Link to="/cupping">All {finished.length} · go to Cupping</Link>
                   : missing.length === finished.length && missing.length > 3 ? `All ${finished.length} roasts`
                   : <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{missing.map((r) => (
-                      <Link key={r.id} to="/roasts/$roastId/record" params={{ roastId: r.id }} className="chip"
+                      <Link key={r.id} to={canEdit ? "/roasts/$roastId/record" : "/roasts/$roastId"} params={{ roastId: r.id }} className="chip"
                         style={{ height: 28, padding: "0 10px", display: "inline-flex", alignItems: "center", fontSize: 13 }}>{r.number}</Link>
                     ))}</span>}
               </td>
