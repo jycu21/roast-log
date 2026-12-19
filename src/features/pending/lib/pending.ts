@@ -53,9 +53,18 @@ export const startingGrams = (sizes: readonly number[], plan: Plan | null): numb
   plan !== null ? plan.grams : sizes.length === 0 ? null : Math.max(...sizes);
 
 /** 12 Dec · 3 roasts pending */
-export const pendingLine = (roasts: readonly unknown[], day: string | null): string =>
-  [day === null ? null : shortDay(day), `${roasts.length} ${roasts.length === 1 ? "roast" : "roasts"} pending`]
-    .filter(Boolean).join(" · ");
+export const pendingLine = (roasts: readonly Pick<RoastSummary, "draft" | "roastedGrams" | "weightNotTaken">[], day: string | null): string => {
+  const need = roasts.filter((r) => batchState(r) === "NEEDS_WEIGHT").length;
+  return [day === null ? null : shortDay(day), `${roasts.length} ${roasts.length === 1 ? "roast" : "roasts"}`,
+    `${need === 0 ? "none need" : need === 1 ? "1 needs" : `${need} need`} roasted weight`].filter(Boolean).join(" · ");
+};
+
+/** What a pending roast still lacks, in the order it gets filled in. */
+export const stillToDo = (roast: Pick<RoastSummary, "draft" | "roastedGrams" | "weightNotTaken" | "firstCrackSeconds" | "dropSeconds" | "colour">): string[] => [
+  ...(batchState(roast) === "NEEDS_WEIGHT" ? ["roasted weight"] : []),
+  ...(roast.firstCrackSeconds === null || roast.dropSeconds === null ? ["times from the photo"] : []),
+  ...(roast.colour.bean === null && roast.colour.ground === null ? ["Agtron"] : []),
+];
 
 /** Drafts by roast day, newest day first and newest roast first within it. */
 export const byDay = <T extends Pick<RoastSummary, "roastDate" | "roastedAt">>(roasts: readonly T[]): { day: string; roasts: T[] }[] => {

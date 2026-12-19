@@ -642,6 +642,15 @@ describe("recording from the roaster's table", () => {
     expect((await call("POST", path, { ...fromProfile, requestId: "p5", roasterId: roaster.id + "-x" })).status).not.toBe(201);
   });
 
+  it("names the profile an older roast ran, over the plan's name", async () => {
+    const { create } = await setUpTable();
+    const roast = (await call<RoastRecord>("POST", path, create("n1"))).body;
+    expect((await call<RoastRecord>("PUT", `${path}/${roast.id}/profile-name`, { name: " V4.2 " })).body.planName).toBe("V4.2");
+    expect((await call<RoastRecord>("GET", `${path}/${roast.id}`)).body.planName).toBe("V4.2");
+    expect((await call<RoastRecord>("PUT", `${path}/${roast.id}/profile-name`, { name: "" })).body.planName).toBeNull();
+    expect((await call("PUT", `${path}/${roast.id}/profile-name`, { name: "x".repeat(41) })).status).toBe(400);
+  });
+
   it("deletes the copied plan with its roast", async () => {
     const { create } = await setUpTable();
     const roast = (await call<RoastRecord>("POST", path, create("d1"))).body;

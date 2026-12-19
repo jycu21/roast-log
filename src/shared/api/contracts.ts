@@ -2442,6 +2442,8 @@ export const RoastRecordSchema = RoastSummarySchema.extend({
 });
 export type RoastRecord = z.infer<typeof RoastRecordSchema>;
 
+export const SaveProfileNameRequestSchema = z.object({ name: z.string().trim().max(40) });
+
 export const SaveProfileRequestSchema = z.object({ name: z.string().trim().min(1, "Name the profile.").max(40) });
 
 export const LotProfileSchema = z.object({

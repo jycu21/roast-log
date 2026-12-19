@@ -41,8 +41,11 @@ describe("quick record lots", () => {
 
 describe("pending batches", () => {
   it("writes the label line", () => {
-    expect(pendingLine([{}, {}, {}], "2026-12-12")).toBe("12 Dec · 3 roasts pending");
-    expect(pendingLine([{}], null)).toBe("1 roast pending");
+    const weighed = { draft: true, roastedGrams: 700, weightNotTaken: false };
+    const cooling = { draft: true, roastedGrams: null, weightNotTaken: false };
+    expect(pendingLine([weighed, cooling, cooling], "2026-12-12")).toBe("12 Dec · 3 roasts · 2 need roasted weight");
+    expect(pendingLine([cooling], null)).toBe("1 roast · 1 needs roasted weight");
+    expect(pendingLine([weighed, { ...cooling, weightNotTaken: true }], null)).toBe("2 roasts · none need roasted weight");
   });
 
   it("groups drafts by day, newest first, and finishes them in roast order", () => {

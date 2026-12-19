@@ -37,6 +37,13 @@ const setUp = async () => {
   return { lot, roaster, table };
 };
 
+/** After a save: the saved screen, then on to the next batch. */
+const savedThenNext = async (number: string) => {
+  expect(await screen.findByRole("heading", { level: 1, name: `${number} saved` })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Record next roast" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Record roast" })).toBeInTheDocument();
+};
+
 const phoneScreen = () => {
   const original = window.matchMedia;
   window.matchMedia = ((query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener: () => {}, removeEventListener: () => {} })) as never;
@@ -54,7 +61,7 @@ describe("Record roast", () => {
     expect(screen.getByText("Charge 202 °C")).toBeInTheDocument();
     expect(screen.queryByText(/followed the table|count as followed/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save R-001" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-001");
     const [saved] = await drafts();
     expect(saved).toMatchObject({ chargeGrams: 833, intendedGrams: 833, evidence: { mode: "FOLLOWED", plannedChargeC: 202 } });
     expect((await record(saved!.id)).sourceRows).toEqual(table);
@@ -79,19 +86,35 @@ describe("Record roast", () => {
     expect(within(steps).getByRole("radio", { name: /V4\.3 profile from R-001/ })).toHaveAttribute("aria-checked", "true");
     await user.type(screen.getByLabelText("Roasted out · g"), "720");
     await user.click(screen.getByRole("button", { name: "Save R-002" }));
-    expect(await screen.findByText("R-002 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-002");
     const fromProfile = (await drafts()).find(d => d.number === "R-002")!;
     expect(fromProfile).toMatchObject({ planName: "V4.3", evidence: { mode: "FOLLOWED" } });
     expect((await record(fromProfile.id)).sourceRows).toEqual(changed.map(({ why: _why, ...r }) => r));
 
-    await user.click(within(steps).getByRole("radio", { name: "833 g table" }));
+    await user.click(within(screen.getByRole("radiogroup", { name: "Steps from" })).getByRole("radio", { name: "833 g table" }));
     await user.click(screen.getByRole("button", { name: "Save R-003" }));
-    expect(await screen.findByText("R-003 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-003");
     expect((await drafts()).find(d => d.number === "R-003")).toMatchObject({ planName: null });
 
     cleanup();
     renderApp(`/roasts/${fromProfile.id}/record`);
     expect(await screen.findByText("Did you follow V4.3?")).toBeInTheDocument();
+  });
+
+  it("shows the batch as saved, with the next batch and the end of the day one tap away", async () => {
+    const user = userEvent.setup();
+    const { lot } = await setUp();
+    renderApp("/record");
+    await user.click(await screen.findByRole("button", { name: "Save R-001" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "R-001 saved" })).toBeInTheDocument();
+    expect(screen.getByText(`${lot.name} · 833 g`)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Green in · g")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Done roasting · fill in details for 1" })).toHaveAttribute("href", "/pending");
+    expect(screen.getByText(`Record next roast opens R-002 with Kaleido M10, ${lot.name} and 833 g already picked.`)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "To weigh" })).getByText("R-001")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Record next roast" }));
+    expect(screen.getByLabelText("Green in · g")).toHaveValue("833");
+    expect(screen.getByRole("button", { name: "Save R-002" })).toBeInTheDocument();
   });
 
   it("counts changed steps on the Save button, undoes one, and saves the changes", async () => {
@@ -108,7 +131,7 @@ describe("Record roast", () => {
     await user.clear(screen.getByRole("textbox", { name: "Heat at step 2" }));
     await user.type(screen.getByRole("textbox", { name: "Heat at step 2" }), "60");
     await user.click(screen.getByRole("button", { name: "Save R-001 · 1 change" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-001");
     const saved = await record((await drafts())[0]!.id);
     expect(saved.evidence?.mode).toBe("CHANGED");
     expect(Object.values(saved.rows[1]!.settings)).toContain(60);
@@ -120,16 +143,16 @@ describe("Record roast", () => {
     await setUp();
     renderApp("/record");
     await user.click(await screen.findByRole("button", { name: "Save R-001" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-001");
     await user.click(screen.getByRole("button", { name: "Save R-002" }));
     expect(screen.getByText("Weigh R-001 first")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Still cooling" }));
-    expect(await screen.findByText("R-002 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-002");
     await user.click(screen.getByRole("button", { name: "Save R-003" }));
     expect(screen.getByText("Weigh R-002 first")).toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: "Roasted weight of R-002 · g" }), "720");
     await user.click(screen.getByRole("button", { name: "Save weight and R-003" }));
-    expect(await screen.findByText("R-003 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-003");
     const byNumber = Object.fromEntries((await drafts()).map(d => [d.number, d]));
     expect(byNumber["R-002"]).toMatchObject({ roastedGrams: 720 });
     expect(byNumber["R-001"]).toMatchObject({ roastedGrams: null });
@@ -146,14 +169,14 @@ describe("Record roast", () => {
     await setUp();
     renderApp("/record");
     await user.click(await screen.findByRole("button", { name: "Save R-001" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-001");
     await user.click(screen.getByRole("button", { name: "Not sure what was followed · check at end of day" }));
     await user.click(screen.getByRole("button", { name: "Still cooling" }));
-    expect(await screen.findByText("R-002 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-002");
     await user.click(screen.getByRole("button", { name: "Not sure what was followed · check at end of day" }));
     await user.type(screen.getByRole("textbox", { name: "Roasted weight of R-002 · g" }), "720");
     await user.click(screen.getByRole("button", { name: "Save weight and R-003" }));
-    expect(await screen.findByText("R-003 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-003");
     const byNumber = Object.fromEntries((await drafts()).map(d => [d.number, d]));
     expect(byNumber["R-002"]!.evidence?.mode).toBe("UNKNOWN");
     expect(byNumber["R-003"]!.evidence?.mode).toBe("UNKNOWN");
@@ -168,7 +191,7 @@ describe("Record roast", () => {
     await user.type(green, "900");
     expect(screen.getByText(/The table is for 833 g\./)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save R-001" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-001");
     const [saved] = await drafts();
     expect(saved).toMatchObject({ chargeGrams: 900, evidence: { mode: "FOLLOWED", weightReview: true } });
     const page = renderApp(`/roasts/${saved!.id}/record`);
@@ -191,7 +214,7 @@ describe("Record roast", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Photo didn't upload. Try again.");
     expect(await drafts()).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Save R-001" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-001");
     expect(await drafts()).toHaveLength(1);
     expect(attach).toHaveBeenCalledTimes(2);
   });
@@ -242,7 +265,7 @@ describe("a roast day", () => {
     const { api } = await import("../../../shared/api/client");
     const first = renderApp("/record");
     await user.click(await screen.findByRole("button", { name: "Save R-001" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-001");
 
     const attach = vi.spyOn(api, "attach").mockRejectedValueOnce(new Error("Photo didn't upload. Try again."));
     onTestFinished(() => attach.mockRestore());
@@ -251,11 +274,11 @@ describe("a roast day", () => {
     await user.click(screen.getByRole("button", { name: "Still cooling" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Photo didn't upload. Try again.");
     await user.click(screen.getByRole("button", { name: "Save R-002" }));
-    expect(await screen.findByText("R-002 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-002");
     await user.click(screen.getByRole("button", { name: "Save R-003" }));
     expect(screen.getByText("Weigh R-002 first")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Still cooling" }));
-    expect(await screen.findByText("R-003 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-003");
     first.unmount();
 
     renderApp("/record");
@@ -288,7 +311,7 @@ describe("a roast day", () => {
     await user.clear(heat);
     await user.type(heat, "60");
     await user.click(screen.getByRole("button", { name: "Save R-001 · 1 change" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    await savedThenNext("R-001");
     const [saved] = await drafts();
     const page = renderApp(`/roasts/${saved!.id}`);
     await user.click(await screen.findByRole("button", { name: "Use as the 833 g table" }));

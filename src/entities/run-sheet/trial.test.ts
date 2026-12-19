@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Observation, RoastRecord, RunSheetRow } from "../../shared/api/contracts";
-import { compatible, controlsAt, earlySteps, evidenceCounts, gridFor, observationBT, progression, repeatReason, repeats, sameBatch, spread } from "./trial";
+import { compatible, controlsAt, earlySteps, evidenceCounts, exactGaps, gridFor, observationBT, progression, repeatReason, repeats, sameBatch, spread } from "./trial";
 
 const sample = (btC: number, seconds: number, extra: Partial<Observation> = {}): Observation =>
   ({ stepId: null, value: null, controlId: null, crossing: "RISING", btC, seconds, state: "CONFIRMED", ...extra });
@@ -142,5 +142,15 @@ describe("trial evidence", () => {
     expect(counts.get("Development time")!.n).toBe(2);
     expect(counts.get("Weight loss")!.n).toBe(2);
     expect(counts.get("Setting changes")!.n).toBe(0);
+    const missing = new Map(evidenceCounts([a,b,c,d]).map(([k,,,m]) => [k, m.map(r => r.id)]));
+    expect(missing.get("First crack BT")).toEqual(["b"]);
+    expect(missing.get("Maillard time")).toEqual(["a", "b"]);
+  });
+
+  it("names the numbers a finished roast still needs marked Exact to be compared", () => {
+    const a = record("a"), b = record("b");
+    b.evidence!.states.firstCrackTempC = "ESTIMATED";
+    expect(exactGaps(a)).toEqual(["Drying time", "Maillard time"]);
+    expect(exactGaps(b)).toEqual(["First crack BT", "Drying time", "Maillard time"]);
   });
 });

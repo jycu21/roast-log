@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CompareRouteImport } from './routes/compare'
+import { Route as ComparisonDataRouteImport } from './routes/comparison-data'
 import { Route as LotsRouteImport } from './routes/lots'
 import { Route as PendingRouteImport } from './routes/pending'
 import { Route as RecordRouteImport } from './routes/record'
@@ -38,6 +39,11 @@ const IndexRoute = IndexRouteImport.update({
 const CompareRoute = CompareRouteImport.update({
   id: '/compare',
   path: '/compare',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ComparisonDataRoute = ComparisonDataRouteImport.update({
+  id: '/comparison-data',
+  path: '/comparison-data',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LotsRoute = LotsRouteImport.update({
@@ -134,6 +140,7 @@ const RoastsRoastIdRecordRoute = RoastsRoastIdRecordRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/compare': typeof CompareRoute
+  '/comparison-data': typeof ComparisonDataRoute
   '/lots': typeof LotsRoute
   '/pending': typeof PendingRoute
   '/record': typeof RecordRoute
@@ -156,6 +163,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/compare': typeof CompareRoute
+  '/comparison-data': typeof ComparisonDataRoute
   '/lots': typeof LotsRoute
   '/pending': typeof PendingRoute
   '/record': typeof RecordRoute
@@ -179,6 +187,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/compare': typeof CompareRoute
+  '/comparison-data': typeof ComparisonDataRoute
   '/lots': typeof LotsRoute
   '/pending': typeof PendingRoute
   '/record': typeof RecordRoute
@@ -203,6 +212,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/compare'
+    | '/comparison-data'
     | '/lots'
     | '/pending'
     | '/record'
@@ -225,6 +235,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/compare'
+    | '/comparison-data'
     | '/lots'
     | '/pending'
     | '/record'
@@ -247,6 +258,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/compare'
+    | '/comparison-data'
     | '/lots'
     | '/pending'
     | '/record'
@@ -270,6 +282,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CompareRoute: typeof CompareRoute
+  ComparisonDataRoute: typeof ComparisonDataRoute
   LotsRoute: typeof LotsRoute
   PendingRoute: typeof PendingRoute
   RecordRoute: typeof RecordRoute
@@ -304,6 +317,13 @@ declare module '@tanstack/react-router' {
       path: '/compare'
       fullPath: '/compare'
       preLoaderRoute: typeof CompareRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/comparison-data': {
+      id: '/comparison-data'
+      path: '/comparison-data'
+      fullPath: '/comparison-data'
+      preLoaderRoute: typeof ComparisonDataRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/lots': {
@@ -438,6 +458,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CompareRoute: CompareRoute,
+  ComparisonDataRoute: ComparisonDataRoute,
   LotsRoute: LotsRoute,
   PendingRoute: PendingRoute,
   RecordRoute: RecordRoute,

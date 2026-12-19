@@ -12,11 +12,11 @@ import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
 import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtrFraction, restDays } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lotTitle, percentText, scoreText, shortDay, weightLossText } from "../../../entities/roast-log/display";
-import { evidenceCounts } from "../../../entities/run-sheet/trial";
+import { exactGaps, real } from "../../../entities/run-sheet/trial";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import {
-  COLUMNS, SCORE_FILTERS, filterRoasts, nextSort, sortRoasts, totals,
-  type Filters, type ScoreFilter, type Sort,
+  COLUMNS, EXACT_FILTERS, SCORE_FILTERS, filterRoasts, nextSort, sortRoasts, totals,
+  type ExactFilter, type Filters, type ScoreFilter, type Sort,
 } from "../lib/log";
 
 const WIDTH_KEY = "roast-log.panel-width";
@@ -49,7 +49,7 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
   const { current } = useCurrentRoaster();
   const location = useLocation();
   const searchBox = useRef<HTMLInputElement>(null);
-  const [filters, setFilters] = useState<Omit<Filters, "roasterId">>({ lotId: null, grams: null, score: "Any", search: "" });
+  const [filters, setFilters] = useState<Omit<Filters, "roasterId">>({ lotId: null, grams: null, score: "Any", search: "", exact: "Any" });
   const [sort, setSort] = useState<Sort>(null);
   const [page, setPage] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
@@ -121,19 +121,7 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
         </Link>
       )}
 
-      <details className="card" style={{ minWidth: 0 }}>
-        <summary style={{ cursor: "pointer", fontWeight: 600 }}>How much you can compare · {mine.length} finished · {pending} to finish</summary>
-        <p style={{ fontSize: 14, color: "var(--muted)" }}>How many finished roasts have each number marked Exact. Roasts are only compared on Exact numbers, so the more roasts have one, the more you can compare.</p>
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", minWidth: 520, borderCollapse: "collapse" }}>
-            <thead><tr>{["Number", "Roasts with it", "Lots", "Sessions", "How to add it"].map(x => <th className="th" key={x}>{x}</th>)}</tr></thead>
-            <tbody>{evidenceCounts(mine).map(([name, count, hint]) => <tr key={name}>
-              <td className="td">{name}</td><td className="td">{count.n} / {mine.length}</td>
-              <td className="td">{count.lots}</td><td className="td">{count.sessions}</td><td className="td">{hint}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-      </details>
+<ExactCard roasts={mine} />
       <section aria-label="Totals" style={{ borderTop: "1.5px solid var(--ink)", padding: "14px 0 4px", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 28 }}>
         {totals(mine).map((total) => (
           <div key={total.label} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
@@ -163,6 +151,8 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
             options={[["", "Any"], ...sizes.map((g): [string, string] => [String(g), `${g} g`])]} />
           <ChipSelect label="Score" value={filters.score === "Any" ? "" : filters.score} onChange={(v) => filter({ score: (v === "" ? "Any" : v) as ScoreFilter })}
             options={SCORE_FILTERS.map((s): [string, string] => [s === "Any" ? "" : s, s])} />
+          <ChipSelect label="Exact numbers" value={filters.exact === "Any" || !filters.exact ? "" : filters.exact} onChange={(v) => filter({ exact: (v === "" ? "Any" : v) as ExactFilter })}
+            options={EXACT_FILTERS.map((s): [string, string] => [s === "Any" ? "" : s, s])} />
           <label style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, height: 36, padding: "0 12px", borderRadius: 999, background: "var(--card)", minWidth: 180 }}>
             <SearchIcon size={16} stroke="#5E5C55" weight={1.8} />
             <span className="vh">Search roasts</span>
@@ -324,3 +314,24 @@ const smallMuted: CSSProperties = { fontSize: 12, fontWeight: 400, color: "var(-
 const planButton: CSSProperties = { height: 48, padding: "0 20px", display: "flex", alignItems: "center", borderRadius: 3, background: "var(--line-soft)", color: "var(--ink-text)", fontSize: 15, fontWeight: 500 };
 const recordButton: CSSProperties = { height: 48, padding: "0 22px", display: "flex", alignItems: "center", borderRadius: 3, background: "var(--ink)", color: "var(--paper)", fontSize: 15, fontWeight: 500 };
 const panelButton: CSSProperties = { flex: 1, height: 48, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 3, fontSize: 15, fontWeight: 500 };
+
+/** Roasts are only compared on numbers marked Exact: this says how many roasts are short of them. */
+function ExactCard({ roasts }: { roasts: readonly RoastSummary[] }) {
+  const finished = roasts.filter(real);
+  const short = finished.filter((r) => exactGaps(r).length > 0);
+  if (short.length === 0)
+    return <Link to="/comparison-data" className="lbl" style={{ alignSelf: "flex-start", minHeight: 44, display: "flex", alignItems: "center" }}>Comparison data · every roast has its exact numbers →</Link>;
+  const on = (name: string) => finished.filter((r) => exactGaps(r).includes(name)).length;
+  const parts = ([["Weight loss", "weights"], ["First crack BT", "first crack BT"], ["Drying time", "dry end"], ["Development time", "first crack and drop times"]] as const)
+    .map(([name, label]) => [label, on(name)] as const).filter(([, n]) => n > 0).map(([label, n]) => `${label} on ${n}`);
+  const line = parts.join(", ");
+  return (
+    <Link to="/comparison-data" className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, color: "inherit", textDecoration: "none" }}>
+      <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <span style={{ fontSize: 17, fontWeight: 600 }}>{short.length} {short.length === 1 ? "roast" : "roasts"} missing exact numbers</span>
+        <span style={{ fontSize: 13 }}>{line.charAt(0).toUpperCase() + line.slice(1)}. Roasts are only compared on exact numbers.</span>
+      </span>
+      <span aria-hidden="true" style={{ fontSize: 22 }}>→</span>
+    </Link>
+  );
+}

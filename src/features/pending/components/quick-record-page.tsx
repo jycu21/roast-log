@@ -112,7 +112,8 @@ function RecordRoast({
   const [savedId, setSavedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<string | null>(null);
+  // The batch just saved: the page shows it as saved until Record next roast.
+  const [just, setJust] = useState<{ number: string; lot: string; grams: number; unsure: boolean } | null>(null);
   const [stillCooling, setStillCooling] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState<{ roast: RoastSummary; grams: string; error: string | null; unsure: boolean } | null>(null);
   const attempt = useRef<{ input: string; request: CreateRoastRecordRequest } | null>(null);
@@ -187,7 +188,7 @@ function RecordRoast({
         left.shift();
         setPhotos([...left]);
       }
-      setSaved(`${number} saved.`);
+      setJust({ number, lot: choice.lot.name, grams: valid, unsure });
       setSavedId(null);
       attempt.current = null;
       setRoasted("");
@@ -208,9 +209,17 @@ function RecordRoast({
 
   return (
     <div className="quick" style={{ display: "flex", flexDirection: "column", gap: 22, maxWidth: phone ? 640 : 1200 }}>
-      <Band roaster={roaster} roasts={roasts} />
-      {saved && <p role="status" style={{ margin: 0, padding: "10px 12px", background: "var(--green-light)", fontWeight: 500 }}>{saved} Next batch is ready.</p>}
+      <Band roaster={roaster} roasts={roasts} just={just} />
       {toWeigh.length > 0 && <WeighStrip roasts={toWeigh} weigh={weigh} />}
+      {just ? <section style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 480 }}>
+        <button type="button" className="btn" onClick={() => setJust(null)} style={{ height: 56 }}>Record next roast</button>
+        <Link to="/pending" className="btn2" style={{ minHeight: 56, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+          Done roasting · fill in details for {drafts.length}
+        </Link>
+        <span style={helperStyle}>
+          Record next roast opens {number} with {[roaster.name, choice?.lot.name, size ? `${size.grams} g` : null].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1")} already picked.
+        </span>
+      </section> : <>
 
       <div style={phone ? { display: "flex", flexDirection: "column", gap: 22 } : { display: "grid", gridTemplateColumns: "minmax(320px, 420px) 1fr", gap: 32, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
@@ -346,6 +355,7 @@ function RecordRoast({
         {source !== null && <button type="button" className="btn2" style={{ width: "100%", boxSizing: "border-box" }} disabled={saving || asking !== null}
           onClick={() => void save(true)}>Not sure what was followed · check at end of day</button>}
       </div>
+      </>}
     </div>
   );
 }
@@ -571,7 +581,9 @@ function BtInput({ label, value, disabled, changed, commit }: { label: string; v
     style={{ width: 80, height: 38, ...(changed ? { background: "var(--neon)", fontWeight: 600 } : {}) }} />;
 }
 
-function Band({ roaster, roasts }: { roaster: Roaster; roasts: readonly RoastSummary[] }) {
+function Band({ roaster, roasts, just }: {
+  roaster: Roaster; roasts: readonly RoastSummary[]; just?: { number: string; lot: string; grams: number; unsure: boolean } | null;
+}) {
   const today = localDay(new Date());
   const count = roasts.filter((r) => r.roasterId === roaster.id && r.roastDate === today).length;
   return (
@@ -582,8 +594,8 @@ function Band({ roaster, roasts }: { roaster: Roaster; roasts: readonly RoastSum
           <span className="lbl">Roasts to finish · {roaster.name}</span>
         </Link>
       }
-      title="Record roast"
-      below={`${nextRoastNumber(roasts)} · ${nthToday(count + 1)}`}
+      title={just ? `${just.number} saved` : "Record roast"}
+      below={just ? `${just.lot} · ${just.grams} g${just.unsure ? " · check at end of day" : ""}` : `${nextRoastNumber(roasts)} · ${nthToday(count + 1)}`}
       gap={10}
     />
   );

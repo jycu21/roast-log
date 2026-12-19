@@ -224,7 +224,7 @@ const SELECT_ROAST = `
       ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS photo_id,
     EXISTS (SELECT 1 FROM lot_profiles p WHERE p.roast_id = rc.roast_id) AS saved,
     (SELECT p.name FROM lot_profiles p WHERE p.roast_id = rc.roast_id LIMIT 1) AS profile_name,
-    (SELECT pl.name FROM roast_plans pl WHERE pl.id = rc.plan_id) AS plan_name,
+    COALESCE(rc.profile_name, (SELECT pl.name FROM roast_plans pl WHERE pl.id = rc.plan_id)) AS plan_name,
     rc.plan_id, rc.sheet_source_kind, rc.sheet_source_rows_json, rc.as_roasted_rows_json
   FROM roast_core rc
   JOIN roasts r ON r.id = rc.roast_id
@@ -825,6 +825,13 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
         sql("DELETE FROM roast_plans WHERE roast_id = ? AND origin = 'GENERATED'", id),
         sql("DELETE FROM roasts WHERE id = ?", id),
       ]);
+    },
+
+    /** Names the profile the roast ran; empty goes back to its plan's name, if any. */
+    saveProfileName: async (id: string, name: string): Promise<RoastRecord> => {
+      await roast(id);
+      await store.batch([sql("UPDATE roast_core SET profile_name = ? WHERE roast_id = ?", name.trim() || null, id)]);
+      return roast(id);
     },
 
     saveNextRoast: async (id: string, nextRoast: string): Promise<RoastRecord> => {

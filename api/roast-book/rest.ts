@@ -5,6 +5,7 @@ import {
   CreateRoastRecordRequestSchema,
   LotProfileListSchema,
   SaveProfileRequestSchema,
+  SaveProfileNameRequestSchema,
   PlanFieldsSchema,
   PlanListSchema,
   PlanSchema,
@@ -39,7 +40,7 @@ export const guardRecordWrites = (store: Store, handler: (request: Request) => P
   };
 
 const PLANS = /^\/api\/plans(?:\/([^/]+))?$/;
-const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|next-roast|profile|roasted-weight|link-steps))?)?$/;
+const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|next-roast|profile|profile-name|roasted-weight|link-steps))?)?$/;
 
 export const createRoastBookRestHandler = (book: RoastBookRepository) =>
   async (request: Request): Promise<Response> => {
@@ -98,6 +99,8 @@ export const createRoastBookRestHandler = (book: RoastBookRepository) =>
           return json(RoastRecordSchema.parse(await book.saveCupping(id, await body(SaveCuppingRequestSchema))));
         if (id !== undefined && part === "next-roast" && method === "PUT")
           return json(RoastRecordSchema.parse(await book.saveNextRoast(id, (await body(SaveNextRoastRequestSchema)).nextRoast)));
+        if (id !== undefined && part === "profile-name" && method === "PUT")
+          return json(RoastRecordSchema.parse(await book.saveProfileName(id, (await body(SaveProfileNameRequestSchema)).name)));
         if (id !== undefined && part === "profile" && method === "PUT")
           return json(RoastRecordSchema.parse(await book.saveProfile(id, (await body(SaveProfileRequestSchema)).name)));
       }

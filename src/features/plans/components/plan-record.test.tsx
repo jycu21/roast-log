@@ -80,14 +80,15 @@ describe("plan, record, and the lot", () => {
     expect(screen.getByLabelText("Green in · g")).toHaveValue("1000");
     expect(screen.getByText(/Stock after this roast: 9.00 kg/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Not sure what was followed · check at end of day" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "R-001 saved" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Record next roast" }));
     expect(await screen.findByText("R-002 · 2nd roast today")).toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Back to roasts to finish" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/pending"));
     expect(await screen.findByRole("heading", { level: 1, name: "Roasts to finish" })).toBeInTheDocument();
-    expect(screen.getByText("To finish")).toBeInTheDocument();
-    expect(screen.getByText(/ · 1 roast pending$/)).toBeInTheDocument();
+    expect(screen.getByText("Needs weight")).toBeInTheDocument();
+    expect(screen.getByText(/ · 1 roast · 1 needs roasted weight$/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Roasted weight · g")).toBeNull();
     expect(screen.getByRole("link", { name: "Finish details · 1" })).toBeInTheDocument();
     const [draft] = (await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records?drafts=1")).roasts;
@@ -188,7 +189,7 @@ describe("plan, record, and the lot", () => {
     await user.click(save);
     expect(await screen.findByRole("alert")).toHaveTextContent("Lost response");
     await user.click(screen.getByRole("button", { name: "Save R-001" }));
-    expect(await screen.findByText("R-001 saved. Next batch is ready.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "R-001 saved" })).toBeInTheDocument();
     expect(saves.mock.calls[0]).toEqual(saves.mock.calls[1]);
     expect(saves.mock.calls[0]![0]).toMatchObject({ planId: null, followed: "TABLE", requestId: expect.any(String) });
     expect((await api.openPlans())).toHaveLength(2);

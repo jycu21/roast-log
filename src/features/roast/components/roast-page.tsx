@@ -146,6 +146,7 @@ function RoastView({
           </>
         }
       />
+      <ProfileName roast={roast} canEdit={canEdit} save={(name) => run(() => api.saveProfileName(roast.id, name))} />
       {roast.sheet && <small>{roast.sheet.objective?.label ?? "No goal"} · {roast.sheet.nominalGrams == null
         ? "No batch size" : `${roast.sheet.nominalGrams} g batch size`}{roast.sheet.experimental ? " · Test roast" : ""}</small>}
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
@@ -406,5 +407,33 @@ function ProfileSave({ roast, primary, save }: { roast: RoastRecord; primary: bo
       <small id={`${id}-for`} style={{ color: "var(--muted)" }}>For {roast.lotTitle}{grams == null ? "" : ` at ${grams} g`}</small>
       {missing && <small role="alert">Name the profile.</small>}
     </form>
+  );
+}
+
+/** The profile this roast ran, such as V4.3. Older roasts are named here; their plan is locked. */
+function ProfileName({ roast, canEdit, save }: { roast: RoastRecord; canEdit: boolean; save: (name: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(roast.planName ?? "");
+  if (editing)
+    return (
+      <form style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+        onSubmit={(event) => { event.preventDefault(); void save(name).then(() => setEditing(false)); }}>
+        <input className="in" aria-label="Profile this roast ran" value={name} maxLength={40} autoFocus placeholder="V4.3"
+          onChange={(event) => setName(event.target.value)} style={{ width: 180 }} />
+        <button type="submit" className="btn">Save name</button>
+        <button type="button" className="btn2" onClick={() => setEditing(false)}>Cancel</button>
+      </form>
+    );
+  if (roast.planName == null)
+    return canEdit
+      ? <button type="button" className="lbl" onClick={() => { setName(""); setEditing(true); }}
+          style={{ alignSelf: "flex-start", border: 0, background: "transparent", padding: 0, cursor: "pointer", textDecoration: "underline" }}>Name the profile</button>
+      : null;
+  return (
+    <span style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
+      <span className="lbl">Profile</span><b style={{ fontSize: 15 }}>{roast.planName}</b>
+      {canEdit && <button type="button" aria-label="Rename the profile" onClick={() => { setName(roast.planName ?? ""); setEditing(true); }}
+        style={{ border: 0, background: "transparent", padding: 0, cursor: "pointer", textDecoration: "underline", fontSize: 13 }}>Rename</button>}
+    </span>
   );
 }

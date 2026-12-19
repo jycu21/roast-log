@@ -178,6 +178,19 @@ export function spread(values: readonly (number | null | undefined)[]) {
     sd: Math.sqrt(xs.reduce((sum, x) => sum + (x - mean) ** 2, 0) / (xs.length - 1)) };
 }
 
+/** The numbers every roast is compared on; each needs marking Exact. */
+const CORE: readonly (readonly [string, (r: RoastSummary) => boolean, string])[] = [
+  ["First crack BT", r => targets(r).firstCrackTempC != null, "Mark First crack BT as Exact on Edit roast"],
+  ["Drying time", r => targets(r).dryEndSeconds != null, "Mark Dry end time as Exact"],
+  ["Maillard time", r => targets(r).maillardSeconds != null, "Mark Dry end and First crack times as Exact"],
+  ["Development time", r => targets(r).developmentSeconds != null, "Mark First crack and Drop times as Exact"],
+  ["Weight loss", r => targets(r).weightLossPct != null, "Mark both weights as Exact"],
+];
+
+/** The core numbers a roast is missing as Exact, in the order above. */
+export const exactGaps = (r: RoastSummary): string[] => CORE.filter(([, has]) => !has(r)).map(([name]) => name);
+
+/** For each number: how many finished roasts have it Exact, a hint to add it, and the roasts still missing it. */
 export function evidenceCounts(records: readonly RoastSummary[]) {
   const rows = records.filter(real);
   const count = (test: (r: RoastSummary) => boolean) => {
@@ -185,16 +198,13 @@ export function evidenceCounts(records: readonly RoastSummary[]) {
     return { n: eligible.length, lots: new Set(eligible.map(r => r.lotId)).size,
       sessions: new Set(eligible.map(r => r.evidence?.session?.id).filter(Boolean)).size };
   };
-  return [
-    ["First crack BT", count(r => targets(r).firstCrackTempC != null), "Mark First crack BT as Exact on Edit roast"],
-    ["Drying time", count(r => targets(r).dryEndSeconds != null), "Mark Dry end time as Exact"],
-    ["Maillard time", count(r => targets(r).maillardSeconds != null), "Mark Dry end and First crack times as Exact"],
-    ["Development time", count(r => targets(r).developmentSeconds != null), "Mark First crack and Drop times as Exact"],
-    ["Weight loss", count(r => targets(r).weightLossPct != null), "Mark both weights as Exact"],
-    ["Time at each BT", count(r => trajectory(r).valid.size > 0), "Fill in Time at each BT"],
-    ["Setting changes", count(r => compatible(r, r) && !!r.evidence?.observations.some(o =>
+  const all: [string, (r: RoastSummary) => boolean, string][] = [
+    ...CORE.map(([name, has, hint]): [string, (r: RoastSummary) => boolean, string] => [name, has, hint]),
+    ["Time at each BT", r => trajectory(r).valid.size > 0, "Fill in Time at each BT"],
+    ["Setting changes", r => compatible(r, r) && !!r.evidence?.observations.some(o =>
       o.state === "CONFIRMED" && o.value != null && r.sheet?.machine?.controls.some(c => c.id === o.controlId) &&
-      (o.seconds != null || (o.btC != null && o.crossing === "RISING")))), "Add one under Extra readings on Edit roast. The roast needs a batch size."],
-    ["Cupping scores", count(r => r.cuppedOn != null && r.score != null), "Cup the roast"],
-  ] as const;
+      (o.seconds != null || (o.btC != null && o.crossing === "RISING"))), "Add one under Extra readings on Edit roast. The roast needs a batch size."],
+    ["Cupping scores", r => r.cuppedOn != null && r.score != null, "Cup the roast"],
+  ];
+  return all.map(([name, has, hint]) => [name, count(has), hint, rows.filter(r => !has(r))] as const);
 }

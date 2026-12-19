@@ -1,3 +1,4 @@
+import { exactGaps } from "../../../entities/run-sheet/trial";
 import { nextSort as nextTableSort, sortRows, type Sort as TableSort } from "../../../shared/lib/table-sort";
 import type { Lot, RoastSummary } from "../../../shared/api/contracts";
 import { dtrFraction, filledSquares, restDays } from "../../../entities/roast-log/maths";
@@ -48,6 +49,8 @@ const valueOf = (roast: RoastSummary, column: Column): string | number | null =>
 export const sortRoasts = (roasts: readonly RoastSummary[], sort: Sort): RoastSummary[] => sortRows(roasts, sort, valueOf);
 
 export const SCORE_FILTERS = ["Any", "85+", "Cupped", "Not cupped"] as const;
+export const EXACT_FILTERS = ["Any", "Complete", "Missing some"] as const;
+export type ExactFilter = (typeof EXACT_FILTERS)[number];
 export type ScoreFilter = (typeof SCORE_FILTERS)[number];
 
 export interface Filters {
@@ -56,6 +59,8 @@ export interface Filters {
   grams: number | null;
   score: ScoreFilter;
   search: string;
+  /** Whether a roast has every number it is compared on marked Exact. */
+  exact?: ExactFilter;
 }
 
 const scoreMatches = (score: number | null, filter: ScoreFilter) =>
@@ -71,6 +76,7 @@ export const filterRoasts = (roasts: readonly RoastSummary[], filters: Filters, 
     && (filters.lotId === null || roast.lotId === filters.lotId)
     && (filters.grams === null || roast.chargeGrams === filters.grams)
     && scoreMatches(roast.score, filters.score)
+    && (filters.exact === undefined || filters.exact === "Any" || (exactGaps(roast).length === 0) === (filters.exact === "Complete"))
     && (needle === ""
       || [roast.number, roast.lotTitle, lotName.get(roast.lotId) ?? "", roast.notes, roast.nextRoast ?? "", roast.planName ?? "", roast.profileName ?? ""].some((text) => text.toLowerCase().includes(needle))),
   );

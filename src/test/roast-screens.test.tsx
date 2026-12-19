@@ -148,6 +148,39 @@ describe("the roast page", () => {
     expect(within(row).getByText("V4.3")).toBeInTheDocument();
   });
 
+  it("names the profile on the roast page", async () => {
+    const user = userEvent.setup();
+    const draft = await btRoast();
+    renderApp(`/roasts/${draft.id}`);
+    await user.click(await screen.findByRole("button", { name: "Name the profile" }));
+    await user.type(screen.getByRole("textbox", { name: "Profile this roast ran" }), "UL-Fast");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+    expect(await screen.findByText("UL-Fast")).toBeInTheDocument();
+    expect((await call<RoastRecord>("GET", `/api/roast-records/${draft.id}`)).planName).toBe("UL-Fast");
+    await user.click(screen.getByRole("button", { name: "Rename the profile" }));
+    expect(screen.getByRole("textbox", { name: "Profile this roast ran" })).toHaveValue("UL-Fast");
+  });
+
+  it("sends roasts missing Exact numbers to a page that lists them, and filters the log by them", async () => {
+    const user = userEvent.setup();
+    const draft = await btRoast();
+    const roast = await call<RoastRecord>("GET", `/api/roast-records/${draft.id}`);
+    renderApp("/");
+    const card = await screen.findByRole("link", { name: /^\d+ roasts? missing exact numbers/ });
+    expect(card).toHaveAttribute("href", "/comparison-data");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Exact numbers" }), "Complete");
+    expect(screen.queryAllByText(roast.number).filter((el) => el.closest("tbody"))).toHaveLength(0);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Exact numbers" }), "Missing some");
+    expect(screen.getAllByText(roast.number).filter((el) => el.closest("tbody")).length).toBeGreaterThan(0);
+
+    await user.click(card);
+    expect(await screen.findByRole("heading", { level: 1, name: "Comparison data" })).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Comparison data" });
+    const weight = within(table).getByRole("rowheader", { name: /^Weight loss/ }).closest("tr")!;
+    expect(within(weight).getByRole("link", { name: roast.number })).toHaveAttribute("href", `/roasts/${roast.id}/record`);
+    expect(within(table).getByRole("rowheader", { name: /^Cupping scores/ }).closest("tr")).toHaveTextContent(/All \d+ · go to Cupping/);
+  });
+
   it("lays the steps out across, one row a setting, with kept values in grey", async () => {
     const draft = await btRoast();
     renderApp(`/roasts/${draft.id}`);
