@@ -164,8 +164,6 @@ function RecordEditor({
   const [notes, setNotes] = useState(roast.notes);
   const [invalid, setInvalid] = useState<readonly Field[]>([]);
   const [photos, setPhotos] = useState<readonly StripPhoto[]>(firstPhotos);
-  const [selectedPhoto, setSelectedPhoto] = useState<string>();
-  const photo = photos.find(p => p.id === selectedPhoto) ?? photos[0];
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -271,35 +269,57 @@ function RecordEditor({
     }
   };
 
-  const field = (name: Field, label: string, style?: CSSProperties) => (
-    <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <span className="lbl">{label}</span>
-      <input className="in" inputMode="decimal" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
-        onChange={(event) => set(name, event.target.value)}
-        style={{ ...style, ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
+  /** Typed numbers count as exact. The tick marks one as a guess, which comparisons leave out. */
+  const rough = (name: Field) => values[name].trim() === "" ? null : (
+    <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+      <input type="checkbox" aria-label={`${labels[name]} is a rough guess`} checked={review.states[keys[name]] === "ESTIMATED"}
+        onChange={e => setReview(r => ({ ...r, states: { ...r.states, [keys[name]]: e.target.checked ? "ESTIMATED" : "CONFIRMED" } }))} />
+      Rough
+      {unmarked(name) && <span style={{ color: "var(--muted)" }}>· not checked</span>}
     </label>
+  );
+  const unmarked = (name: Field) => values[name].trim() !== "" &&
+    ["UNKNOWN", "COPIED"].includes(review.states[keys[name]] ?? "UNKNOWN");
+  const unchecked = (Object.keys(keys) as Field[]).filter(unmarked);
+
+  const field = (name: Field, label: string, style?: CSSProperties) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <span className="lbl">{label}</span>
+        <input className="in" inputMode="decimal" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
+          onChange={(event) => set(name, event.target.value)}
+          style={{ ...style, ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
+      </label>
+      {rough(name)}
+    </div>
   );
 
   const milestone = (name: Field, label: string, note: string | null) => (
-    <label style={{ borderTop: "1px solid var(--ink-text)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-      <span style={{ fontSize: 14, fontWeight: 500 }}>{label}</span>
-      <input className="in" inputMode="numeric" autoComplete="off" placeholder="m:ss" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
-        onChange={(event) => set(name, typedTime(event))}
-        style={{ ...milestoneInput, ...(phone ? { fontSize: 22, height: 50, padding: "0 10px" } : {}), ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
-      <span style={{ fontSize: 13, color: "#2E3430", minHeight: 18 }}>{note}</span>
-    </label>
+    <div style={{ borderTop: "1px solid var(--ink-text)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+      <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <span style={{ fontSize: 14, fontWeight: 500 }}>{label}</span>
+        <input className="in" inputMode="numeric" autoComplete="off" placeholder="m:ss" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
+          onChange={(event) => set(name, typedTime(event))}
+          style={{ ...milestoneInput, ...(phone ? { fontSize: 22, height: 50, padding: "0 10px" } : {}), ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
+      </label>
+      {rough(name)}
+      {note && <span style={{ fontSize: 13, color: "#2E3430" }}>{note}</span>}
+    </div>
   );
 
   const loss = weightLossFraction(number_("charge"), number_("roasted"));
 
   /** A moment's BT, sized and labelled like the time box beside it. */
   const momentBT = (name: Field, label: string) => (
-    <label style={{ borderTop: "1px solid var(--ink-text)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
-      <span style={{ fontSize: 14, fontWeight: 500 }}>{label}</span>
-      <input className="in" inputMode="decimal" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
-        onChange={(event) => set(name, event.target.value)}
-        style={{ ...milestoneInput, ...(phone ? { fontSize: 22, height: 50, padding: "0 10px" } : {}), ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
-    </label>
+    <div style={{ borderTop: "1px solid var(--ink-text)", paddingTop: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+      <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <span style={{ fontSize: 14, fontWeight: 500 }}>{label}</span>
+        <input className="in" inputMode="decimal" value={values[name]} aria-invalid={invalid.includes(name) || undefined}
+          onChange={(event) => set(name, event.target.value)}
+          style={{ ...milestoneInput, ...(phone ? { fontSize: 22, height: 50, padding: "0 10px" } : {}), ...(invalid.includes(name) ? { borderColor: "var(--error)" } : {}) }} />
+      </label>
+      {rough(name)}
+    </div>
   );
 
   const offset = (actual: number | null, expected: number | null | undefined) =>
@@ -327,29 +347,7 @@ function RecordEditor({
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <aside style={{ flex: "2 1 400px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
-            <PhotoStrip photos={photos} onAdd={(files) => void addPhotos(files)} adding={adding} onSelect={setSelectedPhoto} />
-            {photo && <details className="photo-check">
-              <summary>Check numbers against photo {photos.indexOf(photo) + 1}</summary>
-              <p>Look at the photo and mark how sure you are of each number. Doesn't change the steps.</p>
-              {(Object.keys(keys) as Field[]).filter(k => values[k].trim()).map(k => {
-                const key = keys[k], ref = "photo:" + photo.id;
-                const linkedPhoto = review.sourceRefs?.[key] === ref;
-                return <label key={key}><span>{labels[k]}<strong>{values[k]}</strong></span>
-                  <select className="in" aria-label={labels[k] + " photo review"}
-                    value={linkedPhoto ? review.states[key] ?? "UNKNOWN" : ""}
-                    onChange={e => {
-                      const state = e.target.value as ExecutionReview["states"][string];
-                      const refs = { ...review.sourceRefs };
-                      if (state === "UNKNOWN") delete refs[key]; else refs[key] = ref;
-                      setReview({ ...review, states: { ...review.states, [key]: state }, sourceRefs: refs });
-                    }}>
-                    <option disabled value="">{review.states[key] === "CONFIRMED" ? "Set elsewhere" : "Not checked"}</option>
-                    <option value="CONFIRMED">Exact</option><option value="ESTIMATED">Rough</option>
-                    <option value="UNKNOWN">Not checked</option>
-                  </select>
-                </label>;
-              })}
-            </details>}
+            <PhotoStrip photos={photos} onAdd={(files) => void addPhotos(files)} adding={adding} />
             <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 6px 6px" }}>
               <button type="button" className="btn2" disabled={saving} style={{ width: "100%", boxSizing: "border-box" }} onClick={() => void save(true)}>
                 Save &amp; finish later
@@ -358,6 +356,15 @@ function RecordEditor({
           </div>
         </aside>
         <div style={{ flex: "3 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+          {unchecked.length > 0 && <div style={{ background: "var(--lime)", padding: "12px 16px", display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+            <span style={{ flex: "1 1 240px", fontSize: 14 }}>
+              {unchecked.length} {unchecked.length === 1 ? "number isn't" : "numbers aren't"} checked, so comparisons leave {unchecked.length === 1 ? "it" : "them"} out.
+            </span>
+            <button type="button" className="btn2" onClick={() => setReview(r => ({ ...r,
+              states: { ...r.states, ...Object.fromEntries(unchecked.map(k => [keys[k], "CONFIRMED" as const])) } }))}>
+              Mark {unchecked.length === 1 ? "it" : "them"} exact
+            </button>
+          </div>}
           <section aria-labelledby="moments-title" style={{ background: "var(--lime-soft)", padding: "20px 24px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
             <h2 id="moments-title" style={cardTitle}>Roast moments</h2>
             {roast.dryEndConflict && <small role="alert">Dry end does not match an older marker on this roast. Check the recorded time.</small>}
@@ -487,7 +494,7 @@ function RecordEditor({
             <label><input type="checkbox" checked={!!review.completeManualSheet}
               onChange={e => setReview({ ...review, completeManualSheet: e.target.checked })} /> This sheet has every setting I used</label>}
           <details>
-            <summary>Where the numbers came from · optional</summary>
+            <summary>By hand or saved program · optional</summary>
             <label>How you roasted
               <select className="in" value={review.method ?? ""} onChange={e =>
                 setReview({ ...review, method: (e.target.value || undefined) as ExecutionReview["method"] })}>
@@ -497,23 +504,6 @@ function RecordEditor({
             {review.method === "PROGRAM" && <label>Program name
               <input className="in" value={review.program ?? ""} onChange={e => setReview({ ...review, program: e.target.value })} />
             </label>}
-            <p>Numbers copied from the plan don't count as measured. Older roasts show Not checked until you mark them.</p>
-            <div style={pairGrid}>
-              {(Object.keys(keys) as Field[]).filter(k => values[k] !== "").map(k => {
-                const key = keys[k];
-                return <div key={k}><label>{labels[k]} · how sure
-                  <select className="in" value={review.states[key] ?? "UNKNOWN"}
-                    onChange={e => setReview({ ...review, states: { ...review.states, [key]: e.target.value as ExecutionReview["states"][string] } })}>
-                    <option value="UNKNOWN">Not checked</option><option value="CONFIRMED">Exact</option>
-                    <option value="ESTIMATED">Rough</option><option disabled value="COPIED">Copied from plan</option>
-                  </select>
-                </label>
-                <label>{labels[k]} · from
-                  <input className="in" placeholder="e.g. photo 2" value={review.sourceRefs?.[key] ?? ""}
-                    onChange={e => setReview({ ...review, sourceRefs: { ...review.sourceRefs, [key]: e.target.value } })} />
-                </label></div>;
-              })}
-            </div>
           </details>
         </section>
         <TrialFields review={review} change={setReview}

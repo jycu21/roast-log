@@ -228,7 +228,7 @@ describe("plan, record, and the lot", () => {
       "First crack", "First crack BT · °C", "Drop", "Drop BT · °C"]) expect(within(moments).getByLabelText(label)).toBeInTheDocument();
 
     for (const label of ["Actual charge BT · °C", "Turning point BT · °C", "Dry end BT · °C", "Drop BT · °C"])
-      expect(within(moments).getByLabelText(label).closest("label")!.parentElement).toHaveStyle({ alignItems: "start" });
+      expect(within(moments).getByLabelText(label).closest("label")!.parentElement!.parentElement).toHaveStyle({ alignItems: "start" });
     for (const label of ["Actual charge BT · °C", "Turning point BT · °C", "Dry end BT · °C", "First crack BT · °C", "Drop BT · °C"])
       expect(within(moments).getByLabelText(label)).toHaveStyle({ fontSize: "30px", height: "60px" });
     const roasted = within(weights).getByLabelText("Roasted weight · g");
@@ -800,29 +800,53 @@ it("records optional crossings and session context without attesting execution",
   expect(await screen.findByText("≈ 5:20")).toBeInTheDocument();
 });
 
-it("attributes an individual historical reading to the selected photo without verifying the plan", async () => {
+it("marks a number as a rough guess with the tick beside it, and counts typed numbers as exact", async () => {
   const user = userEvent.setup();
   const { lot, roaster } = await setUp();
   const draft = await call<RoastRecord>("POST", "/api/roast-records", {
     planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 500,
     roastDate: "2026-12-12", roastedAt: "2026-12-12T10:14:00Z",
   });
-  const upload = await app().handle(new Request(`http://local/api/roasts/${draft.id}/attachments?kind=CURVE_SCREENSHOT`, {
-    method: "POST", body: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
-    headers: { "content-type": "image/jpeg", "x-artifact-filename": "screen.jpg" },
-  }));
-  expect(upload.status).toBe(200);
   const { router } = renderApp(`/roasts/${draft.id}/record`);
   await user.type(await screen.findByLabelText("First crack BT · °C"), "195");
-  await user.click(screen.getByText(/Check numbers against photo/));
-  await user.selectOptions(screen.getByLabelText("First crack BT photo review"), "CONFIRMED");
+  await user.type(screen.getByLabelText("Drop BT · °C"), "207");
+  expect(screen.queryByText(/Check numbers against photo/)).toBeNull();
+  expect(screen.queryByText(/Where the numbers came from/)).toBeNull();
+  await user.click(screen.getByRole("checkbox", { name: "First crack BT is a rough guess" }));
   await user.click(screen.getByRole("checkbox", { name: "No roasted weight taken" }));
   await user.click(screen.getByRole("button", { name: "Save roast" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${draft.id}`));
   const saved = await call<RoastRecord>("GET", "/api/roast-records/" + draft.id);
-  expect(saved.photoId).toBeTruthy();
-  expect(saved).toMatchObject({ chargeC: null, rows: [], firstCrackTempC: 195, dryEndSeconds: null,
-    evidence: { mode: "UNKNOWN", states: { firstCrackTempC: "CONFIRMED" }, sourceRefs: { firstCrackTempC: "photo:" + saved.photoId } } });
+  expect(saved.evidence?.states).toMatchObject({ firstCrackTempC: "ESTIMATED", dropTempC: "CONFIRMED" });
+});
+
+it("lets older unchecked numbers be marked exact in one go, and keeps their photo links", async () => {
+  const user = userEvent.setup();
+  const { lot, roaster } = await setUp();
+  const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+    planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 500,
+    roastDate: "2026-11-14", roastedAt: "2026-11-14T10:14:00Z",
+  });
+  // An older roast: numbers saved before they were marked, one of them linked to a photo.
+  await call("PUT", `/api/roast-records/${draft.id}`, {
+    roastedGrams: null, weightNotTaken: true, dropTempC: 214, dryEndSeconds: 272, firstCrackSeconds: null, dropSeconds: null,
+    chargeGrams: 500, chargeC: 203, colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [], rows: [], notes: "",
+    review: { mode: "UNKNOWN", states: { chargeGrams: "CONFIRMED" }, observations: [], sourceRefs: { dropTempC: "photo:old" } },
+    finish: true,
+  });
+  const before = await call<RoastRecord>("GET", "/api/roast-records/" + draft.id);
+  expect(before.evidence?.states.dropTempC ?? "UNKNOWN").toBe("UNKNOWN");
+  const { router } = renderApp(`/roasts/${draft.id}/record`);
+  expect(await screen.findByText("3 numbers aren't checked, so comparisons leave them out.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Mark them exact" }));
+  expect(screen.queryByText(/aren't checked/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save roast" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${draft.id}`));
+  const saved = await call<RoastRecord>("GET", "/api/roast-records/" + draft.id);
+  expect(saved.evidence).toMatchObject({
+    states: { chargeGrams: "CONFIRMED", chargeC: "CONFIRMED", dryEndSeconds: "CONFIRMED", dropTempC: "CONFIRMED" },
+    sourceRefs: { dropTempC: "photo:old" },
+  });
 });
 
 it("blocks unfinished times on both saves and stores Extra readings and long session gaps in seconds", async () => {
