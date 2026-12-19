@@ -94,6 +94,7 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
         below={[current?.name, first === null ? null : `logging since ${formatDay(first).replace(/^0/, "")}`].filter(Boolean).join(" · ") || undefined}
         actions={
           <div style={{ display: "flex", gap: 8 }}>
+            <Link to="/compare" search={{}} style={planButton}>Compare roasts</Link>
             {newestLot === null ? (
               <Link to="/green-lots/new" style={planButton}>Plan a roast</Link>
             ) : (

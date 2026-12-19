@@ -61,7 +61,7 @@ export interface Filters {
 const scoreMatches = (score: number | null, filter: ScoreFilter) =>
   filter === "Any" || (filter === "85+" ? score !== null && score >= 85 : filter === "Cupped" ? score !== null : score === null);
 
-/** The roasts that pass every filter. Search looks at the lot, the notes and the roast number. */
+/** The roasts that pass every filter. Search looks at the lot, the notes, the roast number and the profile name. */
 export const filterRoasts = (roasts: readonly RoastSummary[], filters: Filters, lots: readonly Lot[] = []): RoastSummary[] => {
   const needle = filters.search.trim().toLowerCase();
   const lotName = new Map(lots.map((lot) => [lot.id, lot.name]));
@@ -72,6 +72,6 @@ export const filterRoasts = (roasts: readonly RoastSummary[], filters: Filters, 
     && (filters.grams === null || roast.chargeGrams === filters.grams)
     && scoreMatches(roast.score, filters.score)
     && (needle === ""
-      || [roast.number, roast.lotTitle, lotName.get(roast.lotId) ?? "", roast.notes, roast.nextRoast ?? ""].some((text) => text.toLowerCase().includes(needle))),
+      || [roast.number, roast.lotTitle, lotName.get(roast.lotId) ?? "", roast.notes, roast.nextRoast ?? "", roast.planName ?? "", roast.profileName ?? ""].some((text) => text.toLowerCase().includes(needle))),
   );
 };

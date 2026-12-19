@@ -38,7 +38,7 @@ describe("roast log", () => {
     const rows = [
       roast({ id: "a", number: "R-044", score: 85, notes: "Air up at first crack" }),
       roast({ id: "b", number: "R-045", lotId: "lot-2", lotTitle: "Sumatra WH", chargeGrams: 800 }),
-      roast({ id: "c", number: "R-046", roasterId: "s7x" }),
+      roast({ id: "c", number: "R-046", roasterId: "s7x", planName: "V4.3" }),
     ];
     const loose = roast({ id: "d", number: "R-047", roasterId: null });
     expect(filterRoasts([...rows, loose], { ...any, roasterId: "m10" }).map((r) => r.id)).toEqual(["a", "b", "d"]);
@@ -51,6 +51,7 @@ describe("roast log", () => {
     expect(ids({ search: "sumatra" })).toEqual(["b"]);
     expect(ids({ search: "first crack" })).toEqual(["a"]);
     expect(ids({ search: "r-046" })).toEqual(["c"]);
+    expect(ids({ search: "v4.3" })).toEqual(["c"]);
   });
 
   it("pages 100 at a time", () => {
