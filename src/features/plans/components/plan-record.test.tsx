@@ -101,7 +101,7 @@ describe("plan, record, and the lot", () => {
     await user.clear(weight);
     await user.type(weight, "862");
     expect(screen.getByLabelText("Actual charge BT · °C")).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Don't know" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Not recorded" })).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "Followed the plan" }));
     expect(screen.getByLabelText("Actual charge BT · °C")).toHaveValue("");
     await user.type(screen.getByLabelText("First crack BT · °C"), "199");
@@ -157,7 +157,7 @@ describe("plan, record, and the lot", () => {
     await user.click(screen.getByRole("button", { name: "Only know some settings" }));
     await user.click(screen.getByRole("button", { name: "Add reading" }));
     await user.type(screen.getByLabelText("BT · °C"), "175");
-    await user.click(screen.getByRole("button", { name: "Don't know" }));
+    await user.click(screen.getByRole("button", { name: "Not recorded" }));
     await user.click(screen.getByRole("checkbox", { name: "No roasted weight taken" }));
     await user.click(screen.getByRole("button", { name: "Save roast" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${draft.id}`));

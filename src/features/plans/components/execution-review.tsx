@@ -7,7 +7,7 @@ const choices: Record<ExecutionMode, string> = {
   FOLLOWED: "Followed the plan",
   CHANGED: "Changed some steps",
   PARTIAL: "Only know some settings",
-  UNKNOWN: "Don't know",
+  UNKNOWN: "Not recorded",
 };
 
 export function ScheduleReview({ mode, choose, revision, conflict, plain = false }: {

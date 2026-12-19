@@ -44,7 +44,7 @@ function sample(r: RoastRecord) {
     !session?.previous && session?.previousDropC != null && `last batch dropped at ${session.previousDropC} °C`,
     session?.gapSeconds != null && clock(session.gapSeconds) + " since last drop", session?.soak].filter(Boolean).join(" · ");
   const execution = e?.mode === "FOLLOWED" ? "Yes" : e?.mode === "CHANGED" ? "With changes" :
-    reviewedSheet(e) && r.rows.length ? "Own sheet" : e?.mode === "PARTIAL" ? "Some known" : "Don't know";
+    reviewedSheet(e) && r.rows.length ? "Own sheet" : e?.mode === "PARTIAL" ? "Some known" : "Not recorded";
   const deviations = real(r) && reviewedSheet(e) && r.rows.length && r.sourceRows.length && r.sheet?.machine
     ? diffRunSheet(r.sourceRows, r.rows, r.sheet.machine.controls.map(c => ({ id: c.id, label: c.name }))).changes.length
     : null;
