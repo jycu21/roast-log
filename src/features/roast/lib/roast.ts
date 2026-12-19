@@ -114,3 +114,37 @@ export const unplacedSteps = (rows: readonly RunSheetRow[], firstCrack: number |
 
 export const chartEnd = (seconds: readonly (number | null)[]): number =>
   Math.max(60, Math.ceil(Math.max(0, ...seconds.filter((s): s is number => s !== null)) / 60) * 60);
+
+export interface BtStep {
+  /** Null for charge, which comes before BT starts rising. */
+  c: number | null;
+  settings: Record<string, number | null>;
+}
+
+/**
+ * A sheet whose steps all start at a rising BT, laid out along BT for the
+ * graph that can't run along time. Null unless the first step is charge and
+ * every later step is a BT step above the one before. A blank holds the
+ * setting before it.
+ */
+export const btSchedule = (rows: readonly RunSheetRow[], controlIds: readonly string[]): BtStep[] | null => {
+  const [first, ...rest] = rows;
+  if (!first || rest.length === 0) return null;
+  if (!(first.time.kind === "CHARGE" || (first.time.kind === "CLOCK" && first.time.seconds === 0))) return null;
+  const held: Record<string, number | null> = Object.fromEntries(controlIds.map((id) => [id, null]));
+  const steps: BtStep[] = [];
+  let last = -Infinity;
+  for (const [index, row] of rows.entries()) {
+    let c: number | null = null;
+    if (index > 0) {
+      if (row.time.kind !== "BT" || row.time.c <= last) return null;
+      c = last = row.time.c;
+    }
+    for (const id of controlIds) {
+      const value = row.settings[id];
+      if (value !== null && value !== undefined) held[id] = value;
+    }
+    steps.push({ c, settings: { ...held } });
+  }
+  return steps;
+};

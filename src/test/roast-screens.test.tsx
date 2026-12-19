@@ -56,6 +56,28 @@ const setUp = async () => {
   return { lot, roaster, first, second };
 };
 
+const btRoast = async () => {
+  const { lot, roaster } = await setUp();
+  const [heat, air, drum] = roaster.controls;
+  const step = (id: string, time: RunSheetRow["time"], stage: string, h: number | null, a: number | null) =>
+    ({ id, time, stage, watchFor: "", settings: { [heat!.id]: h, [air!.id]: a, [drum!.id]: id === "c" ? 60 : null } });
+  const bt = (c: number) => ({ kind: "BT" as const, probe: roaster.btProbe ?? "BT", c });
+  const rows = [step("c", { kind: "CHARGE" }, "Charge", 85, 15), step("a", bt(128), "Drying", 75, 25),
+    step("b", bt(170), "Maillard", 60, 50), step("d", bt(198), "Maillard", 45, 80)];
+  const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+    planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 500, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:00:00Z",
+  });
+  const saved = await call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
+    roastedGrams: 438, chargeGrams: 500, chargeC: 196, turningPointSeconds: 59, turningPointTempC: 108,
+    dryEndSeconds: 237, dryEndTempC: 169, firstCrackSeconds: 384, firstCrackTempC: 199, dropSeconds: 395, dropTempC: 201,
+    colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [],
+    rows: rows.map((r) => ({ ...r, why: "" })), notes: "", finish: true,
+    review: { mode: "PARTIAL", completeManualSheet: true, states: {}, observations: [] },
+  });
+  expect(saved.id).toBe(draft.id);
+  return draft;
+};
+
 describe("the roast page", () => {
   it("shows the results, the deviations with their reasons, and this lot's roasts", async () => {
     const user = userEvent.setup();
@@ -85,6 +107,44 @@ describe("the roast page", () => {
 
     await user.click(screen.getAllByRole("button", { name: "Save as profile" })[0]!);
     expect((await screen.findAllByRole("button", { name: "Saved as profile" }))[0]).toBeDisabled();
+  });
+
+  it("draws the settings along rising BT when the steps start at a BT", async () => {
+    const draft = await btRoast();
+    renderApp(`/roasts/${draft.id}`);
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Machine settings by BT" })).toBeInTheDocument();
+    const graph = screen.getByRole("img", { name: /settings along rising BT/ });
+    expect(within(graph).getByText("TP 0:59")).toBeInTheDocument();
+    expect(within(graph).getByText("FC 6:24")).toBeInTheDocument();
+    expect(within(graph).getByText("DROP 6:35")).toBeInTheDocument();
+    expect(screen.getByText("Along BT, not time. Development 0:11 · BT rose 2 °C from first crack to drop.")).toBeInTheDocument();
+    expect(screen.queryByText(/No graph for this roast/)).not.toBeInTheDocument();
+  });
+
+  it("lays the steps out across, one row a setting, with kept values in grey", async () => {
+    const draft = await btRoast();
+    renderApp(`/roasts/${draft.id}`);
+
+    const table = await screen.findByRole("table", { name: "Steps you used" });
+    expect(within(table).getAllByRole("columnheader").map((th) => th.textContent))
+      .toEqual(["Setting", "Charge", "↑ 128 °C", "↑ 170 °C", "↑ 198 °C"]);
+    const drum = within(table).getByRole("rowheader", { name: "Drum rpm" }).closest("tr")!;
+    expect(within(drum).getAllByRole("cell").map((td) => td.textContent)).toEqual(["60", "hold 60", "hold 60", "hold 60"]);
+    expect(screen.queryByRole("list", { name: "Run sheet" })).not.toBeInTheDocument();
+  });
+
+  it("groups the steps by stage, one line a step, on a phone", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 767px)", media: query, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const draft = await btRoast();
+    renderApp(`/roasts/${draft.id}`);
+
+    const maillard = await screen.findByRole("table", { name: "Maillard steps" });
+    expect(within(maillard).getAllByRole("rowheader").map((th) => th.textContent)).toEqual(["↑ 170 °C", "↑ 198 °C"]);
+    expect(screen.getByRole("table", { name: "Drying steps" })).toBeInTheDocument();
   });
 
   it("keeps a matching test roast in the averages and explains a different goal in its own column", async () => {

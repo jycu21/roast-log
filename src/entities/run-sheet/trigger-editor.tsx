@@ -3,6 +3,7 @@ import { formatClock, formatSheetTime, heldSettings, milestoneOf, MILESTONE_LABE
 import type { CSSProperties, ReactNode } from "react";
 import { ClockInput } from "./clock-input";
 import "./trigger-editor.css";
+import { StepsAcross } from "./steps-across";
 
 const labels = {
   CHARGE: "Charge", BT: "Rising BT", WINDOW: "BT range", CLOCK: "Time from charge",
@@ -84,12 +85,14 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
   make: (t: SheetTime) => T; probe: string; diffs?: readonly RowDiff[];
   virtualIds?: ReadonlySet<string>; hiddenIds?: ReadonlySet<string>;
 }) {
+  // Read-only, the steps run across: one row a setting, so the sheet stays short.
+  if (!change) return <StepsAcross rows={rows.filter((row) => !(hiddenIds?.has(row.id) ?? false))} columns={columns} diffs={diffs} title="Steps you used" />;
   const isVirtual = (row: RunSheetRow) => virtualIds?.has(row.id) ?? false;
   const isHidden = (row: RunSheetRow) => hiddenIds?.has(row.id) ?? false;
   const realCount = rows.filter(row => !isVirtual(row)).length;
   const add = (index: number) => {
     const row = make(trigger(realCount ? "BT" : "CHARGE", probe));
-    change?.([...rows.slice(0, index), row, ...rows.slice(index)]);
+    change([...rows.slice(0, index), row, ...rows.slice(index)]);
   };
   /** The nearest real, shown step above (-1) or below (1); -1 when there is none. */
   const neighbour = (index: number, by: -1 | 1) => {
@@ -99,26 +102,26 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
   const swap = (a: number, b: number) => {
     const next = [...rows];
     [next[a], next[b]] = [next[b]!, next[a]!];
-    change?.(next);
+    change(next);
   };
 
   const step = (row: T, i: number, n: number, virtual: boolean) => {
     const prior = heldSettings(rows, i);
     const diff = diffs?.find(d => d.row.id === row.id);
     const mark = milestoneOf(row);
-    const patch = (fields: Partial<RunSheetRow>) => change?.(rows.map((r, at) => at === i ? { ...r, ...fields } : r));
+    const patch = (fields: Partial<RunSheetRow>) => change(rows.map((r, at) => at === i ? { ...r, ...fields } : r));
     const when = formatSheetTime(row.time);
     const spoken = row.time.kind === "BT" ? `Rising BT ${row.time.c} °C` : when;
     const name = virtual ? `Checkpoint ${spoken}` : `Step ${n} · ${spoken}`;
     const notes = [row.stage, row.targetSeconds == null ? "" : "Target " + formatClock(row.targetSeconds),
       row.targetC == null ? "" : `Target ${row.targetC} °C`, row.watchFor].filter(Boolean).join(" · ");
     const up = neighbour(i, -1), down = neighbour(i, 1);
-    const acts = !!change && !virtual;
+    const acts = !virtual;
     const cls = ["te-row", virtual && "virtual", mark && "ms", mark === "DROP" && "drop", acts && "has-act"].filter(Boolean).join(" ");
     return <section className={cls} key={row.id} role="listitem" aria-label={mark ? `${name} · ${MILESTONE_LABEL[mark]}` : name}>
       <span className="te-num" aria-hidden="true">{virtual ? "·" : n}</span>
       <div className="te-when">
-        {change && !virtual ? <CueFields time={row.time} set={time => patch({ time })} probe={probe} />
+        {!virtual ? <CueFields time={row.time} set={time => patch({ time })} probe={probe} />
           : <strong className="te-cue">{virtual && <span className="te-tag">Checkpoint</span>}{when}</strong>}
         {diff?.timeWas && <del className="te-del"><span className="te-vh">was </span>{formatSheetTime(diff.timeWas)}</del>}
       </div>
@@ -128,32 +131,24 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
           const held = prior[c.id];
           const changed = !!diff && c.id in diff.settingsWas;
           const was = changed ? String(diff.settingsWas[c.id] ?? "—") : undefined;
-          if (change) return <Amount key={c.id} label={`${c.label} ${c.unit}`} value={value}
+          return <Amount key={c.id} label={`${c.label} ${c.unit}`} value={value}
             placeholder={held == null ? "?" : String(held)} hint={held == null ? "No setting above to keep" : `Blank holds ${held}`}
             changed={changed} was={was} wasId={`${row.id}:${c.id}:was`}
             change={v => patch({ settings: { ...row.settings, [c.id]: v ?? null } })} />;
-          return <span key={c.id} className="te-f te-ro-cell">
-            <span className="te-lab">{c.label} {c.unit}</span>
-            {value != null ? <span className={changed ? "te-v chg" : "te-v"}>{value}</span>
-              : held == null ? <span className="te-v te-unk" title="No setting above to keep">?<span className="te-vh"> not known</span></span>
-              : <span className="te-v te-hold" title={`Holds ${held}`}><span className="te-vh">hold </span>{held}</span>}
-          </span>;
         })}
-        {change
-          ? <label className="te-ms"><span className="te-lab">Milestone</span>
+        {<label className="te-ms"><span className="te-lab">Milestone</span>
             <select className="in" value={mark ?? ""} onChange={e => patch({ milestone: (e.target.value || null) as SheetMilestone | null })}>
               <option value="">None</option>
               {Object.entries(MILESTONE_LABEL).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select></label>
-          : <span className="te-ms">{mark && <span className="ms-pill on">◆ {MILESTONE_LABEL[mark]}</span>}</span>}
+            </select></label>}
       </div>
       {acts && <div className="te-act">
         <button type="button" aria-label={`Move step ${n} up`} disabled={up < 0} onClick={() => swap(i, up)}>↑</button>
         <button type="button" aria-label={`Move step ${n} down`} disabled={down < 0} onClick={() => swap(i, down)}>↓</button>
         <button type="button" aria-label={`Insert after step ${n}`} onClick={() => add(i + 1)}>+</button>
-        <button type="button" aria-label={`Remove step ${n}`} onClick={() => change?.(rows.filter(r => r !== row))}>×</button>
+        <button type="button" aria-label={`Remove step ${n}`} onClick={() => change(rows.filter(r => r !== row))}>×</button>
       </div>}
-      {change ? <details className="te-more">
+      <details className="te-more">
         <summary>Stage, targets and notes{notes && <span className="te-prev"> · {notes}</span>}</summary>
         <div className="te-more-grid">
           <label className="te-dl">Stage<input className="in" value={row.stage} onChange={e => patch({ stage: e.target.value })} /></label>
@@ -163,7 +158,7 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
             onChange={e => patch({ targetC: e.target.value === "" ? undefined : e.target.valueAsNumber })} /></label>
           <label className="te-dl">Watch for<input className="in" value={row.watchFor} onChange={e => patch({ watchFor: e.target.value })} /></label>
         </div>
-      </details> : notes && <small className="te-more">{notes}</small>}
+      </details>
     </section>;
   };
 
@@ -184,17 +179,17 @@ export function TriggerEditor<T extends RunSheetRow>({ rows, columns, change, ma
   });
   gap("end");
 
-  return <div className={change ? "te" : "te ro"} role="list" aria-label="Run sheet" style={{ "--n": columns.length } as CSSProperties}>
+  return <div className="te" role="list" aria-label="Run sheet" style={{ "--n": columns.length } as CSSProperties}>
     <p className="te-help">
-      {change && "Steps run in the order shown. A blank setting keeps the one above. Mark the last step as Drop. "}
+      Steps run in the order shown. A blank setting keeps the one above. Mark the last step as Drop.{" "}
       <span className="te-key"><i className="te-held-key">Grey italic</i> kept from the step above · <b>?</b> no setting yet</span>
     </p>
     <div className="te-cols" aria-hidden="true">
       <span>#</span><span>When</span>
       {columns.map(c => <span key={c.id} title={`${c.label} ${c.unit}`} className="te-col-n">{c.label} <small>{c.unit}</small></span>)}
-      <span>Milestone</span>{change && <span />}
+      <span>Milestone</span><span />
     </div>
     {items}
-    {change && <button type="button" className="btn2 te-add" onClick={() => add(rows.length)}>Add step</button>}
+    <button type="button" className="btn2 te-add" onClick={() => add(rows.length)}>Add step</button>
   </div>;
 }

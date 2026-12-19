@@ -5,7 +5,6 @@
  * column header, with its details on a thin second line.
  */
 .te { container: te / inline-size; display: grid; gap: 0; min-width: 0; --act: 168px; --act-d: 124px; }
-.te.ro { --act: 0px; --act-d: 0px; }
 .te label { position: relative; }
 .te-help { margin: 0 0 8px; font-size: 13px; line-height: 1.4; color: var(--muted); }
 .te-key { white-space: normal; }
@@ -55,10 +54,6 @@ small.te-more { line-height: 1.4; padding-bottom: 6px; }
 .te-unit { font-size: 13px; color: var(--muted); line-height: 44px; }
 .te-was { position: absolute; top: -4px; right: 2px; padding: 0 2px; background: var(--card); font-size: 10px; line-height: 12px; color: #8a877e; pointer-events: none; }
 .te-probe { height: 44px; padding: 0 12px; font-size: 13px; }
-.te-v { display: block; line-height: 32px; text-align: center; font-size: 15px; }
-.te-hold { color: #8f8b82; font-style: italic; }
-.te-unk { color: var(--muted); }
-.te-ro-cell { flex-direction: column; align-items: stretch; gap: 0; }
 
 .te-act button { width: 40px; height: 44px; padding: 0; border: 0; background: transparent; font-size: 17px; color: var(--muted); cursor: pointer; }
 .te-act button:hover:not(:disabled) { background: var(--line-soft); color: var(--ink-text); }

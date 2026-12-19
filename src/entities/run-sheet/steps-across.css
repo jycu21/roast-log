@@ -1,0 +1,21 @@
+.sa { display: flex; flex-direction: column; gap: 10px; }
+.sa-key { margin: 0; font-size: 13px; color: var(--muted); }
+.sa-hold { color: #8f8b82; font-style: italic; }
+.sa-unk { color: var(--muted); }
+.sa-chg { background: var(--neon); padding: 0 4px; font-weight: 600; }
+.sa-was { color: var(--muted); font-size: 12px; }
+.sa-ms { display: block; font-size: 11px; font-weight: 500; }
+.sa-across, .sa-rows { width: 100%; border-collapse: separate; border-spacing: 0; }
+.sa-th { padding: 8px 6px; font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; font-weight: 500;
+  text-transform: uppercase; color: var(--muted); text-align: center; border-bottom: 1px solid var(--ink); white-space: nowrap; }
+.sa-step { border-top: 4px solid var(--ink); color: var(--ink); font-family: inherit; font-size: 13px; text-transform: none; font-weight: 600; }
+.sa-name { padding: 0 6px; height: 40px; text-align: left; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.sa-td { padding: 0 6px; height: 40px; text-align: center; font-size: 15px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.sa-across tbody tr:last-child td, .sa-rows tbody tr:last-child td, .sa-rows tbody tr:last-child th { border-bottom: 0; }
+.sa-when { padding: 0 6px; height: 34px; text-align: left; font-size: 14px; font-weight: 600; white-space: nowrap; border-bottom: 1px solid var(--line); }
+.sa-rows .sa-td { height: 34px; font-size: 14px; }
+.sa-stage { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11px; font-weight: 500; text-transform: uppercase; color: var(--muted); }
+.sa-stage span { width: 10px; height: 10px; }
+.sa-notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.sa-notes b { color: var(--ink); font-weight: 600; margin-right: 6px; }

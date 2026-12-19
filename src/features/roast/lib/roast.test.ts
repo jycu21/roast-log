@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AsRoastedRow, RunSheetRow } from "../../../shared/api/contracts";
-import { chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, settingAt, settingSteps, tastingChips } from "./roast";
+import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, settingAt, settingSteps, tastingChips } from "./roast";
 
 const row = (id: string, time: RunSheetRow["time"], stage: string, heat: number | null, air: number | null): RunSheetRow =>
   ({ id, time, stage, watchFor: "", settings: { heat, air } });
@@ -63,5 +63,36 @@ describe("a roast saved without its milestones", () => {
   it("counts the FC+ steps that need a first crack time to be placed", () => {
     expect(unplacedSteps(plan, null)).toBe(1);
     expect(unplacedSteps(plan, 520)).toBe(0);
+  });
+});
+
+describe("settings by BT", () => {
+  const bt = (c: number): RunSheetRow["time"] => ({ kind: "BT", probe: "BT", c });
+  const sheet = [
+    row("c", { kind: "CHARGE" }, "Charge", 85, 15),
+    row("a", bt(128), "Drying", 75, 25),
+    row("b", bt(135), "Drying", null, 30),
+    row("d", bt(198), "Maillard", null, 80),
+  ];
+
+  it("lays out a charge-then-BT sheet along rising BT, holding blanks", () => {
+    expect(btSchedule(sheet, ["heat", "air"])).toEqual([
+      { c: null, settings: { heat: 85, air: 15 } },
+      { c: 128, settings: { heat: 75, air: 25 } },
+      { c: 135, settings: { heat: 75, air: 30 } },
+      { c: 198, settings: { heat: 75, air: 80 } },
+    ]);
+  });
+
+  it("takes a charge written as 0:00", () => {
+    expect(btSchedule([row("c", { kind: "CLOCK", seconds: 0 }, "Charge", 85, 15), ...sheet.slice(1)], ["heat"])?.[0])
+      .toEqual({ c: null, settings: { heat: 85 } });
+  });
+
+  it("gives no schedule when a step can't sit on the BT line", () => {
+    expect(btSchedule([...sheet, row("f", { kind: "FC", seconds: 20 }, "Development", 40, null)], ["heat"])).toBeNull();
+    expect(btSchedule([sheet[0]!, row("x", bt(150), "Drying", 70, 30), row("y", bt(140), "Drying", 65, 30)], ["heat"])).toBeNull();
+    expect(btSchedule([sheet[0]!], ["heat"])).toBeNull();
+    expect(btSchedule(sheet.slice(1), ["heat"])).toBeNull();
   });
 });

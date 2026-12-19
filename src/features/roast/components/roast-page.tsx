@@ -10,7 +10,8 @@ import { diffRunSheet, formatSheetTime, milestoneOf, whyLine } from "../../../en
 import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lossText, percentText, scoreText, weightLossText } from "../../../entities/roast-log/display";
-import { chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
+import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
+import { SettingsByBtChart } from "./settings-by-bt-chart";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import { useCanEdit } from "../../../shared/session/can-edit";
@@ -117,6 +118,11 @@ function RoastView({
   ]);
   const unplaced = unplacedSteps(roast.rows, roast.firstCrackSeconds) + unplacedSteps(planned ?? [], roast.firstCrackSeconds)
     + overlays.reduce((total, r) => total + unplacedSteps(r.rows, r.firstCrackSeconds), 0);
+  // Steps that start at a BT can't sit on a time line, but they can sit on a BT line.
+  const byBt = unplaced > 0 ? btSchedule(roast.rows, controls.map((c) => c.id)) : null;
+  const development = roast.dropSeconds != null && roast.firstCrackSeconds != null && roast.dropTempC != null && roast.firstCrackTempC != null &&
+    roast.dropSeconds > roast.firstCrackSeconds
+    ? ` Development ${clockText(roast.dropSeconds - roast.firstCrackSeconds)} · BT rose ${roast.dropTempC - roast.firstCrackTempC} °C from first crack to drop.` : "";
   const sheetDiff = !complete || roast.sourceKind === null || roast.sourceKind === "BLANK"
     ? null : diffRunSheet(roast.sourceRows, roast.rows, columns, { firstCrackSeconds: roast.firstCrackSeconds });
   const sameBatch = lotRoasts.filter(r => inBatch(roast, r));
@@ -223,8 +229,8 @@ function RoastView({
       {controls.length === 0 ? null : (
         <section className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-            <h2 style={h2Style}>Machine settings over time</h2>
-            <div style={{ display: "flex", gap: 16, alignItems: "center", ...muted }}>
+            <h2 style={h2Style}>{byBt ? "Machine settings by BT" : "Machine settings over time"}</h2>
+            {byBt ? null : <div style={{ display: "flex", gap: 16, alignItems: "center", ...muted }}>
               <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <svg width="22" height="6" aria-hidden="true"><path d="M0 3H22" stroke="#17160F" strokeWidth="2.5" /></svg>{complete ? "Settings you followed" : "Settings not known"}
               </span>
@@ -233,7 +239,7 @@ function RoastView({
                   <svg width="22" height="6" aria-hidden="true"><path d="M0 3H22" stroke="#17160F" strokeWidth="1.5" strokeDasharray="4 3" /></svg>Plan (changes only)
                 </span>
               )}
-            </div>
+            </div>}
           </div>
           {/* Below 640 px the chart's labels get too small to read, so it scrolls sideways instead, like the tables. */}
           <div style={{ overflowX: "auto" }}>
@@ -250,6 +256,12 @@ function RoastView({
               ))}
             </div>
           )}
+          {byBt && <SettingsByBtChart controls={controls} steps={byBt} chargeC={roast.chargeC ?? null} moments={[
+            { label: "TP", seconds: roast.turningPointSeconds ?? null, c: roast.turningPointTempC ?? null },
+            { label: "DRY END", seconds: roast.dryEndSeconds ?? null, c: roast.dryEndTempC ?? null },
+            { label: "FC", seconds: roast.firstCrackSeconds ?? null, c: roast.firstCrackTempC ?? null },
+            { label: "DROP", seconds: roast.dropSeconds ?? null, c: roast.dropTempC ?? null },
+          ]} />}
           {unplaced === 0 && <SettingsChart
             controls={controls}
             roast={roast}
@@ -261,7 +273,7 @@ function RoastView({
           </div>
           </div>
           <p style={{ margin: 0, ...muted }}>
-            {unplaced > 0
+            {byBt ? `Along BT, not time.${development}` : unplaced > 0
               ? "No graph for this roast, as some steps start at a BT and the time it was reached isn't recorded. Steps you used below has the settings in order."
               : "Times are from the plan unless you added the actual time. Each square is 30 s, with a darker line every minute. Heat squares are 10%. Air and Drum squares are one step."}
           </p>
