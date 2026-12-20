@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   clampPanelWidth,
   dtrFraction,
-  filledSquares,
   restDays,
   sca104Score,
   stockGrams,
@@ -113,21 +112,6 @@ describe("sca104Score", () => {
     expect(() => sca104Score([0, 6, 6, 6, 6, 6, 6, 6])).toThrow();
     expect(() => sca104Score([10, 6, 6, 6, 6, 6, 6, 6])).toThrow();
     expect(() => sca104Score([6.5, 6, 6, 6, 6, 6, 6, 6])).toThrow();
-  });
-});
-
-describe("filledSquares", () => {
-  it("is round(pct / 5) of 20", () => {
-    expect(filledSquares(100)).toBe(20);
-    expect(filledSquares(66)).toBe(13);
-    expect(filledSquares(19)).toBe(4);
-    expect(filledSquares(11)).toBe(2);
-    expect(filledSquares(0)).toBe(0);
-  });
-
-  it("stays within 0 to 20", () => {
-    expect(filledSquares(-5)).toBe(0);
-    expect(filledSquares(140)).toBe(20);
   });
 });
 

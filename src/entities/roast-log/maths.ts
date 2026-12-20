@@ -74,12 +74,6 @@ export const sca104Score = (
   return { sum, raw, score: Math.round(raw * 4) / 4 };
 };
 
-export const GRID_BAR_SQUARES = 20;
-
-/** Filled squares in a 20-square bar: round(pct / 5). */
-export const filledSquares = (pct: number): number =>
-  Math.max(0, Math.min(GRID_BAR_SQUARES, Math.round(pct / 5)));
-
 export const PANEL_WIDTH_DEFAULT = 480;
 export const PANEL_WIDTH_MIN = 320;
 export const PANEL_WIDTH_MAX = 760;

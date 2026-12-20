@@ -11,7 +11,7 @@ import { useCanEdit } from "../../../shared/session/can-edit";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
-import { GRID_BAR_SQUARES, PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtrFraction, restDays } from "../../../entities/roast-log/maths";
+import { PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtrFraction, restDays } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lotTitle, percentText, scoreText, shortDay, weightLossText } from "../../../entities/roast-log/display";
 import { exactGaps, real } from "../../../entities/run-sheet/trial";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
@@ -109,37 +109,30 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
         }
       />
 
-      {pending === 0 ? (
-        <Link to="/pending" className="lbl" style={{ alignSelf: "flex-start", minHeight: 44, display: "flex", alignItems: "center" }}>
-          Roasts to finish · none →
-        </Link>
-      ) : (
-        <Link to="/pending" className="grain" style={{ background: "var(--lime)", color: "var(--ink)", padding: "14px 18px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, textDecoration: "none" }}>
-          <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <span style={{ fontSize: 17, fontWeight: 600 }}>{pending} {pending === 1 ? "roast" : "roasts"} to finish</span>
-            <span style={{ fontSize: 13 }}>Weigh them and finish their details.</span>
+      <div className="log-summary">
+        <Link to="/pending" className={pending === 0 ? undefined : "grain"} style={{ ...tile, background: pending === 0 ? "var(--card)" : "var(--lime)" }}>
+          <span style={tileText}>
+            <span style={tileCount}>{pending}</span>{" "}
+            <span style={tileTitle}>{pending === 1 ? "roast" : "roasts"} to finish</span>
           </span>
           <span aria-hidden="true" style={{ fontSize: 22 }}>→</span>
         </Link>
-      )}
-
-<ExactCard roasts={mine} />
-      <section aria-label="Totals" style={{ borderTop: "1.5px solid var(--ink)", padding: "14px 0 4px", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 28 }}>
-        {totals(mine).map((total) => (
-          <div key={total.label} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 500, whiteSpace: "nowrap" }}>{total.label}</span>
-              <span style={{ fontSize: 12, color: "#3A403C" }}>{total.pct}%</span>
+        <ExactCard roasts={mine} />
+        <section aria-label="Totals" style={{ border: "1.5px solid var(--ink)", padding: "14px 18px", display: "flex", flexDirection: "column", gap: 7, minWidth: 0 }}>
+          <span className="lbl" style={{ color: "var(--ink)" }}>Total {mine.length} {mine.length === 1 ? "roast" : "roasts"}</span>
+          {totals(mine).map((total) => (
+            <div key={total.label} style={{ display: "grid", gridTemplateColumns: "minmax(0, 124px) minmax(40px, 1fr) auto", alignItems: "center", gap: 12 }}>
+              <span style={{ fontSize: 13, fontWeight: 500 }}>{total.label}</span>
+              <div aria-hidden="true" style={{ height: 10, background: "var(--line-soft)" }}>
+                <div style={{ height: 10, width: `${total.pct}%`, background: "var(--green)" }} />
+              </div>
+              <span style={{ fontSize: 13, textAlign: "right", whiteSpace: "nowrap" }}>
+                <span style={{ fontWeight: 600 }}>{total.count}</span> <span style={{ color: "#3A403C" }}>· {total.pct}%</span>
+              </span>
             </div>
-            <span style={{ fontSize: 28, lineHeight: 1, fontWeight: 500, letterSpacing: "-.02em" }}>{total.count}</span>
-            <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_BAR_SQUARES},minmax(0,1fr))`, borderLeft: "1px solid var(--green)", borderTop: "1px solid var(--green)" }}>
-              {Array.from({ length: GRID_BAR_SQUARES }, (_, n) => (
-                <span key={n} style={{ height: 12, borderRight: "1px solid var(--green)", borderBottom: "1px solid var(--green)", background: n < total.squares ? "var(--green-light)" : "transparent" }} />
-              ))}
-            </div>
-          </div>
-        ))}
-      </section>
+          ))}
+        </section>
+      </div>
 
       <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <h2 style={{ margin: 0, fontSize: 28, fontWeight: 500, letterSpacing: "-.02em" }}>
@@ -331,21 +324,23 @@ const planButton: CSSProperties = { height: 48, padding: "0 20px", display: "fle
 const recordButton: CSSProperties = { height: 48, padding: "0 22px", display: "flex", alignItems: "center", borderRadius: 3, background: "var(--ink)", color: "var(--paper)", fontSize: 15, fontWeight: 500 };
 const panelButton: CSSProperties = { flex: 1, height: 48, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 3, fontSize: 15, fontWeight: 500 };
 
-/** Roasts are only compared on numbers marked Exact: this says how many roasts are short of them. */
+const tile: CSSProperties = { padding: "16px 20px", display: "flex", justifyContent: "space-between", gap: 16, color: "var(--ink)", textDecoration: "none", minWidth: 0 };
+const tileText: CSSProperties = { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 };
+const tileCount: CSSProperties = { fontSize: 34, lineHeight: 1, fontWeight: 500, letterSpacing: "-.03em" };
+const tileTitle: CSSProperties = { fontSize: 15, fontWeight: 600 };
+
+/** Roasts are only compared on numbers marked Exact: how many roasts are short of them, and which numbers. */
 function ExactCard({ roasts }: { roasts: readonly RoastSummary[] }) {
   const finished = roasts.filter(real);
   const short = finished.filter((r) => exactGaps(r).length > 0);
-  if (short.length === 0)
-    return <Link to="/comparison-data" className="lbl" style={{ alignSelf: "flex-start", minHeight: 44, display: "flex", alignItems: "center" }}>Comparison data · every roast has its exact numbers →</Link>;
-  const on = (name: string) => finished.filter((r) => exactGaps(r).includes(name)).length;
-  const parts = ([["Weight loss", "weights"], ["First crack BT", "first crack BT"], ["Drying time", "dry end"], ["Development time", "first crack and drop times"]] as const)
-    .map(([name, label]) => [label, on(name)] as const).filter(([, n]) => n > 0).map(([label, n]) => `${label} on ${n}`);
-  const line = parts.join(", ");
+  const missing = ([["Weight loss", "weights"], ["First crack BT", "first crack BT"], ["Drying time", "dry end"], ["Development time", "first crack and drop times"]] as const)
+    .filter(([name]) => short.some((r) => exactGaps(r).includes(name))).map(([, label]) => label);
   return (
-    <Link to="/comparison-data" className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, color: "inherit", textDecoration: "none" }}>
-      <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        <span style={{ fontSize: 17, fontWeight: 600 }}>{short.length} {short.length === 1 ? "roast" : "roasts"} missing exact numbers</span>
-        <span style={{ fontSize: 13 }}>{line.charAt(0).toUpperCase() + line.slice(1)}. Roasts are only compared on exact numbers.</span>
+    <Link to="/comparison-data" style={{ ...tile, background: "var(--card)" }}>
+      <span style={tileText}>
+        <span style={tileCount}>{short.length}</span>{" "}
+        <span style={tileTitle}>{short.length === 1 ? "roast" : "roasts"} missing exact numbers</span>
+        {missing.length === 0 ? null : <>{" "}<span className="tile-detail" style={{ fontSize: 13 }}>Missing {missing.join(", ")}.</span></>}
       </span>
       <span aria-hidden="true" style={{ fontSize: 22 }}>→</span>
     </Link>

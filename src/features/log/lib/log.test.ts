@@ -15,12 +15,12 @@ describe("roast log", () => {
   it("counts totals as a share of the roasts, with a square per 5 %", () => {
     const rows = [roast({ score: 86 }), roast({ score: 84, savedAsProfile: true }), roast({})];
     expect(totals(rows)).toEqual([
-      { label: "Roasted", count: 3, pct: 100, squares: 20 },
-      { label: "Cupped", count: 2, pct: 67, squares: 13 },
-      { label: "85+", count: 1, pct: 33, squares: 7 },
-      { label: "Saved as profile", count: 1, pct: 33, squares: 7 },
+      { label: "Roasted", count: 3, pct: 100 },
+      { label: "Cupped", count: 2, pct: 67 },
+      { label: "85+", count: 1, pct: 33 },
+      { label: "Saved as profile", count: 1, pct: 33 },
     ]);
-    expect(totals([])[0]).toEqual({ label: "Roasted", count: 0, pct: 0, squares: 0 });
+    expect(totals([])[0]).toEqual({ label: "Roasted", count: 0, pct: 0 });
   });
 
   it("cycles a column's sort and keeps blanks last", () => {

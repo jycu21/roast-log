@@ -462,7 +462,8 @@ describe("the roast log", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Roast log" })).toBeInTheDocument();
     expect(screen.getByText("Kaleido M10 · logging since 5 Dec 2026")).toBeInTheDocument();
     const totals = within(screen.getByRole("region", { name: "Totals" }));
-    expect(totals.getAllByText("50%")).toHaveLength(2);
+    expect(totals.getByText("Total 2 roasts")).toBeInTheDocument();
+    expect(totals.getAllByText("· 50%")).toHaveLength(2);
     expect(screen.getByText("1–2 of 2 · 100 per page")).toBeInTheDocument();
 
     const panel = () => within(screen.getByRole("complementary", { name: "Selected roast" }));

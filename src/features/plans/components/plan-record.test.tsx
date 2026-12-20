@@ -580,7 +580,7 @@ describe("plan, record, and the lot", () => {
   it("links to Roasts to finish from the roast log, with how many are waiting", async () => {
     const { lot, roaster } = await setUp();
     const first = renderApp("/");
-    expect(await screen.findByRole("link", { name: "Roasts to finish · none →" })).toHaveAttribute("href", "/pending");
+    expect(await screen.findByRole("link", { name: /^0 roasts to finish/ })).toHaveAttribute("href", "/pending");
     first.unmount();
     await call("POST", "/api/roast-records", {
       planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000, roastDate: "2026-12-05", roastedAt: "2026-12-05T10:00:00Z",

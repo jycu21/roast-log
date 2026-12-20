@@ -1,7 +1,7 @@
 import { exactGaps } from "../../../entities/run-sheet/trial";
 import { nextSort as nextTableSort, sortRows, type Sort as TableSort } from "../../../shared/lib/table-sort";
 import type { Lot, RoastSummary } from "../../../shared/api/contracts";
-import { dtrFraction, filledSquares, restDays } from "../../../entities/roast-log/maths";
+import { dtrFraction, restDays } from "../../../entities/roast-log/maths";
 
 
 export interface Total {
@@ -9,14 +9,13 @@ export interface Total {
   count: number;
   /** Whole percent of the roasts shown. */
   pct: number;
-  squares: number;
 }
 
 /** Roasted, Cupped, 85+ and Saved as profile, each as a share of the roasts. */
 export const totals = (roasts: readonly RoastSummary[]): Total[] => {
   const of = (label: string, count: number): Total => {
     const pct = roasts.length === 0 ? 0 : Math.round((count / roasts.length) * 100);
-    return { label, count, pct, squares: filledSquares(pct) };
+    return { label, count, pct };
   };
   return [
     of("Roasted", roasts.length),
