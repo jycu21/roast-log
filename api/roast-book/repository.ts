@@ -307,6 +307,7 @@ const toSummary = (row: RoastRow): RoastSummary => {
     cuppedOn: cupping?.cuppedOn ?? null,
     tastingNotes: cupping === null ? [] : distinctNotes([...cupping.aroma, ...cupping.flavour]),
     verdict: cupping?.verdict ?? null,
+    impression: cupping?.overallImpression.trim() || null,
     notes: row.notes ?? "",
     nextRoast: row.next_roast,
     photoId: row.photo_id,

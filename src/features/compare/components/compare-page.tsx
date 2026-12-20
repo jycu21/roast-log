@@ -4,13 +4,14 @@ import { api } from "../../../shared/api/client";
 import type { Lot, RoastSummary } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
-import { BLANK, clockText, formatDay } from "../../../entities/roast-log/display";
+import { BLANK, clockText, formatDay, roastLevelText, scoreText } from "../../../entities/roast-log/display";
+import { restDays } from "../../../entities/roast-log/maths";
 import { chartable, filterCompare, missingOf, momentsOf, phasesOf, profileOf, type CompareFilters, type Moment } from "../lib/compare";
 
 /** Five lines is as many as the eye can follow; the colours are checked in this order on the page background. */
 const PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
 const MAX = PALETTE.length;
-const NOT_CHARTABLE = "Needs an Exact charge BT and two more Exact moments";
+const NOT_CHARTABLE = "Needs an Exact charge BT and two more Exact milestones";
 
 const load = async () => {
   const [roasts, lots] = await Promise.all([api.roastRecords(), api.greenLots()]);
@@ -146,9 +147,9 @@ function Compare({ roasts, lots, roastIds }: { roasts: readonly RoastSummary[]; 
             <MomentsChart roasts={picked} colourOf={colourOf} />
             <Phases roasts={picked} colourOf={colourOf} />
             <section className="card" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
-              <h2 style={h2Style}>Roast moments</h2>
+              <h2 style={h2Style}>Roast milestones</h2>
               <div style={{ overflowX: "auto" }}>
-                <table aria-label="Roast moments" style={{ width: "100%", minWidth: 820, borderCollapse: "collapse" }}>
+                <table aria-label="Roast milestones" style={{ width: "100%", minWidth: 820, borderCollapse: "collapse" }}>
                   <thead><tr>{["Roast", "Profile", "Charge", "Turning point", "Dry end", "First crack", "Drop", "Development"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
                   <tbody>{picked.map((r) => {
                     const at = (key: Moment["key"]) => momentsOf(r).find((m) => m.key === key);
@@ -172,10 +173,52 @@ function Compare({ roasts, lots, roastIds }: { roasts: readonly RoastSummary[]; 
                 </table>
               </div>
             </section>
+            <CuppingTable roasts={picked} colourOf={colourOf} />
           </>}
         </div>
       )}
     </>
+  );
+}
+
+/** What each compared roast cupped as, to read against its milestones above. */
+function CuppingTable({ roasts, colourOf }: { roasts: readonly RoastSummary[]; colourOf: (r: RoastSummary) => string }) {
+  const wrap: CSSProperties = { whiteSpace: "normal", verticalAlign: "top", paddingTop: 14, paddingBottom: 14, height: "auto" };
+  return (
+    <section className="card" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+      <h2 style={h2Style}>Cupping</h2>
+      <div style={{ overflowX: "auto" }}>
+        <table aria-label="Cupping" style={{ width: "100%", minWidth: 960, borderCollapse: "collapse" }}>
+          <thead><tr>{["Roast", "Score", "Rested", "Roast level", "Notes", "Overall impression", "Next roast"].map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+          <tbody>{roasts.map((r) => {
+            const rest = restDays(r.roastDate, r.cuppedOn);
+            return (
+              <tr key={r.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                <td className="td" style={{ ...wrap, fontWeight: 600, whiteSpace: "nowrap" }}>
+                  <span aria-hidden="true" style={{ display: "inline-block", width: 10, height: 10, borderRadius: 999, background: colourOf(r), marginRight: 8 }} />
+                  {r.number}
+                </td>
+                {r.score === null ? (
+                  <td className="td" colSpan={6} style={{ ...wrap, color: "var(--muted)" }}>
+                    Not cupped yet{" "}
+                    <Link to="/cupping/new" search={{ roast: r.id }} style={{ marginLeft: 8, textDecoration: "underline" }}>Cup it</Link>
+                  </td>
+                ) : (
+                  <>
+                    <td className="td" style={{ ...wrap, fontWeight: 600 }}>{scoreText(r.score)}</td>
+                    <td className="td" style={{ ...wrap, whiteSpace: "nowrap" }}>{rest === null ? BLANK : `${rest} d`}</td>
+                    <td className="td" style={{ ...wrap, whiteSpace: "nowrap" }}>{roastLevelText(r.verdict)}</td>
+                    <td className="td" style={{ ...wrap, minWidth: 160 }}>{r.tastingNotes.length === 0 ? BLANK : r.tastingNotes.map((n) => n.word).join(", ")}</td>
+                    <td className="td" style={{ ...wrap, minWidth: 200 }}>{r.impression ?? BLANK}</td>
+                    <td className="td" style={{ ...wrap, minWidth: 160 }}>{r.nextRoast?.trim() || BLANK}</td>
+                  </>
+                )}
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -200,14 +243,14 @@ function MomentsChart({ roasts, colourOf }: { roasts: readonly RoastSummary[]; c
 
   return (
     <section className="card" style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 10, position: "relative" }}>
-      <h2 style={h2Style}>BT at each roast moment</h2>
+      <h2 style={h2Style}>BT at each roast milestone</h2>
       <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 13 }}>
         {roasts.map((r) => <span key={r.id} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           <span aria-hidden="true" style={{ width: 16, height: 3, background: colourOf(r) }} />{r.number}{profileOf(r) ? ` · ${profileOf(r)}` : ""}
         </span>)}
       </div>
       <div style={{ overflowX: "auto", position: "relative" }}>
-        <svg role="img" aria-label="BT at each roast moment" viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", minWidth: 640, display: "block" }}
+        <svg role="img" aria-label="BT at each roast milestone" viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", minWidth: 640, display: "block" }}
           onMouseLeave={() => setHover(null)}>
           {temps.map((c) => <g key={c}>
             <line x1={LEFT} x2={W - RIGHT} y1={y(c)} y2={y(c)} stroke="var(--line)" strokeWidth={1} />

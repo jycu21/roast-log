@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoastSummary, RunSheetRow } from "../../shared/api/contracts";
-import { againstTarget, history, momentTimes, outsideHistory, relatedPairs } from "./targets";
+import { againstTarget, history, lineRoasts, momentTimes, outsideHistory, settingsChanged, settingsSteps } from "./targets";
 
 const EXACT = { dryEndSeconds: "CONFIRMED", firstCrackSeconds: "CONFIRMED", dropSeconds: "CONFIRMED", dropTempC: "CONFIRMED", chargeC: "CONFIRMED" };
 const reviewed = (states: Record<string, string> = EXACT) => ({ mode: "FOLLOWED", states, observations: [] });
@@ -37,23 +37,42 @@ describe("plan targets", () => {
     expect(outsideHistory("Maillard", { low: 235, high: 245 }, undefined)).toBeNull();
   });
 
-  it("pairs a roast with the ones before and after it of the same coffee and batch size", () => {
-    const a = roast("R-1"), b = roast("R-2", { chargeC: 200, firstCrackSeconds: 495 }), c = roast("R-3", { dropTempC: 207 });
-    const other = roast("R-4", { chargeGrams: 500 });
-    const pairs = relatedPairs(b, [c, other, b, a]);
-    expect(pairs.map((p) => `${p.from.number} → ${p.to.number}`)).toEqual(["R-1 → R-2", "R-2 → R-3"]);
-    expect(pairs[0]!.change).toBe("Charge 1 °C lower");
-    expect(pairs[0]!.moved).toBe("Maillard +5 s · First crack +5 s · Development −5 s");
-    expect(pairs[1]!.moved).toBe("Maillard −5 s · First crack −5 s · Development +5 s · Drop BT −1 °C");
+  it("lines up every roast of the same coffee, roaster and batch size, oldest first", () => {
+    const a = roast("R-1"), b = roast("R-2"), c = roast("R-3"), d = roast("R-5", { draft: true });
+    const other = roast("R-4", { chargeGrams: 500 }), elsewhere = roast("R-6", { roasterId: "m2" });
+    expect(lineRoasts(b, [c, other, b, a, d, elsewhere, a]).map((r) => r.number)).toEqual(["R-1", "R-2", "R-3"]);
   });
 
-  it("compares steps by when they happen and the settings in force, whatever their ids", () => {
+  it("puts each roast's settings side by side, step by step, matched by when the step happens", () => {
     const step = (id: string, c: number | null, heat: number | null): RunSheetRow =>
       ({ id, time: c === null ? { kind: "CHARGE" } : { kind: "BT", probe: "BT", c }, stage: "", watchFor: "", settings: { heat } });
     const a = { ...roast("R-1"), rows: [step("a1", null, 80), step("a2", 170, 60), step("a3", 188, null), step("a4", 195, 40)] };
-    const b = { ...roast("R-2"), rows: [step("b1", null, 80), step("b2", 170, 60), step("b3", 188, 50), step("b4", 195, 35)] };
-    const same = { ...roast("R-3"), rows: b.rows.map((r) => ({ ...r, id: `x${r.id}` })) };
-    expect(relatedPairs(b, [a, b, same]).map((p) => p.change)).toEqual(["Settings differ on 2 steps, from ↑ 188 °C", "Same settings"]);
+    const b = { ...roast("R-2"), rows: [step("b1", null, 80), step("b2", 170, 60), step("b3", 188, 50), step("b4", 195, 35), step("b5", 203, 30)] };
+    const same = { ...roast("R-3"), rows: b.rows.slice(0, 4).map((r) => ({ ...r, id: `x${r.id}` })) };
+    const steps = settingsSteps([a, b, same]);
+    expect(steps.map((s) => s.time)).toEqual([{ kind: "CHARGE" }, ...[170, 188, 195, 203].map((c) => ({ kind: "BT", probe: "BT", c }))]);
+    expect(steps.map((s) => s.cells.map((c) => (c === "none" || c === null ? c : c.heat)))).toEqual([
+      [80, 80, 80], [60, 60, 60], [60, 50, 50], [40, 35, 35], ["none", 30, "none"],
+    ]);
+    expect(steps.map((s) => [settingsChanged(s.cells[0]!, s.cells[1]!), settingsChanged(s.cells[1]!, s.cells[2]!)])).toEqual([
+      [false, false], [false, false], [true, false], [true, false], [true, true],
+    ]);
+  });
+
+  it("matches settings whatever order the controls were saved in", () => {
+    const step = (id: string, settings: Record<string, number | null>): RunSheetRow =>
+      ({ id, time: { kind: "CHARGE" }, stage: "", watchFor: "", settings });
+    const [only] = settingsSteps([{ ...roast("R-1"), rows: [step("a", { heat: 80, air: 20 })] }, { ...roast("R-2"), rows: [step("a", { air: 20, heat: 80 })] }]);
+    expect(settingsChanged(only!.cells[0]!, only!.cells[1]!)).toBe(false);
+  });
+
+  it("does not call settings changed when they were never recorded", () => {
+    const blank: RunSheetRow = { id: "charge", time: { kind: "CLOCK", seconds: 0 }, stage: "Charge", watchFor: "", settings: { heat: 90 } };
+    const unknown = { ...roast("R-1", { evidence: { mode: "UNKNOWN", states: EXACT, observations: [] } as never }), rows: [blank] };
+    const known = { ...roast("R-2"), rows: [{ ...blank, settings: { heat: 80 } }] };
+    const [only] = settingsSteps([unknown, known]);
+    expect(only!.cells[0]).toBeNull();
+    expect(settingsChanged(only!.cells[0]!, only!.cells[1]!)).toBe(false);
   });
 
   it("counts only Exact numbers from real roasts on the same roaster and batch size", () => {
@@ -71,24 +90,7 @@ describe("plan targets", () => {
 
   it("orders roasts saved at the same moment by roast number", () => {
     const at = "2026-12-01T00:00:00Z";
-    const line = ["R-001", "R-002", "R-003", "R-004"].map((n, i) => roast(n, { roastedAt: at, firstCrackSeconds: 480 + i * 5 }));
-    const pairs = relatedPairs(line[1]!, [line[3]!, line[2]!, line[1]!, line[0]!]);
-    expect(pairs.map((p) => `${p.from.number} → ${p.to.number}`)).toEqual(["R-001 → R-002", "R-002 → R-003"]);
-    expect(pairs[0]!.moved).toContain("First crack +5 s");
-  });
-
-  it("does not call settings the same when they were never recorded", () => {
-    const blank: RunSheetRow = { id: "charge", time: { kind: "CLOCK", seconds: 0 }, stage: "Charge", watchFor: "", settings: { heat: null } };
-    const unknown = (n: string) => ({ ...roast(n, { evidence: { mode: "UNKNOWN", states: EXACT, observations: [] } as never }), rows: [blank] });
-    expect(relatedPairs(unknown("R-2"), [unknown("R-1"), unknown("R-2")])[0]!.change).toBe("Settings not recorded");
-  });
-
-  it("matches settings whatever order the controls were saved in, and starts the count at a removed step", () => {
-    const step = (id: string, c: number | null, settings: Record<string, number | null>): RunSheetRow =>
-      ({ id, time: c === null ? { kind: "CHARGE" } : { kind: "BT", probe: "BT", c }, stage: "", watchFor: "", settings });
-    const a = { ...roast("R-1"), rows: [step("a", null, { heat: 80, air: 20 }), step("b", 160, { heat: 60 }), step("c", 180, { air: 40 })] };
-    const b = { ...roast("R-2"), rows: [step("a", null, { air: 20, heat: 80 }), step("c", 180, { air: 50 })] };
-    const same = { ...roast("R-3"), rows: [step("a", null, { air: 20, heat: 80 }), step("c", 180, { air: 50 })] };
-    expect(relatedPairs(b, [a, b, same]).map((p) => p.change)).toEqual(["Settings differ on 2 steps, from ↑ 160 °C", "Same settings"]);
+    const line = ["R-001", "R-002", "R-010", "R-003"].map((n) => roast(n, { roastedAt: at }));
+    expect(lineRoasts(line[1]!, line).map((r) => r.number)).toEqual(["R-001", "R-002", "R-003", "R-010"]);
   });
 });

@@ -217,8 +217,8 @@ describe("plan, record, and the lot", () => {
     for (const label of ["Green weight · g", "Roasted weight · g"]) expect(within(weights).getByLabelText(label)).toBeInTheDocument();
     expect(within(weights).getByText("Not weighed")).toBeInTheDocument();
     expect(weights).toHaveStyle({ flex: "1 1 100%" });
-    expect(screen.getByText("Machine settings only. Times and temperatures go in Roast moments.")).toBeInTheDocument();
-    const moments = screen.getByRole("region", { name: "Roast moments" });
+    expect(screen.getByText("Machine settings only. Times and temperatures go in Roast milestones.")).toBeInTheDocument();
+    const moments = screen.getByRole("region", { name: "Roast milestones" });
     const after = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     const how = screen.getByRole("region", { name: "How you roasted it" });
     expect(how).toContainElement(screen.getByRole("region", { name: "Did you follow the plan" }));

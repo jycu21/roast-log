@@ -249,7 +249,8 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
 function CupLink({ roastId, big = false }: { roastId: string; big?: boolean }) {
   return (
     <Link to="/cupping/new" search={{ roast: roastId }} onClick={(event) => event.stopPropagation()} className="btn"
-      style={{ height: big ? 44 : 36, padding: big ? "0 16px" : "0 12px", fontSize: big ? 14 : 13, gap: 6, whiteSpace: "nowrap" }}>
+      // Every Cup button is a pill, like the filter chips.
+      style={{ height: big ? 44 : 36, padding: big ? "0 18px" : "0 14px", fontSize: big ? 14 : 13, gap: 6, whiteSpace: "nowrap", borderRadius: 999 }}>
       {big ? "Cup this roast" : "Cup"} <span aria-hidden="true">→</span>
     </Link>
   );

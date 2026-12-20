@@ -186,12 +186,16 @@ describe("the roast page", () => {
     expect(row("First crack")).toHaveTextContent("No target8:42");
     expect(row("Development")).toHaveTextContent("1:00–1:151:183 s over");
 
-    const related = screen.getByRole("list", { name: "Related roasts" });
-    const [pair] = within(related).getAllByRole("listitem");
-    expect(within(related).getAllByRole("listitem")).toHaveLength(1);
-    expect(pair).toHaveTextContent("R-002 → R-003");
-    expect(pair).toHaveTextContent("Same settings · Charge 1 °C lower");
-    expect(pair).toHaveTextContent("Drying −4 s · Maillard +6 s · First crack +2 s · Development +8 s · Drop BT +1 °C");
+    const milestones = screen.getByRole("table", { name: "Milestones of related roasts" });
+    expect(within(milestones).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Milestone", "R-00105 Dec 2026", "R-00208 Dec 2026", "R-003This roast"]);
+    const milestone = (name: string) => within(milestones).getByRole("rowheader", { name }).closest("tr")!;
+    expect(milestone("Charge BT")).toHaveTextContent(/^Charge BT214 °C214 °C213 °C−1$/);
+    expect(milestone("Dry end")).toHaveTextContent(/^Dry end4:504:504:46−4 s$/);
+    expect(milestone("Drop")).toHaveTextContent(/^Drop9:509:5010:00\+10 s$/);
+    expect(milestone("Development")).toHaveTextContent(/1:18 · 13\.0%\+8 s$/);
+    expect(milestone("Drop BT")).toHaveTextContent(/^Drop BT201 °C201 °C202 °C\+1$/);
+    const settings = screen.getByRole("table", { name: "Settings of related roasts" });
+    expect(within(settings).getAllByRole("cell").filter((c) => c.textContent?.endsWith("(changed)"))).toHaveLength(1);
   });
 
   it("leaves out Target vs actual when the roast's plan had no targets", async () => {
@@ -199,7 +203,10 @@ describe("the roast page", () => {
     renderApp(`/roasts/${first.id}`);
     expect(await screen.findByRole("heading", { level: 1, name: "R-001" })).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Target vs actual" })).toBeNull();
-    expect(within(screen.getByRole("list", { name: "Related roasts" })).getByRole("listitem")).toHaveTextContent(/^R-001 → R-002Settings differ on 1 step, from 6:30/);
+    const settings = screen.getByRole("table", { name: "Settings of related roasts" });
+    const changed = within(settings).getAllByRole("cell").filter((c) => c.textContent?.endsWith("(changed)"));
+    expect(changed).toHaveLength(1);
+    expect(changed[0]!.closest("tr")).toHaveTextContent(/^6:30/);
   });
 
   it("sends roasts missing Exact numbers to a page that lists them, and filters the log by them", async () => {

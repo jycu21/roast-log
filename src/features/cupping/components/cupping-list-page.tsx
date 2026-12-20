@@ -80,7 +80,7 @@ function WaitingCard({ roast }: { roast: RoastSummary }) {
           <span style={{ fontSize: 14 }}>{next}</span>
         </div>
       )}
-      <Link to="/cupping/new" search={{ roast: roast.id }} className="btn" style={{ alignSelf: "flex-start" }}>Cup this roast</Link>
+      <Link to="/cupping/new" search={{ roast: roast.id }} className="btn" style={{ alignSelf: "flex-start", borderRadius: 999 }}>Cup this roast</Link>
     </div>
   );
 }

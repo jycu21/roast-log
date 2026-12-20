@@ -20,13 +20,12 @@ import { sameBatch as inBatch, compatible } from "../../../entities/run-sheet/tr
 import { SettingsChart } from "./settings-chart";
 import { UseAsTable } from "./use-as-table";
 import { RelatedRoasts, TargetVsActual } from "./targets-section";
-import { neighbours } from "../../../entities/run-sheet/targets";
+import { lineRoasts } from "../../../entities/run-sheet/targets";
 
 const load = (roastId: string) => async () => {
   const roast = await api.roastRecord(roastId);
   const lotRoasts = await api.roastRecords({ lotId: roast.lotId });
-  const { before, after } = neighbours(roast, lotRoasts);
-  const near = await Promise.all([before, after].flatMap((r) => (r ? [api.roastRecord(r.id)] : [])));
+  const near = await Promise.all(lineRoasts(roast, lotRoasts).filter((r) => r.id !== roast.id).map((r) => api.roastRecord(r.id)));
   return { roast, lotRoasts, near };
 };
 
@@ -65,7 +64,7 @@ function RoastView({
 }: {
   roast: RoastRecord;
   lotRoasts: readonly RoastSummary[];
-  /** The roasts just before and after this one, same coffee and size, with their steps. */
+  /** The other roasts of this coffee on this roaster at this batch size, with their steps. */
   near: readonly RoastRecord[];
   roaster: Roaster | null;
   onSaved: (roast: RoastRecord) => void;
@@ -330,7 +329,7 @@ function RoastView({
       </section>
 
       <TargetVsActual roast={roast} />
-      <RelatedRoasts roast={roast} near={near} />
+      <RelatedRoasts roast={roast} near={near} columns={columns} />
 
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>

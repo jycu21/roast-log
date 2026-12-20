@@ -1,7 +1,7 @@
 import type { PlanTargets, RoastSummary, RunSheetRow, TargetRange } from "../../shared/api/contracts";
 import { confirmedTargets } from "./checkpoint-evidence";
 import { reviewedSheet } from "./execution";
-import { formatClock, formatSheetTime } from "./run-sheet";
+import { formatClock } from "./run-sheet";
 import { real } from "./trial";
 
 export type TargetMoment = keyof PlanTargets;
@@ -79,9 +79,6 @@ export const outsideHistory = (label: string, range: TargetRange, seen: Seen | u
 
 /** A roast with its steps when they were loaded; a summary alone has none. */
 type WithRows = RoastSummary & { rows?: readonly RunSheetRow[] };
-export interface Pair { from: WithRows; to: WithRows; change: string; moved: string }
-
-const signed = (n: number, unit: string) => `${n > 0 ? "+" : "−"}${Math.abs(n)} ${unit}`;
 
 /** The same text for the same value whatever order its keys were saved in. */
 const canonical = (value: unknown): string =>
@@ -89,62 +86,48 @@ const canonical = (value: unknown): string =>
     ? `{${Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`
     : JSON.stringify(value);
 
+type Settings = Readonly<Record<string, number>>;
+
 /** Each step's settings in force, a blank taking the value above, keyed by when the step happens. */
 const inForce = (rows: readonly RunSheetRow[]) => {
   const held: Record<string, number> = {};
   return new Map(rows.map((row) => {
     for (const [id, value] of Object.entries(row.settings)) if (value != null) held[id] = value;
-    return [canonical(row.time), { time: row.time, settings: canonical(held) }] as const;
+    return [canonical(row.time), { time: row.time, settings: { ...held } as Settings }] as const;
   }));
-};
-
-/** How many steps differ between two sheets, matched by when they happen, and the first of them; null when either has none. */
-const stepsDiffer = (from: readonly RunSheetRow[] | undefined, to: readonly RunSheetRow[] | undefined) => {
-  if (!from?.length || !to?.length) return null;
-  const a = inForce(from), b = inForce(to);
-  // Both sheets' steps in roast order: a step only the later sheet has goes after the step before it.
-  const order = [...a.keys()];
-  let at = -1;
-  for (const key of b.keys()) {
-    const found = order.indexOf(key);
-    if (found >= 0) at = found;
-    else order.splice(++at, 0, key);
-  }
-  const changed = order.filter((key) => a.get(key)?.settings !== b.get(key)?.settings);
-  const first = changed[0];
-  return { count: changed.length, first: first === undefined ? null : (b.get(first) ?? a.get(first))!.time };
-};
-
-/** What changed between two roasts, and what moved. */
-const pairOf = (from: WithRows, to: WithRows): Pair => {
-  const recorded = reviewedSheet(from.evidence) && reviewedSheet(to.evidence);
-  const steps = recorded ? stepsDiffer(from.rows, to.rows) : null;
-  const charge = from.chargeC != null && to.chargeC != null && from.chargeC !== to.chargeC
-    ? `Charge ${Math.abs(to.chargeC - from.chargeC)} °C ${to.chargeC > from.chargeC ? "higher" : "lower"}` : null;
-  const change = [!recorded ? "Settings not recorded" : steps === null ? null : steps.count === 0 ? "Same settings"
-    : `Settings differ on ${steps.count} ${steps.count === 1 ? "step" : "steps"}${steps.first ? `, from ${formatSheetTime(steps.first)}` : ""}`, charge]
-    .filter(Boolean).join(" · ") || "No difference recorded";
-  const a = momentTimes(from), b = momentTimes(to);
-  const moved = [
-    ...TARGET_MOMENTS.flatMap(([key, label]) => (a[key] != null && b[key] != null && a[key] !== b[key] ? [`${label} ${signed(b[key]! - a[key]!, "s")}`] : [])),
-    ...(from.dropTempC != null && to.dropTempC != null && from.dropTempC !== to.dropTempC ? [`Drop BT ${signed(to.dropTempC - from.dropTempC, "°C")}`] : []),
-  ].join(" · ") || "Same times";
-  return { from, to, change, moved };
 };
 
 const byNumber = new Intl.Collator("en", { numeric: true });
 
-/** The roasts just before and just after this one, same coffee, roaster and batch size; roasts saved at the same moment go by roast number. */
-export const neighbours = <R extends RoastSummary>(roast: RoastSummary, roasts: readonly R[]): { before: R | null; after: R | null } => {
+/** Every finished roast of the same coffee, roaster and batch size as this one, oldest first; roasts saved at the same moment go by roast number. */
+export const lineRoasts = <R extends RoastSummary>(roast: RoastSummary, roasts: readonly R[]): R[] => {
   const here = lineOf(roast);
-  const line = roasts.filter((r) => finished(r) && (r.id === roast.id || onLine(r, here)))
+  const seen = new Set<string>();
+  return roasts.filter((r) => finished(r) && (r.id === roast.id || onLine(r, here)) && !seen.has(r.id) && seen.add(r.id))
     .sort((x, y) => (Date.parse(x.roastedAt) - Date.parse(y.roastedAt)) || byNumber.compare(x.number, y.number));
-  const at = line.findIndex((r) => r.id === roast.id);
-  return at < 0 ? { before: null, after: null } : { before: line[at - 1] ?? null, after: line[at + 1] ?? null };
 };
 
-/** This roast next to the one before and the one after it. */
-export const relatedPairs = (roast: WithRows, roasts: readonly WithRows[]): Pair[] => {
-  const { before, after } = neighbours(roast, roasts);
-  return [...(before ? [pairOf(before, roast)] : []), ...(after ? [pairOf(roast, after)] : [])];
+/** One step of a run of roasts, and each roast's settings in force there: "none" where it had no such step, null where its settings were not recorded. */
+export interface SettingsStep { time: RunSheetRow["time"]; cells: (Settings | "none" | null)[] }
+
+/** The steps of every roast's sheet side by side, matched by when they happen, in roast order. */
+export const settingsSteps = (roasts: readonly WithRows[]): SettingsStep[] => {
+  const sheets = roasts.map((r) => (reviewedSheet(r.evidence) && r.rows?.length ? inForce(r.rows) : null));
+  // A step only a later sheet has goes after the step before it.
+  const order: string[] = [];
+  const times = new Map<string, RunSheetRow["time"]>();
+  for (const sheet of sheets) {
+    if (!sheet) continue;
+    let at = -1;
+    for (const [key, step] of sheet) {
+      const found = order.indexOf(key);
+      if (found >= 0) at = found;
+      else { order.splice(++at, 0, key); times.set(key, step.time); }
+    }
+  }
+  return order.map((key) => ({ time: times.get(key)!, cells: sheets.map((sheet) => (sheet ? (sheet.get(key)?.settings ?? "none") : null)) }));
 };
+
+/** Whether a step's settings differ from the roast before's; never when either was not recorded. */
+export const settingsChanged = (before: Settings | "none" | null, after: Settings | "none" | null) =>
+  before !== null && after !== null && canonical(before) !== canonical(after);

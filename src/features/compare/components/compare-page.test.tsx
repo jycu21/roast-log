@@ -60,21 +60,43 @@ describe("Compare roasts", () => {
     expect(within(list).getByRole("checkbox", { name: `${d.number} on the chart` })).not.toBeChecked();
     expect(within(list).getByRole("checkbox", { name: `${c.number} on the chart` })).toBeDisabled();
     expect(within(list).getByRole("checkbox", { name: `${rough.number} on the chart` })).toBeDisabled();
-    expect(within(list).getAllByText("Needs an Exact charge BT and two more Exact moments")).toHaveLength(2);
+    expect(within(list).getAllByText("Needs an Exact charge BT and two more Exact milestones")).toHaveLength(2);
     expect(screen.getByRole("combobox", { name: "Roaster" })).toHaveDisplayValue("Kaleido M10");
 
-    const chart = screen.getByRole("img", { name: "BT at each roast moment" });
+    const chart = screen.getByRole("img", { name: "BT at each roast milestone" });
     expect(within(chart).getByText(`${a.number} · First crack 8:10 · 201 °C`)).toBeInTheDocument();
     expect(within(chart).getByText(`${b.number} · Drop 9:15 · 208 °C`)).toBeInTheDocument();
 
-    const moments = screen.getByRole("table", { name: "Roast moments" });
+    const moments = screen.getByRole("table", { name: "Roast milestones" });
     expect(within(moments).getByRole("row", { name: new RegExp(`^${b.number} V4\\.3 202 °C 0:56 · 95 °C 4:33 · 166 °C 8:11 · 201 °C 9:15 · 208 °C 1:04 · 11\\.5%$`) })).toBeInTheDocument();
 
     await user.click(within(list).getByRole("checkbox", { name: `${d.number} on the chart` }));
-    expect(within(screen.getByRole("table", { name: "Roast moments" })).getByText(d.number)).toBeInTheDocument();
-    expect(within(screen.getByRole("table", { name: "Roast moments" })).getByText("No dry end")).toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "Roast milestones" })).getByText(d.number)).toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "Roast milestones" })).getByText("No dry end")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: `Take ${a.number} off the chart` }));
-    expect(within(screen.getByRole("table", { name: "Roast moments" })).queryByText(a.number)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "Roast milestones" })).queryByText(a.number)).not.toBeInTheDocument();
+  });
+
+  it("lists what each compared roast cupped as under its milestones", async () => {
+    const { a, b } = await setUp();
+    await call("PUT", `/api/roast-records/${b.id}/cupping`, {
+      cuppedOn: "2026-12-20", cups: 1, nonUniform: 0, defective: 0,
+      attributes: { fragrance: 7, aroma: 7, flavour: 7, aftertaste: 7, acidity: 6, sweetness: 6, mouthfeel: 6, overall: 7 },
+      aroma: [{ word: "jasmine", family: "Floral", group: "Floral" }], flavour: [{ word: "peach", family: "Fruity", group: "Stone fruit" }],
+      acidity: 9, acidityWords: "", sweetness: 10, sweetnessWords: "", mainTastes: ["SWEET"], mouthfeel: [],
+      verdict: "MEDIUM", overallImpression: "Clean and sweet.", nextRoast: "Drop 10 s later.",
+    });
+    renderApp(`/compare?roasts=${a.id},${b.id}`);
+    const table = await screen.findByRole("table", { name: "Cupping" });
+    const cupped = within(table).getByText(b.number).closest("tr")!;
+    expect(cupped).toHaveTextContent("8 d");
+    expect(cupped).toHaveTextContent("Medium");
+    expect(cupped).toHaveTextContent("jasmine, peach");
+    expect(cupped).toHaveTextContent("Clean and sweet.");
+    expect(cupped).toHaveTextContent("Drop 10 s later.");
+    const open = within(table).getByText(a.number).closest("tr")!;
+    expect(open).toHaveTextContent("Not cupped yet");
+    expect(within(open).getByRole("link", { name: "Cup it" })).toHaveAttribute("href", `/cupping/new?roast=${a.id}`);
   });
 
   it("filters the list by coffee, batch size and profile name", async () => {

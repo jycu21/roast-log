@@ -366,7 +366,7 @@ function RecordEditor({
             </button>
           </div>}
           <section aria-labelledby="moments-title" style={{ background: "var(--lime-soft)", padding: "20px 24px 22px", display: "flex", flexDirection: "column", gap: 16 }}>
-            <h2 id="moments-title" style={cardTitle}>Roast moments</h2>
+            <h2 id="moments-title" style={cardTitle}>Roast milestones</h2>
             {roast.dryEndConflict && <small role="alert">Dry end does not match an older marker on this roast. Check the recorded time.</small>}
             {plan && <small>Target · {[
               plan.chargeC === null ? null : `Charge BT ${plan.chargeC} °C`,
@@ -450,7 +450,7 @@ function RecordEditor({
             }} />
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
             <h3 style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>{plan && !differs ? "Plan steps" : "Steps you used"}</h3>
-            {plan && <small>Step times are from the plan. Put the actual times in Roast moments.</small>}
+            {plan && <small>Step times are from the plan. Put the actual times in Roast milestones.</small>}
             {rows.length > 0 && review.mode === "UNKNOWN" && <small>Settings not known</small>}
           </div>
           <RunSheetTable

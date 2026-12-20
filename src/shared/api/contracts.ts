@@ -2459,6 +2459,8 @@ export const RoastSummarySchema = z.object({
   /** Aroma then flavour notes from the cupping, each word once. Empty until cupped. */
   tastingNotes: z.array(TastingNoteSchema),
   verdict: RoastVerdictSchema.nullable(),
+  /** The cupping's overall impression, null until cupped or when left blank. */
+  impression: z.string().nullable().optional(),
   notes: z.string(),
   nextRoast: z.string().nullable(),
   photoId: z.string().nullable(),

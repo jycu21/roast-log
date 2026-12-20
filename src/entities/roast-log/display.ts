@@ -61,6 +61,11 @@ export const kgText = (grams: number): string => (grams / 1000).toFixed(1);
 /** 85 → 85.00 */
 export const scoreText = (score: number | null): string => (score === null ? BLANK : score.toFixed(2));
 
+const ROAST_LEVEL_TEXT = { ULTRA_LIGHT: "Ultra light", LIGHT: "Light", MEDIUM: "Medium", MEDIUM_DARK: "Medium dark", DARK: "Dark", TOO_DARK: "Too dark" } as const;
+
+/** The roast level a cupping gave, as the cupping form names it. */
+export const roastLevelText = (level: keyof typeof ROAST_LEVEL_TEXT | null): string => (level === null ? BLANK : ROAST_LEVEL_TEXT[level]);
+
 export const clockText = (seconds: number | null): string => (seconds === null ? BLANK : formatClock(seconds));
 
 export const gramsText = (grams: number | null): string => (grams === null ? BLANK : `${grams} g`);

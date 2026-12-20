@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useModalShell } from "../use-modal-shell";
 
 /** The whole photo, full screen, so the numbers on the roaster screen can be read. */
@@ -21,12 +21,22 @@ const expandButton: CSSProperties = {
   background: "rgba(14,19,17,.8)", color: "var(--paper)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0,
 };
 
-/** A 4:3 crop of the photo, with a button that shows the whole picture. */
+/**
+ * A 4:3 crop of the photo, with a button that shows the whole picture. Until
+ * the picture arrives the box stays plain grey: the browser would otherwise
+ * draw the alt text where the photo goes. Screen readers still get the alt.
+ */
 export function ExpandablePhoto({ url, alt }: { url: string; alt: string }) {
   const [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const image = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    setLoaded(image.current?.complete === true && image.current.naturalWidth > 0);
+  }, [url]);
   return (
-    <div style={{ position: "relative" }}>
-      <img src={url} alt={alt} style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover" }} />
+    <div style={{ position: "relative", background: "var(--line-soft)" }}>
+      <img ref={image} src={url} alt={alt} onLoad={() => setLoaded(true)}
+        style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover", color: "transparent", opacity: loaded ? 1 : 0 }} />
       <button type="button" aria-label="Expand photo" title="See the whole photo" onClick={() => setOpen(true)} style={expandButton}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />

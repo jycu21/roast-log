@@ -1,9 +1,11 @@
 import type { CSSProperties } from "react";
 import { Link } from "@tanstack/react-router";
 import type { RoastRecord } from "../../../shared/api/contracts";
-import { BLANK } from "../../../entities/roast-log/display";
-import { formatClock } from "../../../entities/run-sheet/run-sheet";
-import { TARGET_MOMENTS, againstTarget, momentTimes, rangeText, relatedPairs } from "../../../entities/run-sheet/targets";
+import { BLANK, formatDay, percentText, scoreText } from "../../../entities/roast-log/display";
+import { dtrFraction } from "../../../entities/roast-log/maths";
+import { formatClock, formatSheetTime } from "../../../entities/run-sheet/run-sheet";
+import { columnHeader, type RunSheetColumn } from "../../../entities/run-sheet/run-sheet-table";
+import { TARGET_MOMENTS, againstTarget, lineRoasts, momentTimes, rangeText, settingsChanged, settingsSteps } from "../../../entities/run-sheet/targets";
 
 const cell: CSSProperties = { padding: "10px 8px", fontSize: 14, borderTop: "1px solid var(--line)" };
 
@@ -51,27 +53,134 @@ export function TargetVsActual({ roast }: { roast: RoastRecord }) {
   );
 }
 
-/** The roasts just before and after this one of the same coffee and size, and what moved between them. */
-export function RelatedRoasts({ roast, near }: { roast: RoastRecord; near: readonly RoastRecord[] }) {
-  const pairs = relatedPairs(roast, [roast, ...near]);
-  if (pairs.length === 0) return null;
-  return (
-    <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
-      <h2 style={{ margin: 0, fontSize: 22, fontWeight: 500 }}>Related roasts</h2>
-      <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>Same coffee and batch size, one roast apart.</p>
-      <ul aria-label="Related roasts" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-        {pairs.map(({ from, to, change, moved }) => (
-          <li key={`${from.id}-${to.id}`} style={{ display: "flex", flexDirection: "column", gap: 4, padding: "12px 0", borderTop: "1px solid var(--line)" }}>
-            <span style={{ fontWeight: 600 }}>
-              {from.id === roast.id ? from.number : <Link to="/roasts/$roastId" params={{ roastId: from.id }}>{from.number}</Link>}
-              {" → "}
-              {to.id === roast.id ? to.number : <Link to="/roasts/$roastId" params={{ roastId: to.id }}>{to.number}</Link>}
+const signed = (n: number, text: string) => `${n > 0 ? "+" : "−"}${text}`;
+const secondsMoved = (d: number) => signed(d, Math.abs(d) >= 60 ? formatClock(Math.abs(d)) : `${Math.abs(d)} s`);
+const degreesMoved = (d: number) => signed(d, `${Math.abs(d)}`);
+
+/** A milestone row: each roast's value, and how far it moved from the roast before, which `moved` says when both are known. */
+interface Milestone { label: string; value: (r: RoastRecord) => number | null; text: (v: number, r: RoastRecord) => string; moved?: (d: number) => string }
+const celsius = (v: number) => `${v} °C`;
+const clock = (v: number) => formatClock(v);
+const MILESTONES: readonly Milestone[] = [
+  { label: "Charge BT", value: (r) => r.chargeC, text: celsius, moved: degreesMoved },
+  { label: "Turning point", value: (r) => r.turningPointSeconds ?? null, text: clock, moved: secondsMoved },
+  { label: "Dry end", value: (r) => momentTimes(r).drying, text: clock, moved: secondsMoved },
+  { label: "First crack", value: (r) => momentTimes(r).firstCrack, text: clock, moved: secondsMoved },
+  { label: "First crack BT", value: (r) => r.firstCrackTempC ?? null, text: celsius, moved: degreesMoved },
+  { label: "Drop", value: (r) => (momentTimes(r).development === null ? null : r.dropSeconds), text: clock, moved: secondsMoved },
+  { label: "Drop BT", value: (r) => r.dropTempC, text: celsius, moved: degreesMoved },
+  { label: "Development", value: (r) => momentTimes(r).development, moved: secondsMoved,
+    text: (v, r) => `${formatClock(v)} · ${percentText(dtrFraction(r.firstCrackSeconds, r.dropSeconds))}` },
+  { label: "Score", value: (r) => r.score, text: (v) => scoreText(v) },
+];
+
+const relCell: CSSProperties = { padding: "10px 12px", fontSize: 15, textAlign: "left", verticalAlign: "top", borderBottom: "1px solid var(--line-soft)", whiteSpace: "nowrap" };
+const HERE = "color-mix(in srgb, var(--green-light) 32%, transparent)";
+const tableStyle: CSSProperties = { width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontVariantNumeric: "tabular-nums" };
+// The row names stay in view while the roasts scroll sideways on a narrow screen.
+const rowName: CSSProperties = { position: "sticky", left: 0, zIndex: 1, background: "var(--card)" };
+
+/** Every roast of the same coffee, roaster and batch size, one column each, oldest first: what each hit, and the settings each ran. */
+export function RelatedRoasts({ roast, near, columns }: { roast: RoastRecord; near: readonly RoastRecord[]; columns: readonly RunSheetColumn[] }) {
+  const run = lineRoasts(roast, [roast, ...near]);
+  if (run.length < 2) return null;
+  const here = (r: RoastRecord) => r.id === roast.id;
+  const steps = settingsSteps(run);
+  const cells = steps.flatMap((s) => s.cells.filter((c): c is Readonly<Record<string, number>> => c !== null && c !== "none"));
+  // A control set the same at every step of every roast is said once, not repeated in every cell.
+  const valuesOf = (id: string) => new Set(cells.map((c) => c[id]).filter((v) => v !== undefined));
+  const shown = columns.filter((c) => valuesOf(c.id).size > 1);
+  const steady = columns.flatMap((c) => { const values = [...valuesOf(c.id)]; return values.length === 1 ? [`${c.label} ${values[0]}`] : []; });
+  const settingText = (c: Readonly<Record<string, number>>) => shown.map((col) => c[col.id] ?? BLANK).join(" · ");
+  const head = (first: string) => (
+    <thead>
+      <tr>
+        <th scope="col" className="th" style={{ ...rowName, width: 136, padding: "10px 12px" }}>{first}</th>
+        {run.map((r) => (
+          <th key={r.id} scope="col" style={{ ...relCell, borderBottom: "1.5px solid var(--ink-text)", verticalAlign: "bottom", background: here(r) ? "var(--green-light)" : undefined }}>
+            <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span style={{ fontSize: 17, fontWeight: 600 }}>
+                {here(r) ? r.number : <Link to="/roasts/$roastId" params={{ roastId: r.id }} style={{ textDecoration: "underline" }}>{r.number}</Link>}
+              </span>
+              <span className="lbl" style={{ color: here(r) ? "var(--ink-text)" : undefined }}>{here(r) ? "This roast" : formatDay(r.roastedAt)}</span>
             </span>
-            <span style={{ fontSize: 14 }}>{change}</span>
-            <span style={{ fontSize: 14, color: "var(--muted)" }}>{moved}</span>
-          </li>
+          </th>
         ))}
-      </ul>
+      </tr>
+    </thead>
+  );
+  return (
+    <section className="card" aria-labelledby="related-roasts" style={{ display: "flex", flexDirection: "column", gap: 24, minWidth: 0 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <h2 id="related-roasts" style={{ margin: 0, fontSize: 22, fontWeight: 500 }}>Related roasts</h2>
+        <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>
+          {[roast.lotTitle, roast.chargeGrams === null ? null : `${Math.round(roast.chargeGrams)} g`, roast.roasterName].filter(Boolean).join(" · ")} · {run.length} roasts, oldest first
+        </p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>Milestones</h3>
+        <div style={{ overflowX: "auto" }}>
+          <table aria-label="Milestones of related roasts" style={{ ...tableStyle, minWidth: 136 + run.length * 150 }}>
+            {head("Milestone")}
+            <tbody>
+              {MILESTONES.map((m) => (
+                <tr key={m.label}>
+                  <th scope="row" style={{ ...relCell, ...rowName, fontWeight: 500, whiteSpace: "normal" }}>{m.label}</th>
+                  {run.map((r, i) => {
+                    const v = m.value(r);
+                    const before = i > 0 ? m.value(run[i - 1]!) : null;
+                    const d = v !== null && before !== null && m.moved ? v - before : 0;
+                    return (
+                      <td key={r.id} style={{ ...relCell, background: here(r) ? HERE : undefined }}>
+                        <span style={{ display: "inline-flex", alignItems: "baseline", gap: 8 }}>
+                          {v === null ? BLANK : m.text(v, r)}
+                          {d !== 0 && <span style={{ fontSize: 13, color: "var(--muted)" }}>{m.moved!(d)}</span>}
+                        </span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {steps.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: "6px 24px" }}>
+            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>
+              Settings {shown.length > 0 && <span style={{ fontWeight: 400, color: "var(--muted)" }}>{shown.map(columnHeader).join(" · ")}</span>}
+            </h3>
+            <p style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--muted)" }}>
+              <span aria-hidden="true" style={{ width: 14, height: 14, background: "var(--lime)", border: "1px solid #c9d17f" }} />
+              {["Changed from the roast before", ...steady.map((s) => `${s} on every roast`)].join(" · ")}
+            </p>
+          </div>
+          <div style={{ overflowX: "auto" }}>
+            <table aria-label="Settings of related roasts" style={{ ...tableStyle, minWidth: 136 + run.length * 150 }}>
+              {head("Step")}
+              <tbody>
+                {steps.map((step, s) => (
+                  <tr key={s}>
+                    <th scope="row" style={{ ...relCell, ...rowName, padding: "8px 12px", fontSize: 14, fontWeight: 500 }}>{formatSheetTime(step.time)}</th>
+                    {step.cells.map((c, i) => {
+                      const changed = i > 0 && settingsChanged(step.cells[i - 1]!, c);
+                      return (
+                        <td key={run[i]!.id} style={{ ...relCell, padding: "8px 12px", fontSize: 14,
+                          background: changed ? "var(--lime)" : here(run[i]!) ? HERE : undefined, fontWeight: changed ? 600 : undefined,
+                          color: c === null || c === "none" ? "var(--muted)" : undefined }}>
+                          {c === null ? "Not recorded" : c === "none" ? "No step" : settingText(c) || "Same"}
+                          {changed && <span className="vh"> (changed)</span>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
