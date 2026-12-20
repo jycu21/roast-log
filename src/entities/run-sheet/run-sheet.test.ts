@@ -126,6 +126,15 @@ describe("diffRunSheet", () => {
     expect(diff.changes).toHaveLength(3);
   });
 
+  it("does not count writing out the setting a blank already held", () => {
+    // The sheet drops heat at the Maillard step, then writes 40 back at first crack where the plan held 40 from above.
+    const plan = PROFILE.map((r) => (r.id === "fc" ? { ...r, settings: { ...r.settings, heater: null } } : r.id === "maillard" ? { ...r, settings: { ...r.settings, heater: 40 } } : r));
+    const ran = PROFILE.map((r) => (r.id === "maillard" ? { ...r, settings: { ...r.settings, heater: 35 } } : r.id === "fc" ? { ...r, settings: { ...r.settings, heater: 40 } } : r));
+    const diff = diffRunSheet(plan, ran, CONTROLS);
+    expect(diff.changes).toEqual([{ kind: "SETTING", rowId: "maillard", controlId: "heater", was: 40, now: 35 }]);
+    expect(diff.rows.find((r) => r.row.id === "fc")!.status).toBe("SAME");
+  });
+
   it("marks a row that is not in the source as added", () => {
     const edited = [
       ...PROFILE.slice(0, 6),

@@ -290,7 +290,7 @@ describe("the roast page", () => {
     expect(screen.queryByRole("heading", { name: "Roast comparison" })).toBeNull();
     expect(screen.queryByText(/^Session ·/)).toBeNull();
     rerender(<TrialComparison roast={{ ...first, evidence: { ...first.evidence!, session: { id: "14 Dec morning", position: 2, previous: "R-001", gapSeconds: 300 } } }} others={[]} />);
-    expect(screen.getByText("Session · 14 Dec morning · batch 2 · after R-001 · 5:00 since last drop")).toBeInTheDocument();
+    expect(screen.getByText("Session · 14 Dec morning · batch 2 · 5:00 since last drop")).toBeInTheDocument();
     expect(screen.queryByText(/^Grey values/)).toBeNull();
   });
 

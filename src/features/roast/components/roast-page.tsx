@@ -127,6 +127,9 @@ function RoastView({
     + overlays.reduce((total, r) => total + unplacedSteps(r.rows, r.firstCrackSeconds), 0);
   // Steps that start at a BT can't sit on a time line, but they can sit on a BT line.
   const byBt = unplaced > 0 ? btSchedule(roast.rows, controls.map((c) => c.id)) : null;
+  // Along BT the phases sit in the chart, edged by the BTs of dry end, first crack and drop; without all three they stay a bar over time.
+  const btPhases = parts.length === 3 && roast.dryEndTempC != null && roast.firstCrackTempC != null && roast.dropTempC != null
+    && roast.dryEndTempC < roast.firstCrackTempC && roast.firstCrackTempC < roast.dropTempC;
   const development = roast.dropSeconds != null && roast.firstCrackSeconds != null && roast.dropTempC != null && roast.firstCrackTempC != null &&
     roast.dropSeconds > roast.firstCrackSeconds
     ? ` Development ${clockText(roast.dropSeconds - roast.firstCrackSeconds)} · BT rose ${roast.dropTempC - roast.firstCrackTempC} °C from first crack to drop.` : "";
@@ -256,7 +259,7 @@ function RoastView({
           {/* Below 640 px the chart's labels get too small to read, so it scrolls sideways instead, like the tables. */}
           <div style={{ overflowX: "auto" }}>
           <div style={{ minWidth: 640, display: "flex", flexDirection: "column", gap: 16 }}>
-          {parts.length === 0 ? null : (
+          {parts.length === 0 || (byBt && btPhases) ? null : (
             <div style={{ display: "flex", height: 30, borderRadius: 2, overflow: "hidden", fontSize: 12, fontWeight: 500 }}>
               {parts.map((phase) => (
                 // Each phase takes its share of the roast, but Dev is often only a few seconds, so it keeps room for its label.
@@ -268,7 +271,7 @@ function RoastView({
               ))}
             </div>
           )}
-          {byBt && <SettingsByBtChart controls={controls} steps={byBt} chargeC={roast.chargeC ?? null} moments={[
+          {byBt && <SettingsByBtChart controls={controls} steps={byBt} chargeC={roast.chargeC ?? null} phases={btPhases ? parts : []} moments={[
             { label: "TP", seconds: roast.turningPointSeconds ?? null, c: roast.turningPointTempC ?? null },
             { label: "DRY END", seconds: roast.dryEndSeconds ?? null, c: roast.dryEndTempC ?? null },
             { label: "FC", seconds: roast.firstCrackSeconds ?? null, c: roast.firstCrackTempC ?? null },
@@ -305,7 +308,7 @@ function RoastView({
           {!complete && <small>To see every change, open Edit roast and answer Did you follow the plan.</small>}
           {changes.map((change, index) => (
             <div key={index} style={{ display: "flex", gap: 14, padding: "12px 0", borderTop: "1px solid var(--line)" }}>
-              <span style={{ flexShrink: 0, width: 64, fontWeight: 600 }}>{change.time}</span>
+              <span style={{ flexShrink: 0, minWidth: 88, fontWeight: 600, whiteSpace: "nowrap" }}>{change.time}</span>
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <span style={{ fontWeight: 500 }}><span className="chg" style={{ padding: "1px 6px", borderRadius: 2 }}>{change.line}</span></span>
                 {change.why.trim() === "" ? null : <span style={{ fontSize: 14, color: "var(--muted)" }}>{whyLine(change.why)}</span>}

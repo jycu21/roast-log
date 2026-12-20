@@ -299,16 +299,12 @@ export const diffRunSheet = (
       const before = was.settings[control.id] ?? null;
       const after = row.settings[control.id] ?? null;
       if (before === after) continue;
+      // A blank held the setting from an earlier row: that is what it replaced, and writing the same value out is no change.
+      const held = before === null ? heldSetting(source, index, control.id) : null;
+      if (before === null && held === after) continue;
       settingsWas[control.id] = before;
       if (before === null)
-        // A blank held the setting from an earlier row: that is what it replaced.
-        changes.push({
-          kind: "SETTING",
-          rowId: row.id,
-          controlId: control.id,
-          was: heldSetting(source, index, control.id),
-          now: after as number,
-        });
+        changes.push({ kind: "SETTING", rowId: row.id, controlId: control.id, was: held, now: after as number });
       else if (after === null)
         changes.push({ kind: "SKIPPED", rowId: row.id, controlId: control.id, value: before, time: was.time });
       else changes.push({ kind: "SETTING", rowId: row.id, controlId: control.id, was: before, now: after });

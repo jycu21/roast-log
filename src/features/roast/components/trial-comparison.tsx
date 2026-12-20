@@ -40,8 +40,6 @@ function sample(r: RoastRecord) {
   const e = r.evidence;
   const session = e?.session;
   const context = [session?.id, session?.position && "batch " + session.position,
-    session?.previous && "after " + session.previous + (session.previousDropC != null ? ` (dropped at ${session.previousDropC} °C)` : ""),
-    !session?.previous && session?.previousDropC != null && `last batch dropped at ${session.previousDropC} °C`,
     session?.gapSeconds != null && clock(session.gapSeconds) + " since last drop", session?.soak].filter(Boolean).join(" · ");
   const execution = e?.mode === "FOLLOWED" ? "Yes" : e?.mode === "CHANGED" ? "With changes" :
     reviewedSheet(e) && r.rows.length ? "Own sheet" : e?.mode === "PARTIAL" ? "Some known" : "Not recorded";
