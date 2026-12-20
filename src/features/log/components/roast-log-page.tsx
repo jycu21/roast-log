@@ -47,7 +47,7 @@ export function RoastLogPage() {
 }
 
 function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; lots: readonly Lot[]; drafts: readonly RoastSummary[] }) {
-  const { current } = useCurrentRoaster();
+  const { current, showsWith } = useCurrentRoaster();
   const canEdit = useCanEdit();
   const location = useLocation();
   const searchBox = useRef<HTMLInputElement>(null);
@@ -71,15 +71,15 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
   }, [width]);
 
   const roasterId = current?.id ?? null;
-  const mine = filterRoasts(roasts, { roasterId, lotId: null, grams: null, score: "Any", search: "" });
-  const shown = sortRoasts(filterRoasts(mine, { ...filters, roasterId }, lots), sort);
+  const mine = roasts.filter((r) => showsWith(r.roasterId));
+  const shown = sortRoasts(filterRoasts(mine, { ...filters, roasterId: null }, lots), sort);
   const onPage = pageOf(shown, Math.min(page, lastPage(shown.length)));
   const selected = onPage.find((r) => r.id === picked) ?? onPage[0] ?? null;
   const first = mine.reduce<string | null>((day, r) => (day === null || r.roastDate < day ? r.roastDate : day), null);
   const lotsUsed = lots.filter((lot) => mine.some((r) => r.lotId === lot.id));
   const sizes = [...new Set(mine.flatMap((r) => (r.chargeGrams === null ? [] : [r.chargeGrams])))].sort((a, b) => b - a);
   const newestLot = lots[0] ?? null;
-  const pending = drafts.filter((r) => roasterId === null || r.roasterId === roasterId).length;
+  const pending = drafts.filter((r) => showsWith(r.roasterId)).length;
 
   const filter = (next: Partial<Omit<Filters, "roasterId">>) => {
     setFilters((now) => ({ ...now, ...next }));

@@ -8,8 +8,6 @@ import {
   effectiveHeuristicId,
   isReachable,
   M10_CONFIG,
-  M2_CONFIG,
-  PROBAT_P12_CONFIG,
   type MachineTrait,
 } from "./machine";
 
@@ -98,10 +96,9 @@ describe("first-roast planning is a capability, not an entitlement", () => {
   });
 
   it("does not plan on a machine with no heuristic configured", () => {
-    expect(M2_CONFIG.firstRoastHeuristicId).toBeNull();
-    expect(PROBAT_P12_CONFIG.firstRoastHeuristicId).toBeNull();
-    expect(canGenerateFirstRoastPlan(M2_CONFIG, null)).toBe(false);
-    expect(canGenerateFirstRoastPlan(M2_CONFIG, m10Profile800)).toBe(false);
+    const unplanned = { ...M10_CONFIG, name: "Unplanned", firstRoastHeuristicId: null };
+    expect(canGenerateFirstRoastPlan(unplanned, null)).toBe(false);
+    expect(canGenerateFirstRoastPlan(unplanned, m10Profile800)).toBe(false);
   });
 
   it("does not plan when a rule exists but no profile does", () => {
@@ -111,10 +108,5 @@ describe("first-roast planning is a capability, not an entitlement", () => {
   it("lets a profile pick a different family from its machine", () => {
     const p = { firstRoastHeuristicId: "some-other-v1" };
     expect(effectiveHeuristicId(M10_CONFIG, p)).toBe("some-other-v1");
-  });
-
-  it("still logs roasts on a machine that cannot plan", () => {
-    expect(M2_CONFIG.active).toBe(true);
-    expect(PROBAT_P12_CONFIG.active).toBe(true);
   });
 });

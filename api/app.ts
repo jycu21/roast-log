@@ -1,8 +1,6 @@
 import { authoredStartingProfiles } from "../src/entities/roast/batch-profile";
 import {
   M10_CONFIG,
-  M2_CONFIG,
-  PROBAT_P12_CONFIG,
   type Machine,
 } from "../src/entities/roast/machine";
 import { createRoastEventService } from "../src/entities/roast/roast-event";
@@ -48,7 +46,7 @@ import { createRoastBookRestHandler, guardRecordWrites } from "./roast-book/rest
  */
 
 /** The machines the domain knows how to configure. */
-const MACHINE_CONFIGS: readonly Machine[] = [M10_CONFIG, M2_CONFIG, PROBAT_P12_CONFIG];
+const MACHINE_CONFIGS: readonly Machine[] = [M10_CONFIG];
 
 const machineIdFor = (machine: Machine): string =>
   `machine-${machine.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
@@ -98,7 +96,7 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     core.putMachine({
       id: machineIdFor(machine),
       name: machine.name,
-      active: machine.name !== PROBAT_P12_CONFIG.name,
+      active: true,
     });
   profiles.seed(authoredStartingProfiles(M10_CONFIG));
 
@@ -143,6 +141,12 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
       WHEN 'TOO_LIGHT' THEN 'ULTRA_LIGHT' WHEN 'SLIGHTLY_LIGHT' THEN 'LIGHT' WHEN 'RIGHT' THEN 'MEDIUM' WHEN 'SLIGHTLY_DARK' THEN 'MEDIUM_DARK' END)
     WHERE cupping_json IS NOT NULL
       AND json_extract(cupping_json, '$.verdict') IN ('TOO_LIGHT', 'SLIGHTLY_LIGHT', 'RIGHT', 'SLIGHTLY_DARK');`);
+  // 0019_drop_sample_roasters.sql: the example roasters go unless something names them.
+  database.exec(`DELETE FROM machines
+    WHERE id IN ('machine-kaleido-m2', 'machine-probat-p12')
+      AND NOT EXISTS (SELECT 1 FROM roast_core WHERE roaster_id = machines.id)
+      AND NOT EXISTS (SELECT 1 FROM roast_plans WHERE roaster_id = machines.id)
+      AND NOT EXISTS (SELECT 1 FROM lot_profiles WHERE roaster_id = machines.id);`);
   const store = createSqliteStore(database);
 
   const empiricalService = createEmpiricalService(empiricalRepository);

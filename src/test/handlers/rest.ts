@@ -10,8 +10,6 @@ import type {
 } from "../../entities/roast/batch-profile";
 import {
   M10_CONFIG,
-  M2_CONFIG,
-  PROBAT_P12_CONFIG,
   type Machine,
 } from "../../entities/roast/machine";
 import {
@@ -97,8 +95,6 @@ import { RoastEventRefusal } from "../../entities/roast/roast-event";
 
 const CONFIGS: Record<string, Machine | undefined> = {
   [M10_CONFIG.name]: M10_CONFIG,
-  [M2_CONFIG.name]: M2_CONFIG,
-  [PROBAT_P12_CONFIG.name]: PROBAT_P12_CONFIG,
 };
 
 const fail = (

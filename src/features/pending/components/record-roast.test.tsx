@@ -251,9 +251,10 @@ describe("Record roast", () => {
   it("switches roaster, and says when a roaster has no batch sizes yet", async () => {
     const user = userEvent.setup();
     await setUp();
+    await call("POST", "/api/roasters", { name: "Bullet R2" });
     renderApp("/record");
-    await user.click(await screen.findByRole("radio", { name: "Kaleido M2" }));
-    expect(await screen.findByText(/No batch sizes set up for Kaleido M2 yet/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("radio", { name: "Bullet R2" }));
+    expect(await screen.findByText(/No batch sizes set up for Bullet R2 yet/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Not sure what was followed · check at end of day" })).toBeNull();
   });
 });

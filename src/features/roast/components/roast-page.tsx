@@ -39,11 +39,11 @@ export const roastResource = (roastId: string) =>
 export function RoastPage({ roastId }: { roastId: string }) {
   const spec = roastResource(roastId);
   const { resource, reload, replace } = useResource(spec.load, spec.key);
-  const { roasters } = useCurrentRoaster();
+  const { roasters, byId } = useCurrentRoaster();
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   if (roasters.state === "failed") return null;
-  const roaster = roasters.data.find((r) => r.id === resource.data.roast.roasterId) ?? null;
+  const roaster = byId(resource.data.roast.roasterId) ?? null;
   return (
     <RoastView
       key={roastId}

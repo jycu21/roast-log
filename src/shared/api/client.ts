@@ -61,6 +61,7 @@ import {
   type StartingPointsRequest,
   type SetRoastExecutionRequest,
   CreateRoasterRequestSchema,
+  RemoveRoasterResponseSchema,
   LotListSchema,
   LotSchema,
   PlanListSchema,
@@ -351,6 +352,8 @@ export const api = {
       body: JSON.stringify({ slotId }),
     }),
 
+  removeRoaster: (roasterId: string) =>
+    request(`/roasters/${encodeURIComponent(roasterId)}`, RemoveRoasterResponseSchema, { method: "DELETE" }),
   removeRoasterSize: (roasterId: string, grams: number) =>
     request(`/roasters/${encodeURIComponent(roasterId)}/sizes/${grams}`, RoasterSchema, { method: "DELETE" }),
 

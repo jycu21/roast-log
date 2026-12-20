@@ -238,39 +238,3 @@ export const M10_CONFIG: Machine = {
   ],
   active: true,
 };
-
-/**
- * The M2 and the P12 get a null heuristic because NOBODY HAS AUTHORED A PROFILE
- * OR CHOSEN A RULE FOR THEM — not because of anything about sample roasters or
- * gas drums. An M2 silently inheriting generic-v1 would resolve its biases
- * against numbers nobody has ever measured on an M2.
- *
- * Both stay active. Roasts log on them today and must keep logging.
- */
-export const M2_CONFIG: Machine = {
-  name: "Kaleido M2",
-  manufacturer: "Kaleido",
-  model: "Sniper M2",
-  nominalCapacityMinG: 50,
-  nominalCapacityMaxG: 200,
-  heatingTraits: [{ type: "ELECTRIC" }, { type: "CONVECTIVE" }],
-  firstRoastHeuristicId: null,
-  controlChannels: [],
-  sensors: [],
-  legacyTypeText: "Sample roaster",
-  active: true,
-};
-
-export const PROBAT_P12_CONFIG: Machine = {
-  name: "Probat P12",
-  manufacturer: "Probat",
-  model: "P12",
-  nominalCapacityMinG: 2000,
-  nominalCapacityMaxG: 12000,
-  heatingTraits: [{ type: "GAS" }, { type: "DIRECT_FIRE" }],
-  firstRoastHeuristicId: null,
-  controlChannels: [],
-  sensors: [],
-  legacyTypeText: "Gas drum",
-  active: true,
-};

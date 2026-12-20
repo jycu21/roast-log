@@ -9,8 +9,6 @@ import {
 import { slugify } from "../shared/lib/slug";
 import {
   M10_CONFIG,
-  M2_CONFIG,
-  PROBAT_P12_CONFIG,
   type Machine,
 } from "../entities/roast/machine";
 import {
@@ -727,8 +725,6 @@ export function shapeRoaster(record: RoasterRecord) {
 
 const MACHINE_CONFIGS: Record<string, Machine | undefined> = {
   [M10_CONFIG.name]: M10_CONFIG,
-  [M2_CONFIG.name]: M2_CONFIG,
-  [PROBAT_P12_CONFIG.name]: PROBAT_P12_CONFIG,
 };
 
 export function shapeGreenLot(record: GreenLotRecord) {

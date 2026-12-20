@@ -1,5 +1,5 @@
 import { authoredStartingProfiles } from "../src/entities/roast/batch-profile";
-import { M10_CONFIG, M2_CONFIG, PROBAT_P12_CONFIG, type Machine } from "../src/entities/roast/machine";
+import { M10_CONFIG, type Machine } from "../src/entities/roast/machine";
 import { ApiErrorSchema, HealthSchema } from "../src/shared/api/contracts";
 import { createCatalogueRestHandler } from "../api/catalogue/rest";
 import { createCuppingRestHandler } from "../api/cupping/rest";
@@ -23,7 +23,7 @@ import { D1RoastEventRepository, createD1RoastEventService } from "./d1-roast-ev
 import type { Env } from "./env";
 import { R2ArtifactStore } from "./r2-artifact-store";
 
-const MACHINES: readonly Machine[] = [M10_CONFIG, M2_CONFIG, PROBAT_P12_CONFIG];
+const MACHINES: readonly Machine[] = [M10_CONFIG];
 const machineIdFor = (machine: Machine): string =>
   `machine-${machine.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
 
@@ -46,8 +46,7 @@ export const createWorkerRoastLogApp = async (env: Env): Promise<WorkerRoastLogA
 
   await Promise.all([
     ...MACHINES.map((machine) => core.putMachine({
-      id: machineIdFor(machine), name: machine.name,
-      active: machine.name !== PROBAT_P12_CONFIG.name,
+      id: machineIdFor(machine), name: machine.name, active: true,
     })),
     profiles.seed(authoredStartingProfiles(M10_CONFIG)),
   ]);

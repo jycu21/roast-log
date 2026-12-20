@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ApiErrorSchema,
   CreateRoasterRequestSchema,
+  RemoveRoasterResponseSchema,
   RoasterSchema,
   SaveControlsRequestSchema,
   SaveSizeRequestSchema,
@@ -42,6 +43,9 @@ export const createRoasterRestHandler = (roasters: RoasterRepository) =>
 
       if (id !== undefined && part === undefined && request.method === "GET")
         return roaster(await roasters.get(id));
+
+      if (id !== undefined && part === undefined && request.method === "DELETE")
+        return json(RemoveRoasterResponseSchema.parse({ roasterId: id, ...(await roasters.remove(id)) }));
 
       if (id !== undefined && part === "controls" && request.method === "PUT") {
         const body = await parse(SaveControlsRequestSchema, request);

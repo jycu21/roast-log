@@ -485,6 +485,17 @@ describe("the roast log", () => {
     expect(screen.getByText("1–1 of 1 · 100 per page")).toBeInTheDocument();
   });
 
+  it("keeps a deleted roaster's roasts in the log and on their own pages", async () => {
+    const { roaster, first } = await setUp();
+    await call("POST", "/api/roasters", { name: "Bullet R2" });
+    await call("DELETE", `/api/roasters/${roaster.id}`);
+    renderApp("/");
+    expect(await screen.findByText("1–2 of 2 · 100 per page")).toBeInTheDocument();
+    expect(screen.getByText("Bullet R2 · logging since 5 Dec 2026")).toBeInTheDocument();
+    const roast = await call<RoastRecord>("GET", `/api/roast-records/${first.id}`);
+    expect(roast).toMatchObject({ roasterId: roaster.id, roasterName: "Kaleido M10" });
+  });
+
   it("sorts a column ascending, then descending, then back to newest first", async () => {
     const user = userEvent.setup();
     await setUp();

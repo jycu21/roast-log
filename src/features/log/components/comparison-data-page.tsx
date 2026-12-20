@@ -12,11 +12,11 @@ export const comparisonDataResource = { key: "comparison-data", load: api.roastR
 
 export function ComparisonDataPage() {
   const { resource, reload } = useResource(comparisonDataResource.load, comparisonDataResource.key);
-  const { current } = useCurrentRoaster();
+  const { showsWith } = useCurrentRoaster();
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   // A roast logged without a roaster counts under every roaster, as on the roast log.
-  const roasts = resource.data.filter((r) => current === null || r.roasterId === null || r.roasterId === current.id);
+  const roasts = resource.data.filter((r) => showsWith(r.roasterId));
   return <ComparisonData roasts={roasts} />;
 }
 

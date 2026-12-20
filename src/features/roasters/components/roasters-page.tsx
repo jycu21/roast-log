@@ -39,7 +39,7 @@ export function RoastersPage() {
     <>
       <PageBand
         title="Roasters"
-        note={`${roasters.data.length} machines`}
+        note={roasters.data.length === 1 ? "1 machine" : `${roasters.data.length} machines`}
         actions={canEdit ? <button type="button" className="btn2" onClick={() => setAdding(true)}>Add roaster</button> : undefined}
       />
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(280px,1fr))", gap: 16 }}>
@@ -57,7 +57,49 @@ export function RoastersPage() {
         />}
       </section>
       {current ? <RoasterDetail key={current.id} roaster={current} onSaved={put} /> : null}
+      {current && canEdit ? <DeleteRoaster key={`delete-${current.id}`} roaster={current} onDeleted={() => void reload()} /> : null}
     </>
+  );
+}
+
+/**
+ * Asks once before deleting. Roasts and plans made on the roaster are never
+ * deleted with it: they keep its name and run sheet columns.
+ */
+function DeleteRoaster({ roaster, onDeleted }: { roaster: Roaster; onDeleted: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      await api.removeRoaster(roaster.id);
+      onDeleted();
+    } catch (reason) {
+      setError(message(reason));
+      setRemoving(false);
+    }
+  };
+
+  if (!asking)
+    return (
+      <div>
+        <button type="button" className="btn2" onClick={() => setAsking(true)}>Delete {roaster.name}</button>
+      </div>
+    );
+
+  return (
+    <section role="group" aria-label={`Delete ${roaster.name}`} className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <p style={{ margin: 0, fontSize: 15 }}>
+        Delete {roaster.name}? Its controls, batch sizes and default sheets go. Roasts and plans made on it stay in the log with its name.
+      </p>
+      {error ? <p style={errorStyle}>{error}</p> : null}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" className="btn" disabled={removing} onClick={() => void remove()}>Delete {roaster.name}</button>
+        <button type="button" className="btn2" disabled={removing} onClick={() => setAsking(false)}>Keep it</button>
+      </div>
+    </section>
   );
 }
 
@@ -401,15 +443,15 @@ function SizesCard({
                 aria-pressed={on}
                 aria-label={`${size.grams} g, ${sizeLine(size)}`}
                 onClick={() => onSelect(size.grams)}
-                style={{ width: "100%", border: 0, background: "transparent", color: "inherit", padding: 14, textAlign: "left", display: "flex", flexDirection: "column", gap: 6, cursor: "pointer", fontFamily: "inherit" }}
+                style={{ width: "100%", boxSizing: "border-box", border: 0, background: "transparent", color: "inherit", padding: 14, textAlign: "left", display: "flex", flexDirection: "column", gap: 6, cursor: "pointer", fontFamily: "inherit" }}
               >
-                <span style={{ fontSize: 26, fontWeight: 500 }}>{size.grams} g</span>
+                <span style={{ fontSize: 26, fontWeight: 500, paddingRight: 24 }}>{size.grams} g</span>
                 <span style={{ fontSize: 13 }}>{sizeLine(size)}</span>
               </button>
               {size.slotId === roaster.defaultSlotId
                 ? <span className="lbl" style={{ display: "block", padding: "0 14px 12px", color: "inherit" }}>Default for every coffee</span>
                 : canEdit && on && size.slotId && <button type="button" onClick={() => void makeDefault(size.slotId!)}
-                    style={{ margin: "0 14px 12px", padding: 0, border: 0, background: "transparent", color: "inherit", fontFamily: "inherit", fontSize: 13, textDecoration: "underline", cursor: "pointer" }}>
+                    style={{ margin: "0 14px 12px", padding: 0, border: 0, background: "transparent", color: "inherit", fontFamily: "inherit", fontSize: 13, textAlign: "left", textDecoration: "underline", cursor: "pointer" }}>
                     Make default for every coffee
                   </button>}
               {canEdit && <button

@@ -72,11 +72,11 @@ export const recordResource = (roastId: string) => ({
 export function RecordPage({ roastId, pending }: { roastId: string; pending: boolean }) {
   const spec = recordResource(roastId);
   const { resource, reload } = useResource(spec.load, spec.key);
-  const { roasters } = useCurrentRoaster();
+  const { roasters, byId } = useCurrentRoaster();
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   if (roasters.state === "failed") return null;
-  const roaster = roasters.data.find((r) => r.id === resource.data.roast.roasterId);
+  const roaster = byId(resource.data.roast.roasterId);
   if (roaster === undefined) return null;
   return <RecordEditor key={spec.key} {...resource.data} roaster={roaster} pending={pending} />;
 }

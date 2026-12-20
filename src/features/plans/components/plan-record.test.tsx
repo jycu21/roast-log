@@ -966,7 +966,7 @@ it("suggests the previous batch on this roaster and saves an edited session with
     review: { mode: "UNKNOWN", states: { dropTempC: "CONFIRMED" }, observations: [],
       session: { id: "12 Dec morning", position: 3, gapSeconds: 70, soak: "10 min" } },
   });
-  await draft("2026-12-12T09:15:00+08:00", "machine-kaleido-m2");
+  await draft("2026-12-12T09:15:00+08:00", (await api.createRoaster("Bullet R2")).id);
   await draft("2026-12-12T10:00:00+08:00");
   const second = await draft("2026-12-12T01:30:00Z");
   const { router } = renderApp(`/roasts/${second.id}/record`);

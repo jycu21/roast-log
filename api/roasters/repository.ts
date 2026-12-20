@@ -74,7 +74,7 @@ export class RoasterError extends Error {
   }
 }
 
-interface MachineRow { default_slot_id: string | null; config_revision: number; bt_probe: string | null; controls_verified: number; id: string; name: string; config_key: string | null; last_used_at: string | null }
+interface MachineRow { active: number; default_slot_id: string | null; config_revision: number; bt_probe: string | null; controls_verified: number; id: string; name: string; config_key: string | null; last_used_at: string | null }
 interface ControlRow {
   allowed_json: string | null;
   id: string; machine_id: string; name: string; unit: string;
@@ -131,13 +131,15 @@ export const createRoasterRepository = (store: Store) => {
   const list = async (): Promise<Roaster[]> => {
     await seed();
     const [machines, controls, sizes] = await Promise.all([
-      store.all<MachineRow>(sql("SELECT id, name, config_key, last_used_at, bt_probe, controls_verified, config_revision, default_slot_id FROM machines WHERE active = 1 ORDER BY rowid")),
+      // Removed roasters come too, marked, so their roasts and plans can still name them.
+      store.all<MachineRow>(sql("SELECT id, name, active, config_key, last_used_at, bt_probe, controls_verified, config_revision, default_slot_id FROM machines ORDER BY rowid")),
       store.all<ControlRow>(sql("SELECT * FROM machine_controls ORDER BY machine_id, position")),
       store.all<SizeRow>(sql("SELECT * FROM machine_batch_sizes ORDER BY machine_id, grams DESC")),
     ]);
     return machines.map((machine) => ({
       id: machine.id,
       name: machine.name,
+      retired: machine.active === 0,
       configRevision: machine.config_revision, btProbe: machine.bt_probe, verified: machine.controls_verified === 1,
       defaultSlotId: sizes.some((s) => s.slot_id === machine.default_slot_id) ? machine.default_slot_id : null,
       lastUsedAt: machine.last_used_at,
@@ -153,7 +155,8 @@ export const createRoasterRepository = (store: Store) => {
   };
 
   const create = async (name: string): Promise<Roaster> => {
-    const taken = await store.first(sql("SELECT 1 FROM machines WHERE lower(name) = lower(?)", name));
+    // A deleted roaster's name is free again: the new one starts blank.
+    const taken = await store.first(sql("SELECT 1 FROM machines WHERE lower(name) = lower(?) AND active = 1", name));
     if (taken) throw new RoasterError("INVALID_ACTION", `${name} already exists.`);
     const id = `machine-${crypto.randomUUID()}`;
     await store.batch([
@@ -216,6 +219,33 @@ export const createRoasterRepository = (store: Store) => {
     return get(machineId);
   };
 
+  /**
+   * Deletes a roaster. One added here that never ran a roast or held a plan
+   * goes with its controls and sizes. Any other keeps its row, marked deleted,
+   * so its roasts and plans keep their roaster and run sheet columns, and a
+   * built-in roaster is not seeded back on the next start.
+   */
+  const remove = async (machineId: string): Promise<{ deleted: boolean }> => {
+    const machine = await store.first<{ config_key: string | null; used: number }>(
+      sql(
+        `SELECT config_key,
+           (SELECT COUNT(*) FROM roast_core WHERE roaster_id = m.id) +
+           (SELECT COUNT(*) FROM roast_plans WHERE roaster_id = m.id) +
+           (SELECT COUNT(*) FROM lot_profiles WHERE roaster_id = m.id) AS used
+         FROM machines m WHERE id = ? AND active = 1`,
+        machineId,
+      ),
+    );
+    if (!machine) throw new RoasterError("NOT_FOUND", `No roaster ${machineId}.`);
+    const deleted = machine.config_key === null && machine.used === 0;
+    await store.batch([
+      deleted
+        ? sql("DELETE FROM machines WHERE id = ?", machineId)
+        : sql("UPDATE machines SET active = 0 WHERE id = ?", machineId),
+    ]);
+    return { deleted };
+  };
+
   /** The batch size Record roast starts on, for every coffee. Null clears it. */
   const setDefault = async (machineId: string, slotId: string | null): Promise<Roaster> => {
     const machine = await get(machineId);
@@ -225,7 +255,7 @@ export const createRoasterRepository = (store: Store) => {
     return get(machineId);
   };
 
-  return { list, get, create, saveControls, saveSize, removeSize, setDefault };
+  return { list, get, create, remove, saveControls, saveSize, removeSize, setDefault };
 };
 
 export type RoasterRepository = ReturnType<typeof createRoasterRepository>;

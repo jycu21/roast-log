@@ -42,10 +42,10 @@ const ROW = {
 };
 
 describe("/api/roasters", () => {
-  it("lists the active machines, the Kaleido M10 seeded from its verified controls and profile sizes", async () => {
+  it("starts with only the Kaleido M10, seeded from its verified controls and profile sizes", async () => {
     const { status, body } = await call("GET", "/api/roasters");
     expect(status).toBe(200);
-    expect((body as Roaster[]).map((r) => r.name)).toEqual(["Kaleido M10", "Kaleido M2"]);
+    expect((body as Roaster[]).map((r) => r.name)).toEqual(["Kaleido M10"]);
     const roaster = await m10();
     expect(roaster.controls.map((c) => [c.name, c.unit, c.min, c.max, c.step])).toEqual([
       ["Heat", "%", 0, 100, 5],
@@ -121,8 +121,8 @@ describe("/api/roasters", () => {
     expect(added.defaultSlotId).toBeNull();
     const set = (await call("PUT", `/api/roasters/${roaster.id}/default-size`, { slotId })).body as Roaster;
     expect(set.defaultSlotId).toBe(slotId);
-    const m2 = (await call<never>("GET", "/api/roasters")).body as Roaster[];
-    expect((await call("PUT", `/api/roasters/${m2[1]!.id}/default-size`, { slotId })).status).toBe(409);
+    const other = (await call("POST", "/api/roasters", { name: "Bullet R2" })).body as Roaster;
+    expect((await call("PUT", `/api/roasters/${other.id}/default-size`, { slotId })).status).toBe(409);
     await call("DELETE", `/api/roasters/${roaster.id}/sizes/833`);
     expect((await m10()).defaultSlotId).toBeNull();
   });
@@ -132,6 +132,26 @@ describe("/api/roasters", () => {
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({ name: "Bullet R2", controls: [], sizes: [] });
     expect((await call("POST", "/api/roasters", { name: "bullet r2" })).status).toBe(409);
+  });
+
+  it("deletes a roaster added here that has no roasts or plans", async () => {
+    const { body } = await call("POST", "/api/roasters", { name: "Bullet R2" });
+    const id = (body as Roaster).id;
+    const removed = await call("DELETE", `/api/roasters/${id}`);
+    expect(removed).toEqual({ status: 200, body: { roasterId: id, deleted: true } });
+    expect(((await call("GET", "/api/roasters")).body as Roaster[]).some((r) => r.id === id)).toBe(false);
+    expect((await call("DELETE", `/api/roasters/${id}`)).status).toBe(404);
+  });
+
+  it("keeps a deleted built-in roaster's row for what names it, and frees its name", async () => {
+    const roaster = await m10();
+    expect((await call("DELETE", `/api/roasters/${roaster.id}`)).body).toEqual({ roasterId: roaster.id, deleted: false });
+    expect(await m10()).toMatchObject({ retired: true, sizes: roaster.sizes });
+    expect((await call("DELETE", `/api/roasters/${roaster.id}`)).status).toBe(404);
+    const fresh = await call("POST", "/api/roasters", { name: "Kaleido M10" });
+    expect(fresh.status).toBe(201);
+    expect(fresh.body).toMatchObject({ retired: false, controls: [], sizes: [] });
+    expect((fresh.body as Roaster).id).not.toBe(roaster.id);
   });
 
   it("answers 404 for a roaster that does not exist", async () => {

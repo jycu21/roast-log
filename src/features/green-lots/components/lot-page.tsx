@@ -48,7 +48,7 @@ export const lotResource = (lotId: string) =>
 export function LotPage({ lotId }: { lotId: string }) {
   const spec = lotResource(lotId);
   const { resource, reload } = useResource(spec.load, spec.key);
-  const { roasters } = useCurrentRoaster();
+  const { byId } = useCurrentRoaster();
   const canEdit = useCanEdit();
 
   if (resource.state === "loading") return null;
@@ -57,7 +57,7 @@ export function LotPage({ lotId }: { lotId: string }) {
   const title = displayTitle(lot);
   const saved = savedProfiles(profiles);
   const manyRoasters = new Set(saved.map((p) => p.roasterId)).size > 1;
-  const roasterName = (id: string) => (roasters.state === "ready" ? roasters.data.find((r) => r.id === id)?.name : undefined) ?? id;
+  const roasterName = (id: string) => byId(id)?.name ?? id;
   const plan = plans[0];
 
   return (

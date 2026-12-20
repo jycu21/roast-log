@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { M10_CONFIG, M2_CONFIG } from "../../../entities/roast/machine";
+import { M10_CONFIG } from "../../../entities/roast/machine";
 import { authoredStartingProfiles } from "../../../entities/roast/batch-profile";
 import { CUP_GOAL_OFFSETS } from "../../../entities/roast/cup-goal";
 import { GENERIC_V1 } from "../../../entities/roast/generic-v1";
@@ -214,7 +214,7 @@ describe("what may be built on", () => {
 
 describe("a machine that cannot plan", () => {
   it("generates nothing, and says so", () => {
-    const out = select({ machine: M2_CONFIG, profile: null });
+    const out = select({ machine: { ...M10_CONFIG, name: "Unplanned", firstRoastHeuristicId: null }, profile: null });
     expect(out.basis.kind).toBe("NO_HEURISTIC_CONFIGURED");
     expect(out.resolved).toBeNull();
   });

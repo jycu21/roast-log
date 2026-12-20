@@ -71,7 +71,7 @@ export const planResource = (target: PlanTarget) => ({
 export function PlanPage({ target }: { target: PlanTarget }) {
   const spec = planResource(target);
   const { resource, reload } = useResource(spec.load, spec.key);
-  const { roasters, current } = useCurrentRoaster();
+  const { roasters, current, byId } = useCurrentRoaster();
   const navigate = useNavigate();
 
   if (resource.state === "loading" || roasters.state === "loading") return null;
@@ -79,7 +79,8 @@ export function PlanPage({ target }: { target: PlanTarget }) {
   if (roasters.state === "failed") return null;
   const { plan, lot, profiles, lots, roasts } = resource.data;
   const roasterId = plan?.roasterId ?? (target.kind === "new" ? target.roasterId : undefined) ?? current?.id;
-  const roaster = roasters.data.find((r) => r.id === roasterId);
+  // A saved plan keeps its roaster after it is deleted; a new one goes on a roaster on the list.
+  const roaster = plan ? byId(plan.roasterId) : roasters.data.find((r) => r.id === roasterId) ?? current ?? undefined;
   if (roaster === undefined) return null;
   const asked = target.kind === "new" ? target.grams : undefined;
   const grams = plan?.grams ?? asked ?? startingGrams(roaster, profiles);

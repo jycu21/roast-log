@@ -32,7 +32,16 @@ export function QuickRecordPage({ lotId }: { lotId?: string }) {
   const { roasters, current, select } = useCurrentRoaster();
   if (resource.state === "loading" || roasters.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
-  if (current === null || roasters.state !== "ready") return null;
+  if (roasters.state !== "ready") return null;
+  if (current === null)
+    return (
+      <>
+        <PageBand title="Record roast" />
+        <p style={helperStyle}>
+          There is no roaster to record on. <Link to="/roasters" style={{ textDecoration: "underline" }}>Add a roaster</Link> first.
+        </p>
+      </>
+    );
   return <RecordRoast key={current.id} {...resource.data} roasters={roasters.data} roaster={current} select={select} lotId={lotId} reload={reload} />;
 }
 

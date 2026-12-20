@@ -2059,6 +2059,8 @@ export const RoasterSchema = z.object({
   ...Configuration,
   id: z.string(),
   name: z.string(),
+  /** Taken off the list; still named by its roasts and plans. */
+  retired: z.boolean().optional(),
   /** When a roast was last recorded on it; picks the roaster to open on. */
   lastUsedAt: z.string().nullable(),
   /** The batch size Record roast starts on, for every coffee. */
@@ -2070,6 +2072,9 @@ export const RoasterSchema = z.object({
 export type Roaster = z.infer<typeof RoasterSchema>;
 
 export const CreateRoasterRequestSchema = z.object({ name: z.string().trim().min(1) });
+
+/** Deleted outright, or only hidden because roasts, plans or configuration name it. */
+export const RemoveRoasterResponseSchema = z.object({ roasterId: z.string(), deleted: z.boolean() });
 
 /** The whole list, in order. A control without an id is new. */
 export const SaveControlsRequestSchema = z.object({

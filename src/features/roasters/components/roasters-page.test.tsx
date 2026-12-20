@@ -14,13 +14,31 @@ describe("Roasters", () => {
   it("shows each roaster's card, controls and batch sizes", async () => {
     renderApp("/roasters");
     expect(await screen.findByRole("heading", { level: 1, name: "Roasters" })).toBeInTheDocument();
-    expect(screen.getByText("2 machines")).toBeInTheDocument();
+    expect(screen.getByText("1 machine")).toBeInTheDocument();
     const m10 = screen.getByRole("button", { name: "Kaleido M10" });
     expect(within(m10).getByText("HEAT · AIR · DRUM")).toBeInTheDocument();
     expect(within(m10).getByText("No default sheets")).toBeInTheDocument();
     expect(screen.getAllByRole("textbox", { name: "Name" }).map((input) => (input as HTMLInputElement).value))
       .toEqual(["Heat", "Air", "Drum"]);
     expect(screen.getByRole("button", { name: /^1000 g/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("deletes a roaster after asking, and leaves it off the list", async () => {
+    const user = userEvent.setup();
+    await app().handle(new Request("http://local/api/roasters", {
+      method: "POST", body: JSON.stringify({ name: "Bullet R2" }), headers: { "content-type": "application/json" },
+    }));
+    renderApp("/roasters");
+    await user.click(await screen.findByRole("button", { name: "Bullet R2" }));
+    await user.click(screen.getByRole("button", { name: "Delete Bullet R2" }));
+    const ask = screen.getByRole("group", { name: "Delete Bullet R2" });
+    await user.click(within(ask).getByRole("button", { name: "Keep it" }));
+    expect(screen.queryByRole("group", { name: "Delete Bullet R2" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete Bullet R2" }));
+    await user.click(within(screen.getByRole("group", { name: "Delete Bullet R2" })).getByRole("button", { name: "Delete Bullet R2" }));
+    expect(await screen.findByText("1 machine")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Bullet R2" })).not.toBeInTheDocument();
+    expect((await roasters()).map((r) => r.name)).toEqual(["Kaleido M10"]);
   });
 
   it("makes the picked batch size the default for every coffee", async () => {

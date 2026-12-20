@@ -6,7 +6,7 @@ import { http, HttpResponse } from "msw";
 import { withRealApi } from "./real-api";
 import { server } from "./server";
 
-withRealApi();
+const { app } = withRealApi();
 
 describe("the shell", () => {
   it("offers the four sections in the design's order, then Plan a roast", async () => {
@@ -31,13 +31,17 @@ describe("the shell", () => {
 
   it("picks the roaster on the screen it changes, not in the header", async () => {
     const user = userEvent.setup();
+    const added = await app().handle(new Request("http://local/api/roasters", {
+      method: "POST", body: JSON.stringify({ name: "Bullet R2" }), headers: { "content-type": "application/json" },
+    }));
+    const { id } = (await added.json()) as { id: string };
     renderApp("/");
     const chip = await screen.findByRole("combobox", { name: "Roaster" });
     expect(screen.queryByRole("button", { name: "KALEIDO M10" })).not.toBeInTheDocument();
     expect(chip).toHaveValue("machine-kaleido-m10");
-    await user.selectOptions(chip, "machine-kaleido-m2");
-    expect(chip).toHaveValue("machine-kaleido-m2");
-    expect(localStorage.getItem("roast-log.roaster")).toBe("machine-kaleido-m2");
+    await user.selectOptions(chip, id);
+    expect(chip).toHaveValue(id);
+    expect(localStorage.getItem("roast-log.roaster")).toBe(id);
   });
 
   it("sends Plan a roast to Add green lot while there is no lot to plan", async () => {

@@ -277,6 +277,22 @@ html {
     view-transition-name: route-content;
   }
 
+  /* The phone tab bar is fixed over the page. Its own name keeps it above the
+     page's snapshot during a transition, so it does not vanish and come back. */
+  .tab-bar {
+    view-transition-name: tab-bar;
+  }
+
+  ::view-transition-group(tab-bar),
+  ::view-transition-new(tab-bar) {
+    animation: none;
+  }
+
+  ::view-transition-old(tab-bar) {
+    animation: none;
+    opacity: 0;
+  }
+
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation: none;
@@ -617,6 +633,8 @@ body {
   /* Keeps a hidden header label inside its table's scroll box, so it cannot widen the page. */
   .poster th { position: relative; }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* The wordmark above already says Roast log, so the log's own title is for screen readers only. */
+  .log .band h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .grain { position: relative; isolation: isolate; }
   .grain::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: url(/grain.png); mix-blend-mode: multiply; }
   .band .lbl, .band a.lbl { color: var(--ink); }

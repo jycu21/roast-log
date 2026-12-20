@@ -6,7 +6,16 @@ import { useResource, type Resource } from "../lib/use-resource";
 const STORAGE_KEY = "roast-log.roaster";
 
 interface CurrentRoaster {
+  /** The roasters on the list: removed ones are left out. */
   roasters: Resource<Roaster[]>;
+  /** Any roaster by id, deleted ones too, for the roasts and plans that name it. */
+  byId: (roasterId: string | null) => Roaster | undefined;
+  /**
+   * Whether a roast on this roaster shows with the current one. A roast with
+   * no roaster, or on a deleted one, shows with every roaster so it is never
+   * out of sight.
+   */
+  showsWith: (roasterId: string | null) => boolean;
   /** The roaster the header has selected: the log, plans and roasts follow it. */
   current: Roaster | null;
   select: (roasterId: string) => void;
@@ -55,9 +64,14 @@ export function CurrentRoasterProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<CurrentRoaster>(() => {
-    const list = resource.state === "ready" ? resource.data : [];
+    const every = resource.state === "ready" ? resource.data : [];
+    const list = every.filter((r) => !r.retired);
     const current = list.find((r) => r.id === selectedId) ?? mostRecentlyUsed(list);
-    return { roasters: resource, current, select, put, reload };
+    const roasters: Resource<Roaster[]> = resource.state === "ready" ? { ...resource, data: list } : resource;
+    const byId = (roasterId: string | null) => every.find((r) => r.id === roasterId);
+    const showsWith = (roasterId: string | null) =>
+      current === null || roasterId === null || roasterId === current.id || byId(roasterId)?.retired === true;
+    return { roasters, byId, showsWith, current, select, put, reload };
   }, [resource, selectedId, select, put, reload]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
