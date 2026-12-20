@@ -65,6 +65,13 @@ CREATE TABLE IF NOT EXISTS roast_record_history (
   PRIMARY KEY (roast_id, revision)
 );
 
+CREATE TABLE IF NOT EXISTS cupping_history (
+  roast_id TEXT NOT NULL REFERENCES roasts(id) ON DELETE CASCADE,
+  replaced_at TEXT NOT NULL,
+  cupping_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cupping_history_by_roast ON cupping_history(roast_id);
+
 CREATE TABLE IF NOT EXISTS roast_save_requests (
   request_id TEXT PRIMARY KEY,
   roast_id TEXT REFERENCES roasts(id) ON DELETE SET NULL,
@@ -311,8 +318,12 @@ const toSummary = (row: RoastRow): RoastSummary => {
   };
 };
 
-const toRecord = (row: RoastRow): RoastRecord => ({
+const toRecord = (row: RoastRow, earlier: readonly string[] = []): RoastRecord => ({
   ...toSummary(row),
+  earlierCuppings: earlier.flatMap((json) => {
+    const cup = cuppingOf(json);
+    return cup ? [{ cuppedOn: cup.cuppedOn, score: cup.score, restDays: cup.restDays }] : [];
+  }),
   planId: row.plan_id,
   sourceKind: row.sheet_source_kind,
   sourceRows: rows(row.sheet_source_rows_json),
@@ -342,7 +353,9 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
   const roast = async (id: string): Promise<RoastRecord> => {
     const row = await store.first<RoastRow>(sql(`${SELECT_ROAST} WHERE rc.roast_id = ?`, id));
     if (!row) throw new RoastBookError("NOT_FOUND", `No roast ${id}.`);
-    return toRecord(row);
+    const earlier = await store.all<{ cupping_json: string }>(sql(
+      "SELECT cupping_json FROM cupping_history WHERE roast_id = ? ORDER BY json_extract(cupping_json, '$.cuppedOn') DESC, replaced_at DESC", id));
+    return toRecord(row, earlier.map((r) => r.cupping_json));
   };
 
   const requireLotAndRoaster = async (lotId: string, roasterId: string) => {
@@ -861,6 +874,8 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       const was = await roast(id);
       if (was.draft) throw new RoastBookError("INVALID_ACTION", "Finish this roast before cupping it.");
       const { nextRoast, ...form } = request;
+      if (restDays(was.roastDate, form.cuppedOn) === null)
+        throw new RoastBookError("INVALID_ACTION", "The cupping date is before the roast date.");
       const a = form.attributes;
       const result = sca104Score(
         [a.fragrance, a.aroma, a.flavour, a.aftertaste, a.acidity, a.sweetness, a.mouthfeel, a.overall],
@@ -873,7 +888,11 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
         ...result,
         restDays: restDays(was.roastDate, form.cuppedOn),
       };
+      // Cupping again on another day keeps the earlier cupping; the same day is a correction.
+      const keep = was.cupping !== null && was.cupping.cuppedOn !== form.cuppedOn;
       await store.batch([
+        ...(keep ? [sql("INSERT INTO cupping_history (roast_id, replaced_at, cupping_json) VALUES (?, ?, ?)",
+          id, now(), JSON.stringify(was.cupping))] : []),
         sql("UPDATE roast_core SET cupping_json = ?, next_roast = ? WHERE roast_id = ?", JSON.stringify(cupping), nextRoast.trim() || null, id),
         sql("UPDATE roasts SET status = 'CUPPED' WHERE id = ? AND status != 'CUPPED'", id),
       ]);

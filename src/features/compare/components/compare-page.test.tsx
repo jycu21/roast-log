@@ -19,7 +19,8 @@ const lotOf = (name: string) => call<Lot>("POST", "/api/green-lots", {
 });
 
 /** A finished roast with the given moments: [seconds, °C] for TP, dry end, first crack and drop. */
-const roastOf = async (lot: Lot, roaster: Roaster, grams: number, m: { tp?: [number, number | null]; de?: [number, number | null]; fc: [number, number | null]; drop: [number, number] }) => {
+const EXACT = ["chargeC", "turningPointSeconds", "turningPointTempC", "dryEndSeconds", "dryEndTempC", "firstCrackSeconds", "firstCrackTempC", "dropSeconds", "dropTempC"];
+const roastOf = async (lot: Lot, roaster: Roaster, grams: number, m: { tp?: [number, number | null]; de?: [number, number | null]; fc: [number, number | null]; drop: [number, number] }, state = "CONFIRMED") => {
   const draft = await call<RoastRecord>("POST", "/api/roast-records", {
     planId: null, lotId: lot.id, roasterId: roaster.id, chargeGrams: grams, roastDate: "2026-12-12", roastedAt: "2026-12-12T10:00:00Z",
   });
@@ -29,6 +30,7 @@ const roastOf = async (lot: Lot, roaster: Roaster, grams: number, m: { tp?: [num
     dryEndSeconds: m.de?.[0] ?? null, dryEndTempC: m.de?.[1] ?? null,
     firstCrackSeconds: m.fc[0], firstCrackTempC: m.fc[1], dropSeconds: m.drop[0], dropTempC: m.drop[1],
     colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [], rows: [], notes: "", finish: true,
+    review: { mode: "UNKNOWN", observations: [], states: Object.fromEntries(EXACT.map((key) => [key, state])) },
   });
   expect(saved.draft).toBe(false);
   return saved;
@@ -41,14 +43,15 @@ const setUp = async () => {
   const b = await roastOf(eth, roaster!, 833, { tp: [56, 95], de: [273, 166], fc: [491, 201], drop: [555, 208] });
   const c = await roastOf(eth, roaster!, 833, { fc: [413, null], drop: [472, 214] });
   const d = await roastOf(idn, roaster!, 500, { tp: [59, 108], fc: [384, 199], drop: [395, 201] });
+  const rough = await roastOf(eth, roaster!, 833, { tp: [60, 96], de: [270, 165], fc: [495, 201], drop: [560, 207] }, "ESTIMATED");
   await call("PUT", `/api/roast-records/${b.id}/profile`, { name: "V4.3" });
-  return { a, b, c, d };
+  return { a, b, c, d, rough };
 };
 
 describe("Compare roasts", () => {
   it("overlays the ticked roasts' moments, in a chart and a table", async () => {
     const user = userEvent.setup();
-    const { a, b, c, d } = await setUp();
+    const { a, b, c, d, rough } = await setUp();
     renderApp(`/compare?roasts=${a.id},${b.id}`);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Compare roasts" })).toBeInTheDocument();
@@ -56,7 +59,9 @@ describe("Compare roasts", () => {
     expect(within(list).getByRole("checkbox", { name: `${a.number} on the chart` })).toBeChecked();
     expect(within(list).getByRole("checkbox", { name: `${d.number} on the chart` })).not.toBeChecked();
     expect(within(list).getByRole("checkbox", { name: `${c.number} on the chart` })).toBeDisabled();
-    expect(within(list).getByText("No BT at turning point, dry end or first crack")).toBeInTheDocument();
+    expect(within(list).getByRole("checkbox", { name: `${rough.number} on the chart` })).toBeDisabled();
+    expect(within(list).getAllByText("Needs an Exact charge BT and two more Exact moments")).toHaveLength(2);
+    expect(screen.getByRole("combobox", { name: "Roaster" })).toHaveDisplayValue("Kaleido M10");
 
     const chart = screen.getByRole("img", { name: "BT at each roast moment" });
     expect(within(chart).getByText(`${a.number} · First crack 8:10 · 201 °C`)).toBeInTheDocument();
@@ -90,9 +95,10 @@ describe("Compare roasts", () => {
 
   it("lists the numbers each roast is missing", async () => {
     const user = userEvent.setup();
-    const { a, c, d } = await setUp();
+    const { a, c, d, rough } = await setUp();
     renderApp("/compare");
     await user.click(await screen.findByRole("tab", { name: "Missing numbers" }));
+    expect(within(screen.getByRole("table", { name: "Missing numbers" })).getByRole("row", { name: new RegExp(`^${rough.number} .*Charge BT not Exact`) })).toBeInTheDocument();
     const missing = screen.getByRole("table", { name: "Missing numbers" });
     expect(within(missing).getByRole("row", { name: new RegExp(`^${c.number} .*Turning point · Dry end · First crack BT`) })).toBeInTheDocument();
     expect(within(missing).getByRole("row", { name: new RegExp(`^${d.number} .*Dry end`) })).toBeInTheDocument();

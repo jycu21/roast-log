@@ -30,7 +30,7 @@ const cupping = (overall = 6) => ({
   cuppedOn: "2026-12-10", cups: 1, nonUniform: 0, defective: 0,
   attributes: { fragrance: 7, aroma: 7, flavour: 7, aftertaste: 7, acidity: 6, sweetness: 6, mouthfeel: 6, overall },
   aroma: [{ word: "jasmine", family: "Floral", group: "Floral" }], flavour: [], acidity: 9, acidityWords: "", sweetness: 10,
-  sweetnessWords: "", mainTastes: ["SWEET"], mouthfeel: [], verdict: "SLIGHTLY_LIGHT", overallImpression: "Clean and sweet.", nextRoast: "Drop 10 s later.",
+  sweetnessWords: "", mainTastes: ["SWEET"], mouthfeel: [], verdict: "LIGHT", overallImpression: "Clean and sweet.", nextRoast: "Drop 10 s later.",
 });
 
 const setUp = async () => {
@@ -338,7 +338,7 @@ describe("cupping", () => {
     const { router } = renderApp(`/roasts/${first.id}/cupping`);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Cupping" })).toBeInTheDocument();
-    for (const [name, score] of [["Fragrance", 7], ["Aroma", 7], ["Flavour", 7], ["Aftertaste", 7], ["Acidity", 6], ["Sweetness", 6], ["Mouthfeel", 6], ["Overall", 6]] as const)
+    for (const [name, score] of [["Fragrance", 7], ["Aroma", 7], ["Flavor", 7], ["Aftertaste", 7], ["Acidity", 6], ["Sweetness", 6], ["Mouthfeel", 6], ["Overall", 6]] as const)
       await user.click(within(screen.getByRole("radiogroup", { name })).getByRole("radio", { name: String(score) }));
     expect(screen.getAllByText("87.00")).toHaveLength(1);
     expect(screen.getByText(/0\.65625 × 52 \+ 52\.75 = 86\.88/)).toBeInTheDocument();
@@ -347,19 +347,50 @@ describe("cupping", () => {
     await user.click(await screen.findByRole("option", { name: /Jasmine/ }));
     expect(screen.getByRole("button", { name: "Remove jasmine" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sweet" }));
-    await user.click(screen.getByRole("radio", { name: "Slightly light" }));
+    await user.click(screen.getByRole("radio", { name: "Light" }));
 
-    await user.click(screen.getByRole("button", { name: "Save cupping" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${first.id}`));
     expect(await screen.findByText("CUPPED 10 DEC · 5 DAYS REST")).toBeInTheDocument();
-    for (const chip of ["Sweet", "Floral", "Roast: slightly light"]) expect(screen.getByText(chip)).toBeInTheDocument();
+    for (const chip of ["Sweet", "Floral", "Roast: light"]) expect(screen.getByText(chip)).toBeInTheDocument();
+  });
+
+  it("cups the table one roast after another, keeping each roast's picks", async () => {
+    const user = userEvent.setup();
+    const { first, second } = await setUp();
+    const { router } = renderApp(`/cupping/new?roast=${first.id}`);
+    const table = await screen.findByRole("region", { name: "Roasts on the cupping table" });
+    await user.click(within(screen.getByRole("radiogroup", { name: "Fragrance" })).getByRole("radio", { name: "8" }));
+    await user.click(within(table).getByRole("button", { name: /R-002/ }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ roast: second.id }));
+    await user.click(within(table).getByRole("button", { name: /R-001/ }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ roast: first.id }));
+    expect(within(screen.getByRole("radiogroup", { name: "Fragrance" })).getByRole("radio", { name: "8" })).toBeChecked();
+
+    for (const name of ["Aroma", "Flavor", "Aftertaste", "Acidity", "Sweetness", "Mouthfeel", "Overall"])
+      await user.click(within(screen.getByRole("radiogroup", { name })).getByRole("radio", { name: "7" }));
+    await user.click(screen.getByRole("button", { name: "Save & next roast" }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ roast: second.id }));
+    expect(within(table).getByRole("button", { name: /R-001/ })).toHaveTextContent("90.25");
+    expect(screen.getByRole("button", { name: "Save cupping" })).toBeInTheDocument();
+  });
+
+  it("picks a notes box without opening the keyboard", async () => {
+    const user = userEvent.setup();
+    const { first } = await setUp();
+    renderApp(`/cupping/new?roast=${first.id}`);
+    await user.click(await screen.findByRole("button", { name: /Flavor & aftertaste/ }));
+    expect(screen.getByRole("button", { name: /Flavor & aftertaste/ })).toHaveAttribute("aria-pressed", "true");
+    expect(document.activeElement?.tagName).not.toBe("INPUT");
+    for (const name of ["Fragrance intensity", "Aroma intensity", "Flavor intensity", "Aftertaste intensity", "Mouthfeel intensity"])
+      expect(screen.getByRole("radiogroup", { name })).toBeInTheDocument();
   });
 
   it("refuses to save until every attribute has a score", async () => {
     const user = userEvent.setup();
     const { first } = await setUp();
     renderApp(`/roasts/${first.id}/cupping`);
-    await user.click(await screen.findByRole("button", { name: "Save cupping" }));
+    await user.click(await screen.findByRole("button", { name: "Save" }));
     expect(await screen.findByText("Pick a score for every attribute.")).toBeInTheDocument();
   });
 
@@ -379,6 +410,25 @@ describe("cupping", () => {
     expect(await screen.findByRole("button", { name: "Save cupping" })).toBeInTheDocument();
   });
 
+  it("cups a roast again on a later day and keeps the earlier cupping", async () => {
+    const user = userEvent.setup();
+    const { second } = await setUp();
+    const earlier = await call<RoastRecord>("PUT", `/api/roast-records/${second.id}/cupping`, cupping());
+    const { router } = renderApp(`/cupping/new?roast=${second.id}`);
+    expect(await screen.findByText(/You're correcting the .* cupping\./)).toBeInTheDocument();
+    expect(within(screen.getByRole("radiogroup", { name: "Overall" })).getByRole("radio", { name: "6" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Cup again today" }));
+    expect(screen.getByText(/A new cupping for today\. The .* cupping is kept\./)).toBeInTheDocument();
+    expect(within(screen.getByRole("radiogroup", { name: "Overall" })).getByRole("radio", { name: "6" })).not.toBeChecked();
+    for (const name of ["Fragrance", "Aroma", "Flavor", "Aftertaste", "Acidity", "Sweetness", "Mouthfeel", "Overall"])
+      await user.click(within(screen.getByRole("radiogroup", { name })).getByRole("radio", { name: "8" }));
+    await user.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${second.id}`));
+    const list = await screen.findByRole("list", { name: "Earlier cuppings" });
+    expect(list).toHaveTextContent(`Earlier: Cupped 10 Dec`);
+    expect(earlier.cupping?.cuppedOn).toBe("2026-12-10");
+  });
+
   it("sends the old cupping address to the new form", async () => {
     const { first } = await setUp();
     const { router } = renderApp(`/roasts/${first.id}/cupping`);
@@ -388,6 +438,20 @@ describe("cupping", () => {
 });
 
 describe("the roast log", () => {
+  it("goes straight to cupping a roast that has none, from the table or the panel", async () => {
+    const user = userEvent.setup();
+    const { first, second } = await setUp();
+    await call("PUT", `/api/roast-records/${first.id}/cupping`, cupping());
+    const { router } = renderApp("/");
+    const table = within(await screen.findByRole("table"));
+    expect(table.getAllByRole("link", { name: "Cup" })).toHaveLength(1);
+    const panel = within(screen.getByRole("complementary", { name: "Selected roast" }));
+    expect(panel.getByRole("link", { name: "Cup this roast" })).toHaveAttribute("href", `/cupping/new?roast=${second.id}`);
+    await user.click(table.getByRole("link", { name: "Cup" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/cupping/new"));
+    expect(router.state.location.search).toMatchObject({ roast: second.id });
+  });
+
   it("lists the roaster's roasts with totals and fills the panel from the picked row", async () => {
     const user = userEvent.setup();
     const { first } = await setUp();

@@ -21,7 +21,9 @@ export const restDays = (
   cuppingDate: string | null,
 ): number | null => {
   if (roastDate === null || cuppingDate === null) return null;
-  return calendarDay(cuppingDate) - calendarDay(roastDate);
+  const days = calendarDay(cuppingDate) - calendarDay(roastDate);
+  // A cupping dated before its roast is a typo, not a rest.
+  return days < 0 ? null : days;
 };
 
 /**

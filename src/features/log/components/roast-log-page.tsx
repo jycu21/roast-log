@@ -7,6 +7,7 @@ import type { Lot, RoastSummary } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { RoasterChip } from "../../../shared/roaster/roaster-chip";
+import { useCanEdit } from "../../../shared/session/can-edit";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
@@ -47,6 +48,7 @@ export function RoastLogPage() {
 
 function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; lots: readonly Lot[]; drafts: readonly RoastSummary[] }) {
   const { current } = useCurrentRoaster();
+  const canEdit = useCanEdit();
   const location = useLocation();
   const searchBox = useRef<HTMLInputElement>(null);
   const [filters, setFilters] = useState<Omit<Filters, "roasterId">>({ lotId: null, grams: null, score: "Any", search: "", exact: "Any" });
@@ -168,7 +170,7 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
                 <thead>
                   <tr>
                     {COLUMNS.map((column) => (
-                      <SortHeader key={column} column={column} sort={sort} defaultColumn="Date" onSort={() => setSort(nextSort(sort, column))} />
+                      <SortHeader key={column} column={column} sort={sort} defaultColumn="Date" align={column === "SCA" ? "center" : undefined} onSort={() => setSort(nextSort(sort, column))} />
                     ))}
                   </tr>
                 </thead>
@@ -194,7 +196,9 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
                         <td className="td">{clockText(roast.firstCrackSeconds)}</td>
                         <td className="td">{clockText(roast.dropSeconds)}</td>
                         <td className="td">{percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds))}</td>
-                        <td className="td" style={{ fontWeight: 600 }}>{scoreText(roast.score)}</td>
+                        <td className="td" style={{ fontWeight: 600, textAlign: "center" }}>
+                          {roast.score === null && canEdit ? <CupLink roastId={roast.id} /> : scoreText(roast.score)}
+                        </td>
                         <td className="td">{rest === null ? BLANK : `${rest} d`}</td>
                       </tr>
                     );
@@ -248,7 +252,18 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
   );
 }
 
+/** Straight to cupping a roast that has none yet. */
+function CupLink({ roastId, big = false }: { roastId: string; big?: boolean }) {
+  return (
+    <Link to="/cupping/new" search={{ roast: roastId }} onClick={(event) => event.stopPropagation()} className="btn"
+      style={{ height: big ? 44 : 36, padding: big ? "0 16px" : "0 12px", fontSize: big ? 14 : 13, gap: 6, whiteSpace: "nowrap" }}>
+      {big ? "Cup this roast" : "Cup"} <span aria-hidden="true">→</span>
+    </Link>
+  );
+}
+
 function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | null; width: number }) {
+  const canEdit = useCanEdit();
   const rest = restDays(roast.roastDate, roast.cuppedOn);
   const roaster = roast.roasterName ?? "Roaster";
   return (
@@ -266,9 +281,10 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
           <span className="lbl">Variety · {lot?.variety ?? NOT_RECORDED}</span>
           <span className="lbl">{[shortDay(roast.roastDate), roast.chargeGrams === null ? null : `${roast.chargeGrams} g`].filter(Boolean).join(" · ")}</span>
         </div>
-        <div style={{ textAlign: "right", display: "flex", flexDirection: "column", gap: 4 }}>
+        <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
           <span style={{ fontSize: 40, lineHeight: 1, fontWeight: 500, letterSpacing: "-.03em", color: "var(--ink)" }}>{scoreText(roast.score)}</span>
           <span className="lbl">{roast.score === null || rest === null ? "Not cupped yet" : `${rest}d rest`}</span>
+          {roast.score === null && canEdit ? <span style={{ marginTop: 6 }}><CupLink roastId={roast.id} big /></span> : null}
         </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: "14px 12px", padding: "14px 6px", borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }}>

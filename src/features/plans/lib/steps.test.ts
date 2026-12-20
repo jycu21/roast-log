@@ -142,6 +142,17 @@ describe("adjusting a range of steps", () => {
     expect(adjustRange(sheet, 190, 200, { ...heat, allowed: [0, 40, 60] }, -2).rows[5]!.settings.heat).toBe(40);
   });
 
+  it("keeps the steps after the range on the value they held before", () => {
+    const { rows, changed } = adjustRange(sheet, 170, 172, heat, -5);
+    expect(changed).toBe(1);
+    expect(rows.map((r) => r.settings.heat)).toEqual([85, 75, 55, 60, 50, 45]);
+  });
+
+  it("lands on a value the control can be set to", () => {
+    expect(adjustRange(sheet, 170, 170, heat, -3).rows[2]!.settings.heat).toBe(55);
+    expect(adjustRange(sheet, 170, 170, heat, -2)).toEqual({ rows: sheet, changed: 0 });
+  });
+
   it("changes nothing outside the range or when no step there sets the control", () => {
     expect(adjustRange(sheet, 174, 176, heat, 5)).toEqual({ rows: sheet, changed: 0 });
   });

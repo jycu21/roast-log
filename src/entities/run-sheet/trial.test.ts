@@ -17,7 +17,7 @@ function record(id: string): RoastRecord {
     number: id, roastDate: "2026-12-14", roastedAt: "2026-12-14T10:00:00Z", lotTitle: "Example",
     roasterName: "M", chargeC: 201, dryEndSeconds: null, colour: { bean: null, ground: null },
     score: null, cuppedOn: null, tastingNotes: [], verdict: null, notes: "", nextRoast: null,
-    photoId: null, savedAsProfile: false, sourceKind: "PLAN", cupping: null,
+    photoId: null, savedAsProfile: false, sourceKind: "PLAN", cupping: null, earlierCuppings: [],
     id, lotId: "lot", roasterId: "M", planId: "plan-" + id, realCompleted: true, draft: false,
     sourceRows, rows: sourceRows.map(r => ({ ...r, why: "" })), chargeGrams: 833.33, roastedGrams: 720,
     firstCrackTempC: 201, firstCrackSeconds: 490, dropSeconds: 555, dropTempC: 208,

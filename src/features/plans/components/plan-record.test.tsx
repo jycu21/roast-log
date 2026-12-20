@@ -428,8 +428,10 @@ describe("plan, record, and the lot", () => {
       await call("PUT", `/api/roast-records/${draft.id}`, {
         roastedGrams: 860, dropTempC: 207, dryEndSeconds, firstCrackSeconds, dropSeconds, chargeGrams: 1000, chargeC: 212,
         colour: { bean: null, ground: null }, sourceKind: "BLANK", sourceRows: [], rows: sheet(roaster).map((r) => ({ ...r, why: "" })), notes: "", finish: true,
+        review: { mode: "UNKNOWN", observations: [], states: { dryEndSeconds: exact, firstCrackSeconds: exact, dropSeconds: exact } },
       });
     };
+    const exact = "CONFIRMED";
     await roastOn("2026-11-14", 290, 520, 600);
     await roastOn("2026-11-15", 280, 515, 590);
     const { router } = renderApp(`/plans/new?lotId=${lot.id}&grams=1000`);

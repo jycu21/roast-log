@@ -23,9 +23,16 @@ export function plannedCheckpoints(plan: Prospective, alignment?: CheckpointGrid
     plan.rows, alignment, machine.btProbe, snapshot.maxDropC,
   );
   const prior = new Map<string, { value: number; stepId: string }>();
-  const checkpoints = rows.flatMap(row => {
+  const checkpoints = rows.flatMap((row, index) => {
+    // Only a BT step, or the starting settings, sit on the BT axis. A setting changed at a
+    // time or event cue leaves that control unknown at later BT steps until a BT step sets it.
+    const t = row.time;
+    const onAxis = (t.kind === "BT" && t.probe === machine.btProbe) ||
+      (index === 0 && (t.kind === "CHARGE" || (t.kind === "CLOCK" && t.seconds === 0)));
     for (const [id, value] of Object.entries(row.settings)) {
-      if (value != null) prior.set(id, { value, stepId: row.id });
+      if (value == null) continue;
+      if (onAxis) prior.set(id, { value, stepId: row.id });
+      else prior.delete(id);
     }
     if (row.time.kind !== "BT" || row.time.probe !== machine.btProbe || milestoneOf(row) === "DROP") return [];
     return [{

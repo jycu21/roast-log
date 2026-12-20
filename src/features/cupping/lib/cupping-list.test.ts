@@ -8,11 +8,11 @@ const any = { lotId: null, score: "Any", verdict: null, search: "" } as const;
 const numbers = (list: RoastSummary[]) => list.map((r) => r.number);
 
 const roasts = [
-  roast("R-001", "2026-11-01", "2026-11-08", { score: 84.25, verdict: "SLIGHTLY_LIGHT", tastingNotes: [{ word: "Black tea", family: "Floral", group: "Black Tea" }] }),
+  roast("R-001", "2026-11-01", "2026-11-08", { score: 84.25, verdict: "LIGHT", tastingNotes: [{ word: "Black tea", family: "Floral", group: "Black Tea" }] }),
   roast("R-002", "2026-11-14", null),
   roast("R-003", "2026-11-14", null),
-  roast("R-004", "2026-11-20", "2026-11-25", { score: 86.25, verdict: "RIGHT", lotId: "guji", lotTitle: "Guji Natural", tastingNotes: [{ word: "jasmine", family: "Floral", group: "Floral" }] }),
-  roast("R-005", "2026-11-22", "2026-11-25", { score: 85, verdict: "RIGHT" }),
+  roast("R-004", "2026-11-20", "2026-11-25", { score: 86.25, verdict: "MEDIUM", lotId: "guji", lotTitle: "Guji Natural", tastingNotes: [{ word: "jasmine", family: "Floral", group: "Floral" }] }),
+  roast("R-005", "2026-11-22", "2026-11-25", { score: 85, verdict: "MEDIUM" }),
 ];
 
 describe("rest days", () => {
@@ -44,13 +44,13 @@ describe("the cupping list", () => {
     expect(numbers(filterCupped(list, { ...any, lotId: "guji" }))).toEqual(["R-004"]);
     expect(numbers(filterCupped(list, { ...any, score: "86 and up" }))).toEqual(["R-004"]);
     expect(numbers(filterCupped(list, { ...any, score: "84 to 86" }))).toEqual(["R-005", "R-001"]);
-    expect(numbers(filterCupped(list, { ...any, verdict: "RIGHT" }))).toEqual(["R-005", "R-004"]);
+    expect(numbers(filterCupped(list, { ...any, verdict: "MEDIUM" }))).toEqual(["R-005", "R-004"]);
     expect(numbers(filterCupped(list, { ...any, search: "BLACK TEA" }))).toEqual(["R-001"]);
     expect(numbers(filterCupped(list, { ...any, search: "guji" }))).toEqual(["R-004"]);
   });
 
   it("names verdicts and outlines pale dots", () => {
-    expect(verdictText("SLIGHTLY_DARK")).toBe("Slightly dark");
+    expect(verdictText("MEDIUM_DARK")).toBe("Medium dark");
     expect(verdictText(null)).toBe("—");
     expect(needsOutline("#FFFDE9")).toBe(true);
     expect(needsOutline("#F47D29")).toBe(false);

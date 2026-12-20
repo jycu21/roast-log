@@ -61,7 +61,7 @@ html {
   --color-hover: #eeeae2; /* row hover — one step off the paper, no more */
   --color-chip: #e3ded4; /* active tab / segmented-control ground */
   --color-track: #e2ddd2; /* score bar track */
-  --color-nav: #e1dbd0; /* active sidebar item */
+  --color-nav: #e1dbd0; /* active section in the header */
 
   --color-transparent: transparent;
 
@@ -267,7 +267,7 @@ html {
 
    Routed pages use the browser's same-document snapshots so the outgoing page
    can leave before the incoming one arrives. Only `main` owns a transition
-   name: the shell, sidebar and mobile navigation remain live and stationary.
+   name: the shell, header navigation and mobile navigation remain live and stationary.
    Local replacements use the same short editorial movement without changing
    the dimensions or background of their parent panel.
    --------------------------------------------------------------------------- */
@@ -527,26 +527,38 @@ body {
   .poster { line-height: normal; }
   .poster, .poster *, .poster *::before, .poster *::after { box-sizing: content-box; }
   .poster a { color: var(--ink-text); text-decoration: none; }
-  .poster a:hover { color: var(--green-hover); }
+  /* Hover only where there is a pointer: on a touch screen a tapped link keeps :hover after the page changes. */
+  @media (hover: hover) {
+    .poster a:hover { color: var(--green-hover); }
+    .poster .nav:hover { background: var(--line-soft); color: var(--ink-text); }
+    tr:hover .fc-toggle { visibility: visible; }
+    tr:hover .ms-pill { opacity: 1; }
+    .cell-in:hover { border-bottom-color: #c9c7be; }
+  }
   .poster button, .poster input, .poster textarea, .poster select { font-family: inherit; }
   .nav { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 14px; border-radius: 3px; font-size: 12px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; }
-  .poster .nav:hover { background: var(--line-soft); color: var(--ink-text); }
   .shell { padding: 24px 32px 56px; }
-  .shell-header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 40px; }
-  .shell-icons { margin-left: auto; display: flex; gap: 6px; }
+  .shell-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+  .shell-icons { margin-left: auto; display: flex; align-items: center; gap: 6px; }
   .view-only { align-self: center; padding: 6px 12px; border: 1px solid currentColor; border-radius: 999px; font-size: 13px; white-space: nowrap; }
   /* View only: links into pages that create or change things. Buttons are hidden by the screens themselves. */
   .view-only-mode :is(a[href^="/record"], a[href^="/plans/new"], a[href^="/plans/"][href*="/record"], a[href^="/cupping/new"], a[href^="/green-lots/new"], a[href^="/green-lots/"][href$="/edit"], a[href^="/roasts/"][href*="/record"], a[href^="/roasts/"][href*="/cupping"]) { display: none !important; }
-  .shell-nav { flex: 1 1 200px; max-width: 232px; display: flex; flex-direction: column; gap: 4px; }
-  .nav-add { margin-top: 20px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 3px; border: 1px solid var(--ink-text); font-size: 14px; font-weight: 500; }
+  /* The sections sit in the header beside the wordmark, so pages get the whole width. */
+  .shell-nav { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .shell-nav .nav-add { margin-left: auto; }
+  .shell-nav .nav svg { display: block; flex-shrink: 0; }
+  .nav-short { display: none; }
+  .nav-add { height: 44px; padding: 0 18px; display: flex; align-items: center; border-radius: 3px; border: 1px solid var(--ink-text); font-size: 14px; font-weight: 500; white-space: nowrap; }
   .tab-bar { display: none; }
-  /* 768 to 1279px: the sections become a 64px icon rail; the label shows as a tooltip. */
-  @media (min-width: 768px) and (max-width: 1279px) {
-    .shell-nav { flex: 0 0 64px; max-width: 64px; align-items: center; }
-    .shell-nav .nav { position: relative; width: 44px; padding: 0; justify-content: center; }
-    .shell-nav .nav-label { display: none; position: absolute; left: 52px; top: 50%; transform: translateY(-50%); z-index: 30; padding: 6px 10px; border-radius: 3px; background: var(--ink); color: var(--paper); font-size: 12px; white-space: nowrap; pointer-events: none; }
-    .shell-nav .nav:hover .nav-label, .shell-nav .nav:focus-visible .nav-label, .shell-nav .nav:active .nav-label { display: block; }
+  /* Under 1180px: short names, and Plan a roast stays on the log's own buttons. */
+  @media (max-width: 1179px) {
+    .nav-long { display: none; }
+    .nav-short { display: inline; }
     .shell-nav .nav-add { display: none; }
+  }
+  /* 768 to 1023px: the sections take their own row under the wordmark. */
+  @media (min-width: 768px) and (max-width: 1023px) {
+    .shell-nav { order: 3; flex-basis: 100%; }
   }
   /* Under 768px: a tab bar pinned to the bottom, with Record roast in the middle. */
   @media (max-width: 767px) {
@@ -629,11 +641,11 @@ body {
   .cat td .lbl { display: block; font-size: 10px; font-weight: 400; margin-top: 2px; }
   /* Run sheet: FC+ shows on a step counted from first crack, and on the step being edited or pointed at. */
   .fc-toggle[aria-pressed="false"] { visibility: hidden; }
-  tr:hover .fc-toggle, tr:focus-within .fc-toggle, li:focus-within .fc-toggle { visibility: visible; }
+  tr:focus-within .fc-toggle, li:focus-within .fc-toggle { visibility: visible; }
   /* A step's milestone: a dark pill when marked; a faint diamond to mark one otherwise. */
   .ms-pill { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px dashed var(--line); font-family: "Geist Mono", ui-monospace, monospace; font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; color: var(--muted); opacity: .45; }
   .ms-pill.on { border: 1px solid var(--ink); background: var(--ink); color: var(--paper); opacity: 1; }
-  tr:hover .ms-pill, tr:focus-within .ms-pill, li:focus-within .ms-pill { opacity: 1; }
+  tr:focus-within .ms-pill, li:focus-within .ms-pill { opacity: 1; }
   .cat td input.in { border: 0; border-bottom: 1px solid #c9c7be; border-radius: 0; background: transparent; padding: 0 2px; }
   .poster a.btn2:hover { color: var(--ink-text); }
   .card { background: var(--card); border-radius: 0; padding: 24px; box-sizing: border-box; }
@@ -641,7 +653,6 @@ body {
   .chg-row { background: var(--neon-row); }
   /* Run sheet cells: an input that reads as plain table text until focused. */
   .cell-in { box-sizing: border-box; width: 100%; height: 36px; padding: 0 2px; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: transparent; font: inherit; color: inherit; text-align: inherit; }
-  .cell-in:hover { border-bottom-color: #c9c7be; }
   .cell-in:focus { outline: none; border-bottom-color: var(--ink-text); }
 }
 

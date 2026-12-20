@@ -14,11 +14,12 @@ import { CanEditProvider, useSessionCanEdit } from "../shared/session/can-edit";
 import { PageBand, helperStyle } from "../shared/ui/poster/page";
 
 /**
- * The poster shell: wordmark and icon buttons across the top; four sections and
- * "Plan a roast" down the left. From 768 to 1279px the sections become a 64px
- * icon rail, and under 768px a tab bar pinned to the bottom with Record roast
- * in the middle (see index.css). `match` is wider than `to` so a detail page
- * keeps its section lit.
+ * The poster shell: wordmark, the four sections, "Plan a roast" and the icon
+ * buttons in one bar across the top, so every page gets the full width. Under
+ * 1180px the sections use their short names, from 768 to 1023px they take a
+ * row of their own, and under 768px they become a tab bar pinned to the bottom
+ * with Record roast in the middle (see index.css). `match` is wider than `to`
+ * so a detail page keeps its section lit.
  */
 const SECTIONS = [
   { to: "/", label: "Roast log", short: "Log", Icon: LogIcon, match: /^\/($|roasts|pending|record|plans\/[^/]+\/record)/ },
@@ -46,7 +47,7 @@ export const Route = createRootRoute({
   notFoundComponent: () => (
     <RouteNotFound
       title="No such page."
-      detail="The four sections in the sidebar are the whole application."
+      detail="The four sections across the top are the whole application."
     />
   ),
 });
@@ -74,6 +75,26 @@ function ApplicationShell() {
         <Link to="/" style={{ fontSize: 26, fontWeight: 700, letterSpacing: "-.03em" }}>
           ROAST LOG
         </Link>
+        <nav aria-label="Main" className="shell-nav">
+          {SECTIONS.map(({ to, label, short, Icon, match }) => (
+            <Link
+              key={label}
+              to={to}
+              className="nav"
+              aria-current={active(match) ? "page" : undefined}
+              style={active(match) ? { background: "var(--green-light)", color: "var(--ink)" } : undefined}
+            >
+              <Icon />
+              <span className="nav-long">{label}</span>
+              <span className="nav-short" aria-hidden="true">{short}</span>
+            </Link>
+          ))}
+          {viewOnly ? null : (
+            <Link to="/plans/new" search={{}} className="nav-add">
+              Plan a roast
+            </Link>
+          )}
+        </nav>
         <div className="shell-icons">
           <Link to="/" hash="search" aria-label="Search" style={iconButton}>
             <SearchIcon />
@@ -90,35 +111,14 @@ function ApplicationShell() {
           )}
         </div>
       </header>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 32, alignItems: "flex-start" }}>
-        <nav aria-label="Main" className="shell-nav">
-          {SECTIONS.map(({ to, label, Icon, match }) => (
-            <Link
-              key={label}
-              to={to}
-              className="nav"
-              aria-current={active(match) ? "page" : undefined}
-              style={active(match) ? { background: "var(--green-light)", color: "var(--ink)" } : undefined}
-            >
-              <Icon />
-              <span className="nav-label">{label}</span>
-            </Link>
-          ))}
-          {viewOnly ? null : (
-            <Link to="/plans/new" search={{}} className="nav-add">
-              Plan a roast
-            </Link>
-          )}
-        </nav>
-        <main
-          className="route-transition-surface"
-          style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 28 }}
-        >
-          <CanEditProvider value={!viewOnly}>
-            {viewOnly && NEW_ONLY.test(pathname) ? <ViewOnlyNote /> : viewOnly && EDITOR.test(pathname) ? <ToViewPage pathname={pathname} /> : <Outlet />}
-          </CanEditProvider>
-        </main>
-      </div>
+      <main
+        className="route-transition-surface"
+        style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 28 }}
+      >
+        <CanEditProvider value={!viewOnly}>
+          {viewOnly && NEW_ONLY.test(pathname) ? <ViewOnlyNote /> : viewOnly && EDITOR.test(pathname) ? <ToViewPage pathname={pathname} /> : <Outlet />}
+        </CanEditProvider>
+      </main>
       <nav aria-label="Sections" className="tab-bar">
         {SECTIONS.slice(0, 2).map((section) => <Tab key={section.label} {...section} on={active(section.match)} />)}
         {viewOnly ? null : <Link to="/record" search={{}} aria-label="Record roast" className="tab-record">+</Link>}

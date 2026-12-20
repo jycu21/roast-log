@@ -80,8 +80,9 @@ const cuppingOf = (overrides: Partial<SaveCuppingRequest> = {}): SaveCuppingRequ
   cuppedOn: "2026-12-17", cups: 1,
   attributes: { fragrance: 7, aroma: 7, flavour: 7, aftertaste: 7, acidity: 6, sweetness: 6, mouthfeel: 6, overall: 6 },
   nonUniform: 0, defective: 0, aroma: [{ word: "jasmine", family: "Floral", group: "Floral" }], flavour: [],
+  fragranceIntensity: 10, aromaIntensity: 9, flavourIntensity: 11, aftertasteIntensity: 7, mouthfeelIntensity: 8,
   acidity: 9, acidityWords: "bright", sweetness: 8, sweetnessWords: "", mainTastes: ["SWEET"], mouthfeel: [],
-  verdict: "SLIGHTLY_LIGHT", overallImpression: "Clean and sweet.", nextRoast: "Drop 10 s later.",
+  verdict: "LIGHT", overallImpression: "Clean and sweet.", nextRoast: "Drop 10 s later.",
   ...overrides,
 });
 
@@ -178,13 +179,72 @@ describe("roast records", () => {
     const { lot, roaster } = await setUp();
     const roast = await record(lot, roaster, null);
     const cupped = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf())).body;
-    expect(cupped.cupping).toMatchObject({ form: "SCA_104", sum: 52, raw: 86.875, score: 87, restDays: 5, verdict: "SLIGHTLY_LIGHT" });
+    expect(cupped.cupping).toMatchObject({ form: "SCA_104", sum: 52, raw: 86.875, score: 87, restDays: 5, verdict: "LIGHT" });
     expect(cupped).toMatchObject({ score: 87, cuppedOn: "2026-12-17", nextRoast: "Drop 10 s later." });
 
     const five = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf({ cups: 5, nonUniform: 1, defective: 1 }))).body;
     expect(five.cupping?.score).toBe(81);
     const one = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf({ nonUniform: 1 }))).body;
     expect(one.cupping).toMatchObject({ score: 87, nonUniform: 0 });
+  });
+
+  it("keeps each section's intensity, and reads older cuppings as not rated", async () => {
+    const { lot, roaster } = await setUp();
+    const roast = await record(lot, roaster, null);
+    const cupped = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf())).body;
+    expect(cupped.cupping).toMatchObject({ fragranceIntensity: 10, aromaIntensity: 9, flavourIntensity: 11, aftertasteIntensity: 7, mouthfeelIntensity: 8 });
+    const { fragranceIntensity: _f, aromaIntensity: _a, flavourIntensity: _l, aftertasteIntensity: _t, mouthfeelIntensity: _m, ...older } = cuppingOf();
+    const saved = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, older)).body;
+    expect(saved.cupping).toMatchObject({ fragranceIntensity: null, mouthfeelIntensity: null, acidity: 9 });
+  });
+
+  it("moves a roast level saved on the old scale to the closest level", async () => {
+    const { lot, roaster } = await setUp();
+    const roast = await record(lot, roaster, null);
+    await call("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf());
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(app.paths.databasePath);
+    db.prepare("UPDATE roast_core SET cupping_json = json_set(cupping_json, '$.verdict', 'RIGHT') WHERE roast_id = ?").run(roast.id);
+    db.close();
+    app.close();
+    app = createRoastLogApp({ dataDir: directory });
+    const again = (await call<RoastRecord>("GET", `/api/roast-records/${roast.id}`)).body;
+    expect(again.cupping?.verdict).toBe("MEDIUM");
+  });
+
+  it("serves a cupping saved here on the older roast and lot routes, by its score", async () => {
+    const { lot, roaster } = await setUp();
+    const roast = await record(lot, roaster, null);
+    const cupped = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf())).body;
+    const detail = await call<{ cupping: unknown }>("GET", `/api/roasts/${roast.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.cupping).toBeNull();
+    const older = await call<{ lot: { stats: { averageScore: number | null; bestScore: number | null } } }>("GET", `/api/lots/${lot.id}`);
+    expect(older.body.lot.stats).toMatchObject({ averageScore: cupped.score, bestScore: cupped.score });
+  });
+
+  it("keeps the earlier cupping when the roast is cupped again on a later day, and replaces a same-day correction", async () => {
+    const { lot, roaster } = await setUp();
+    const roast = await record(lot, roaster, null);
+    const first = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf({ cuppedOn: "2026-12-17" }))).body;
+    const corrected = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf({ cuppedOn: "2026-12-17", overallImpression: "fixed" }))).body;
+    expect(corrected.earlierCuppings).toEqual([]);
+    const again = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf({
+      cuppedOn: "2026-12-20", attributes: { fragrance: 8, aroma: 8, flavour: 8, aftertaste: 8, acidity: 8, sweetness: 8, mouthfeel: 8, overall: 8 },
+    }))).body;
+    expect(again.cupping?.cuppedOn).toBe("2026-12-20");
+    expect(again.earlierCuppings).toEqual([{ cuppedOn: "2026-12-17", score: first.score, restDays: first.cupping!.restDays }]);
+    expect((await call<RoastRecord>("GET", `/api/roast-records/${roast.id}`)).body.earlierCuppings).toHaveLength(1);
+  });
+
+  it("refuses a cupping dated before the roast", async () => {
+    const { lot, roaster } = await setUp();
+    const roast = await record(lot, roaster, null);
+    const day = roast.roastDate.slice(0, 10);
+    const before = new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const response = await call<{ error: { message: string } }>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf({ cuppedOn: before }));
+    expect(response.status).toBe(409);
+    expect(response.body.error.message).toBe("The cupping date is before the roast date.");
   });
 
   it("refuses a sixth tasting note", async () => {

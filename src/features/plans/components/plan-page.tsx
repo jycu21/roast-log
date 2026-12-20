@@ -49,7 +49,7 @@ const loadPlan = (target: PlanTarget) => async () => {
 };
 
 /**
- * For Plan a roast in the sidebar, which has no lot in hand: start the plan on
+ * For Plan a roast in the header, which has no lot in hand: start the plan on
  * the newest lot (the plan page offers the others), or add a lot when there is
  * none. On a failed load it returns, and the plan page shows the failure.
  */
@@ -583,7 +583,7 @@ function PlanEditor({
           </details>
         </section>
 
-        <TargetsCard text={targetText} setText={setTargetText} roasts={roasts} lotId={lot.id} grams={grams} maxDropC={maxDropC} locked={locked} />
+        <TargetsCard text={targetText} setText={setTargetText} roasts={roasts} lotId={lot.id} roasterId={roasterId} slotId={slot || null} grams={grams} maxDropC={maxDropC} locked={locked} />
 
         <section className="card plan-card plan-wide" aria-labelledby="plan-chart">
           <div className="plan-hd">

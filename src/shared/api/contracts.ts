@@ -1113,7 +1113,7 @@ export const CuppingOutcomeSchema = z.enum([
   "UNDERDEVELOPED",
 ]);
 
-const RoastCuppingDetailSchema = z.object({
+export const RoastCuppingDetailSchema = z.object({
   fragranceAroma: z.number(),
   flavour: z.number(),
   aftertaste: z.number(),
@@ -2232,8 +2232,17 @@ export const Sca104AttributesSchema = z.object({
   overall: z.number().int().min(1).max(9),
 });
 
-export const RoastVerdictSchema = z.enum(["TOO_LIGHT", "SLIGHTLY_LIGHT", "RIGHT", "SLIGHTLY_DARK", "TOO_DARK"]);
-export type RoastVerdict = z.infer<typeof RoastVerdictSchema>;
+/** Roast level, a personal reference beside the SCA forms. */
+export const ROAST_LEVELS = ["ULTRA_LIGHT", "LIGHT", "MEDIUM", "MEDIUM_DARK", "DARK", "TOO_DARK"] as const;
+/** The first scale judged against the aim; 0017_roast_level_scale.sql moved saved cuppings to the closest level. */
+const OLD_LEVELS: Record<string, (typeof ROAST_LEVELS)[number]> = {
+  TOO_LIGHT: "ULTRA_LIGHT", SLIGHTLY_LIGHT: "LIGHT", RIGHT: "MEDIUM", SLIGHTLY_DARK: "MEDIUM_DARK",
+};
+export const RoastVerdictSchema = z.preprocess(
+  (value) => (typeof value === "string" ? OLD_LEVELS[value] ?? value : value),
+  z.enum(ROAST_LEVELS),
+);
+export type RoastVerdict = (typeof ROAST_LEVELS)[number];
 
 /** A word you tasted, and where it sits on the flavour wheel when it is on it. */
 export const TastingNoteSchema = z.object({
@@ -2244,6 +2253,8 @@ export const TastingNoteSchema = z.object({
 export type TastingNote = z.infer<typeof TastingNoteSchema>;
 
 const Intensity = z.number().int().min(0).max(15).nullable();
+/** Added after the first cuppings were saved: those read as not rated. */
+const LaterIntensity = Intensity.default(null);
 
 export const CuppingFormSchema = z.object({
   /** yyyy-mm-dd */
@@ -2252,6 +2263,13 @@ export const CuppingFormSchema = z.object({
   attributes: Sca104AttributesSchema,
   nonUniform: z.number().int().min(0).max(5),
   defective: z.number().int().min(0).max(5),
+  /** SCA-103 6.2: every section's total intensity, 0 to 15. */
+  fragranceIntensity: LaterIntensity,
+  aromaIntensity: LaterIntensity,
+  flavourIntensity: LaterIntensity,
+  aftertasteIntensity: LaterIntensity,
+  mouthfeelIntensity: LaterIntensity,
+  /** SCA-103 6.3.1 and 6.3.2: up to five for fragrance and aroma, five for flavor and aftertaste. */
   aroma: z.array(TastingNoteSchema).max(5),
   flavour: z.array(TastingNoteSchema).max(5),
   acidity: Intensity,
@@ -2456,6 +2474,8 @@ export const RoastRecordSchema = RoastSummarySchema.extend({
   rows: z.array(AsRoastedRowSchema),
   /** Null for roasts not cupped, or cupped on the old form. */
   cupping: CuppingSchema.nullable(),
+  /** Cuppings of this roast on earlier days, newest first; a same-day correction replaces instead. */
+  earlierCuppings: z.array(z.object({ cuppedOn: z.string(), score: z.number(), restDays: z.number().nullable() })).default([]),
 });
 export type RoastRecord = z.infer<typeof RoastRecordSchema>;
 

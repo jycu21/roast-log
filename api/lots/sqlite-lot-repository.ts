@@ -300,9 +300,9 @@ export class SqliteGreenLotRepository {
         SELECT green_lot_id,
                COUNT(*) AS roast_count,
                COUNT(cupping_json) AS scored_count,
-               AVG(json_extract(cupping_json, '$.total')) AS average_score,
-               MAX(json_extract(cupping_json, '$.total')) AS best_score,
-               MIN(json_extract(cupping_json, '$.total')) AS worst_score,
+               AVG(COALESCE(json_extract(cupping_json, '$.score'), json_extract(cupping_json, '$.total'))) AS average_score,
+               MAX(COALESCE(json_extract(cupping_json, '$.score'), json_extract(cupping_json, '$.total'))) AS best_score,
+               MIN(COALESCE(json_extract(cupping_json, '$.score'), json_extract(cupping_json, '$.total'))) AS worst_score,
                MAX(roast_date) AS last_roasted_at
           FROM roast_core
          GROUP BY green_lot_id
@@ -313,7 +313,7 @@ export class SqliteGreenLotRepository {
     const bestBatch = new Map<string, string>();
     for (const row of this.#database
       .prepare(`
-        SELECT green_lot_id, batch, json_extract(cupping_json, '$.total') AS total
+        SELECT green_lot_id, batch, COALESCE(json_extract(cupping_json, '$.score'), json_extract(cupping_json, '$.total')) AS total
           FROM roast_core
          WHERE cupping_json IS NOT NULL
          ORDER BY green_lot_id, total DESC, batch

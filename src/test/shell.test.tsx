@@ -12,7 +12,8 @@ describe("the shell", () => {
   it("offers the four sections in the design's order, then Plan a roast", async () => {
     renderApp("/roasters");
     const nav = within(await screen.findByRole("navigation", { name: "Main" }));
-    expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual([
+    // Each section also carries its short name, shown instead under 1180px.
+    expect(nav.getAllByRole("link").map((link) => link.querySelector(".nav-long")?.textContent ?? link.textContent)).toEqual([
       "Roast log",
       "Green lots",
       "Cupping",

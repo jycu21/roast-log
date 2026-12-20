@@ -270,24 +270,36 @@ export const limitIssue = (time: SheetTrigger, drop: boolean, maxDropC: number |
 
 /**
  * Adds `by` to one control on every rising-BT step from `fromC` to `toC` that sets it.
- * A kept value (blank) stays kept. The result stays inside the control's limits and allowed values.
+ * A kept value (blank) stays kept inside the range; the first blank after the range gets
+ * the value it held before written in, so the change ends where the range does.
+ * The result stays inside the control's limits, its step size and its allowed values.
  */
 export const adjustRange = (
   rows: readonly RunSheetRow[], fromC: number, toC: number,
-  control: Pick<RoasterControl, "id" | "min" | "max" | "allowed">, by: number,
+  control: Pick<RoasterControl, "id" | "min" | "max" | "allowed" | "step">, by: number,
 ): { rows: readonly RunSheetRow[]; changed: number } => {
   const fit = (value: number) => {
-    const bounded = Math.min(control.max ?? Infinity, Math.max(control.min ?? -Infinity, value));
+    const base = control.min ?? 0;
+    const stepped = control.step > 0 ? base + Math.round((value - base) / control.step) * control.step : value;
+    const bounded = Math.min(control.max ?? Infinity, Math.max(control.min ?? -Infinity, stepped));
     return control.allowed ? control.allowed.reduce((a, b) => (Math.abs(b - bounded) < Math.abs(a - bounded) ? b : a)) : bounded;
   };
   let changed = 0;
+  // What the control held before the change, and what it holds now.
+  let before: number | null = null, now: number | null = null;
   const next = rows.map((row) => {
     const value = row.settings[control.id];
-    if (row.time.kind !== "BT" || row.time.c < fromC || row.time.c > toC || value == null) return row;
-    const moved = fit(value + by);
-    if (moved === value) return row;
+    const inRange = row.time.kind === "BT" && row.time.c >= fromC && row.time.c <= toC;
+    if (value == null) {
+      if (inRange || before === now) return row;
+      now = before;
+      return { ...row, settings: { ...row.settings, [control.id]: before } };
+    }
+    before = value;
+    now = inRange ? fit(value + by) : value;
+    if (now === value) return row;
     changed += 1;
-    return { ...row, settings: { ...row.settings, [control.id]: moved } };
+    return { ...row, settings: { ...row.settings, [control.id]: now } };
   });
   return changed === 0 ? { rows, changed } : { rows: next, changed };
 };

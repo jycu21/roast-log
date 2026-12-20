@@ -5,7 +5,7 @@ import { FLAVOUR_WHEEL } from "./flavour-wheel";
 export const ATTRIBUTES = [
   ["fragrance", "Fragrance"],
   ["aroma", "Aroma"],
-  ["flavour", "Flavour"],
+  ["flavour", "Flavor"],
   ["aftertaste", "Aftertaste"],
   ["acidity", "Acidity"],
   ["sweetness", "Sweetness"],

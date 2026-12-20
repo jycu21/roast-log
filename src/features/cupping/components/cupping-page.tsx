@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { CuppingForm, RoastRecord, RoastVerdict, TastingNote } from "../../../shared/api/contracts";
+import type { CuppingForm, RoastRecord, RoastSummary, RoastVerdict, TastingNote } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/poster/page";
 import { restDays } from "../../../entities/roast-log/maths";
@@ -28,15 +28,18 @@ import {
   type AttributeKey,
 } from "../lib/cupping-form";
 import { localDay } from "../../../shared/lib/local-day";
+import { RestedBadge } from "../../../shared/ui/poster/list-parts";
+import { notCupped, restedDays } from "../lib/cupping-list";
+import { cuppingListResource } from "./cupping-list-page";
 
 const today = () => localDay(new Date());
 
 const TASTES = [["SWEET", "Sweet"], ["SOUR", "Sour"], ["SALTY", "Salty"], ["BITTER", "Bitter"], ["UMAMI", "Umami"]] as const;
 const FEELS = [["ROUGH", "Rough"], ["OILY", "Oily"], ["SMOOTH", "Smooth"], ["MOUTH_DRYING", "Mouth-drying"], ["METALLIC", "Metallic"]] as const;
 const VERDICTS: readonly (readonly [RoastVerdict, string])[] = [
-  ["TOO_LIGHT", "Too light"], ["SLIGHTLY_LIGHT", "Slightly light"], ["RIGHT", "Right"], ["SLIGHTLY_DARK", "Slightly dark"], ["TOO_DARK", "Too dark"],
+  ["ULTRA_LIGHT", "Ultra light"], ["LIGHT", "Light"], ["MEDIUM", "Medium"], ["MEDIUM_DARK", "Medium dark"], ["DARK", "Dark"], ["TOO_DARK", "Too dark"],
 ];
-const TARGETS = { aroma: "Fragrance & aroma", flavour: "Flavour & aftertaste" } as const;
+const TARGETS = { aroma: "Fragrance & aroma", flavour: "Flavor & aftertaste" } as const;
 type Target = keyof typeof TARGETS;
 
 const pickedChip: CSSProperties = { background: "var(--ink-text)", color: "var(--paper)" };
@@ -48,17 +51,101 @@ const underlineInput: CSSProperties = {
 export const cuppingResource = (roastId: string) =>
   ({ key: `cupping:${roastId}`, load: () => api.roastRecord(roastId) }) satisfies ResourceSpec<unknown>;
 
+/**
+ * Cupping several roasts at one table: every roast not cupped yet sits in a row
+ * across the top. Each roast's form stays open once visited, so moving between
+ * them keeps what was picked; Save & next goes on to the next one not saved.
+ */
 export function CuppingPage({ roastId }: { roastId: string }) {
-  const spec = cuppingResource(roastId);
-  const { resource, reload } = useResource(spec.load, spec.key);
-  if (resource.state === "loading") return null;
-  if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
-  return <CuppingEditor key={roastId} roast={resource.data} />;
+  const navigate = useNavigate();
+  const list = useResource(cuppingListResource.load, cuppingListResource.key);
+  const [table, setTable] = useState<readonly RoastSummary[] | null>(null);
+  const [visited, setVisited] = useState<readonly string[]>([roastId]);
+  const [saved, setSaved] = useState<ReadonlyMap<string, number>>(new Map());
+
+  if (table === null && list.resource.state === "ready") {
+    const waiting = [...notCupped(list.resource.data)].reverse();
+    setTable(waiting.some((roast) => roast.id === roastId) ? waiting : []);
+  }
+  if (!visited.includes(roastId)) setVisited([...visited, roastId]);
+
+  const ids = (table ?? []).map((roast) => roast.id);
+  const after = (id: string, done: ReadonlyMap<string, number>) => {
+    const at = ids.indexOf(id);
+    return [...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0))].find((other) => !done.has(other)) ?? null;
+  };
+  const open = (id: string) => void navigate({ to: "/cupping/new", search: { roast: id }, replace: true });
+  const onSaved = (record: RoastRecord, goOn: boolean) => {
+    const done = new Map(saved).set(record.id, record.cupping?.score ?? 0);
+    setSaved(done);
+    const next = goOn ? after(record.id, done) : null;
+    if (next !== null) open(next);
+    else void navigate({ to: "/roasts/$roastId", params: { roastId: record.id } });
+  };
+
+  return (
+    <>
+      {ids.length > 1 ? <CuppingTable roasts={table ?? []} current={roastId} saved={saved} onPick={open} /> : null}
+      {visited.map((id) => (
+        <div key={id} style={{ display: id === roastId ? "contents" : "none" }}>
+          <CuppingRoast roastId={id} hasNext={after(id, saved) !== null} onSaved={onSaved} />
+        </div>
+      ))}
+    </>
+  );
 }
 
-function CuppingEditor({ roast }: { roast: RoastRecord }) {
-  const navigate = useNavigate();
-  const was = roast.cupping;
+
+function CuppingTable({ roasts, current, saved, onPick }: {
+  roasts: readonly RoastSummary[]; current: string; saved: ReadonlyMap<string, number>; onPick: (id: string) => void;
+}) {
+  return (
+    <section aria-label="Roasts on the cupping table" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+        <span style={{ fontSize: 16, fontWeight: 600 }}>Cupping table <span style={{ fontWeight: 400, color: "var(--muted)" }}>· {roasts.length} roasts</span></span>
+        <span className="lbl">Tap a roast to switch · unsaved scores stay with each roast</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(230px,1fr))", gap: 10 }}>
+        {roasts.map((roast) => {
+          const on = roast.id === current;
+          const score = saved.get(roast.id);
+          return (
+            <button key={roast.id} type="button" aria-pressed={on} onClick={() => onPick(roast.id)} className="grain"
+              style={{ textAlign: "left", cursor: "pointer", border: 0, borderRadius: 0, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 6, fontFamily: "inherit", color: "var(--ink-text)",
+                background: on ? "var(--lime)" : score !== undefined ? "var(--green-light)" : "var(--card)", boxShadow: on ? "inset 0 0 0 2px var(--ink)" : "none" }}>
+              <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 24, fontWeight: 500, letterSpacing: "-.02em" }}>{roast.number}</span>
+                <RestedBadge days={restedDays(roast, today())} />
+              </span>
+              <span style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, fontSize: 14 }}>
+                <span style={{ fontWeight: 500 }}>{roast.lotTitle}</span>
+                <span style={{ color: "#3A403C", whiteSpace: "nowrap" }}>roasted {shortDay(roast.roastDate)}</span>
+              </span>
+              <span style={{ fontSize: 14, color: "#3A403C" }}>{roast.chargeGrams === null ? BLANK : `${roast.chargeGrams} g`}</span>
+              <span style={{ fontSize: 20, fontWeight: 600, marginTop: 2 }}>{score === undefined ? BLANK : scoreText(score)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function CuppingRoast({ roastId, hasNext, onSaved }: { roastId: string; hasNext: boolean; onSaved: (record: RoastRecord, goOn: boolean) => void }) {
+  const spec = cuppingResource(roastId);
+  const { resource, reload } = useResource(spec.load, spec.key);
+  const [again, setAgain] = useState(false);
+  if (resource.state === "loading") return null;
+  if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
+  return <CuppingEditor key={again ? "again" : "saved"} roast={resource.data} again={again} cupAgain={() => setAgain(true)} hasNext={hasNext} onSaved={onSaved} />;
+}
+
+function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
+  roast: RoastRecord; again: boolean; cupAgain: () => void; hasNext: boolean; onSaved: (record: RoastRecord, goOn: boolean) => void;
+}) {
+  // Cupping again on a later day starts blank and keeps the saved cupping; otherwise this corrects it.
+  const was = again ? null : roast.cupping;
+  const fromEarlierDay = roast.cupping !== null && roast.cupping.cuppedOn !== today();
   const [cuppedOn] = useState(was?.cuppedOn ?? today());
   const [cups, setCups] = useState<1 | 5>(was?.cups ?? 1);
   const [scores, setScores] = useState(attributesOf(was));
@@ -68,6 +155,11 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
   const [target, setTarget] = useState<Target>("aroma");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(FLAVOUR_WHEEL[0]!.name);
+  const [intensity, setIntensity] = useState({
+    fragrance: was?.fragranceIntensity ?? null, aroma: was?.aromaIntensity ?? null, flavour: was?.flavourIntensity ?? null,
+    aftertaste: was?.aftertasteIntensity ?? null, mouthfeel: was?.mouthfeelIntensity ?? null,
+  });
+  const rate = (key: keyof typeof intensity) => (n: number) => setIntensity((now) => ({ ...now, [key]: n }));
   const [acidity, setAcidity] = useState(was?.acidity ?? null);
   const [acidityWords, setAcidityWords] = useState(was?.acidityWords ?? "");
   const [sweetness, setSweetness] = useState(was?.sweetness ?? null);
@@ -99,32 +191,38 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
     }
   };
 
-  const save = async () => {
+  const save = async (goOn: boolean) => {
     if (result === null) return setMissing(true);
     setSaving(true);
+    setError(null);
     try {
-      await api.saveCupping(roast.id, {
+      const record = await api.saveCupping(roast.id, {
         cuppedOn, cups, attributes: scores as CuppingForm["attributes"], nonUniform: cups === 5 ? nonUniform : 0,
-        defective: cups === 5 ? defective : 0, aroma: notes.aroma, flavour: notes.flavour, acidity, acidityWords, sweetness,
-        sweetnessWords, mainTastes, mouthfeel, verdict, overallImpression: overall, nextRoast,
+        defective: cups === 5 ? defective : 0, aroma: notes.aroma, flavour: notes.flavour,
+        fragranceIntensity: intensity.fragrance, aromaIntensity: intensity.aroma, flavourIntensity: intensity.flavour,
+        aftertasteIntensity: intensity.aftertaste, mouthfeelIntensity: intensity.mouthfeel,
+        acidity, acidityWords, sweetness, sweetnessWords, mainTastes, mouthfeel, verdict, overallImpression: overall, nextRoast,
       });
-      void navigate({ to: "/roasts/$roastId", params: { roastId: roast.id } });
+      setSaving(false);
+      onSaved(record, goOn);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
       setSaving(false);
     }
   };
 
+  /** Tapping a box picks it for the wheel; only the text field opens the keyboard. */
   const noteBox = (key: Target, hint: string) => {
     const list = notes[key];
     const active = target === key;
     const matches = active ? wheelMatches(query) : [];
     return (
-      <label style={{ cursor: "text", border: `1.5px solid ${active ? "var(--ink)" : "var(--line)"}`, background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+      <div onClick={() => focus(key)} style={{ border: `1.5px solid ${active ? "var(--ink)" : "var(--line)"}`, background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
+        <button type="button" aria-pressed={active} onClick={() => focus(key)}
+          style={{ minHeight: 44, border: 0, background: "transparent", padding: 0, cursor: "pointer", fontFamily: "inherit", color: "var(--ink-text)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, textAlign: "left" }}>
           <span style={{ fontSize: 15, fontWeight: 600 }}>{TARGETS[key]} <span style={{ fontWeight: 400, color: "var(--muted)" }}>· {hint}</span></span>
-          <span className="lbl">{list.length} of {NOTE_LIMIT}</span>
-        </div>
+          <span className="lbl">{active ? "Adding here · " : ""}{list.length} of {NOTE_LIMIT}</span>
+        </button>
         <input
           aria-label={`Add a ${TARGETS[key].toLowerCase()} note`}
           placeholder="Add a note, e.g. apple"
@@ -140,7 +238,7 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
           style={underlineInput}
         />
         {active && query.trim().length >= 2 ? (
-          <div role="listbox" aria-label="Matches from the flavour wheel" style={{ border: "1px solid var(--line)", background: "var(--card)", display: "flex", flexDirection: "column", marginTop: -6 }}>
+          <div role="listbox" aria-label="Matches from the flavor wheel" style={{ border: "1px solid var(--line)", background: "var(--card)", display: "flex", flexDirection: "column", marginTop: -6 }}>
             {matches.map((match) => (
               <button key={`${match.group}-${match.word}`} type="button" role="option" aria-selected="false"
                 onClick={() => add({ word: match.word, family: match.family, group: match.group })}
@@ -171,11 +269,75 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
           })}
         </div>
         {list.length >= NOTE_LIMIT ? <p style={{ ...errorStyle, fontSize: 13 }}>5 notes is the SCA limit. Remove one to add another.</p> : null}
-      </label>
+      </div>
     );
   };
 
   const openFamily = FLAVOUR_WHEEL.find((f) => f.name === open)!;
+
+  /** The flavor wheel, under whichever notes box is picked. */
+  const wheel = (
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 28, alignItems: "flex-start" }}>
+      <div style={{ flex: "1 1 440px", minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
+              <span className="lbl">Or browse the wheel · adds to {TARGETS[target]}</span>
+              <div role="tablist" aria-label="Flavor families" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {FLAVOUR_WHEEL.map((family) => {
+                  const on = family.name === open;
+                  return (
+                    <button key={family.name} type="button" role="tab" aria-selected={on} onClick={() => setOpen(family.name)}
+                      style={{ height: 34, padding: "0 12px", borderRadius: 999, fontSize: 13, cursor: "pointer", fontFamily: "inherit", border: "1px solid var(--ink)", background: on ? "var(--ink)" : "transparent", color: on ? "var(--paper)" : "var(--ink)", display: "inline-flex", alignItems: "center", gap: 7 }}>
+                      <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: family.color }} />
+                      {family.name}{counts[family.name] ? ` · ${counts[family.name]}` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 0" }}>
+                {openFamily.groups.map((group) => (
+                  <div key={group.name} style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "6px 14px" }}>
+                    <span className="lbl" style={{ minWidth: 130, display: "inline-flex", alignItems: "center", gap: 7 }}>
+                      <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: group.color }} />{group.name}
+                    </span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, flex: 1 }}>
+                      {group.words.map((word) => {
+                        const on = hasNote(notes[target], word.name);
+                        return (
+                          <button key={word.name} type="button" aria-pressed={on}
+                            onClick={() => (on ? remove(target, notes[target].find((n) => n.word === word.name.toLowerCase())?.word ?? "") : add({ word: word.name, family: openFamily.name, group: group.name }))}
+                            style={{ height: 32, padding: "0 11px", borderRadius: 999, border: `1px solid ${on ? word.color : "var(--line)"}`, background: on ? word.color : "var(--card)", fontFamily: "inherit", fontSize: 13, color: on ? textOn(word.color) : "var(--ink)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 7 }}>
+                            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: word.color, boxShadow: "0 0 0 1px rgba(22,21,18,.12)" }} />
+                            {word.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+      </div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, flexShrink: 0 }}>
+            <svg viewBox="0 0 280 280" role="img" aria-label="Flavor families your notes fall into" style={{ width: 260, height: 260, fontFamily: "Geist,sans-serif" }}>
+              {wheelSegments().map(({ family, d, labelX, labelY }) => {
+                const on = Boolean(counts[family.name]);
+                return (
+                  <g key={family.name}>
+                    <path d={d} fill={on ? family.color : faded(family.color)} stroke="#ECECE7" strokeWidth="3" />
+                    <text x={labelX.toFixed(1)} y={labelY.toFixed(1)} textAnchor="middle" fontSize="10.5" fontWeight={on ? 600 : 400} fill={on ? textOn(family.color) : "#161512"}>
+                      {wheelLabel(family.name)}
+                    </text>
+                  </g>
+                );
+              })}
+              <circle cx="140" cy="140" r="52" fill="#ECECE7" />
+              <text x="140" y="138" textAnchor="middle" fontSize="26" fontWeight="500" fill="#161512">{total}</text>
+              <text x="140" y="156" textAnchor="middle" fontSize="10" fill="#5E5C55">NOTES</text>
+            </svg>
+            <span className="lbl">Flavor families · SCA wheel</span>
+          </div>
+    </div>
+  );
 
   return (
     <>
@@ -186,11 +348,28 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
         actions={
           <>
             <Link to="/roasts/$roastId" params={{ roastId: roast.id }} className="btn2">Cancel</Link>
-            <button type="button" className="btn" disabled={saving} onClick={() => void save()}>Save cupping</button>
+            {hasNext ? (
+              <>
+                <button type="button" className="btn2" disabled={saving} onClick={() => void save(false)}>Save</button>
+                <button type="button" className="btn" disabled={saving} onClick={() => void save(true)}>Save &amp; next roast</button>
+              </>
+            ) : (
+              <button type="button" className="btn" disabled={saving} onClick={() => void save(false)}>Save cupping</button>
+            )}
           </>
         }
       />
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
+      {fromEarlierDay && roast.cupping ? (
+        <p className="plan-callout" role="status" style={{ margin: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+          {again
+            ? <span>A new cupping for today. The {formatDay(roast.cupping.cuppedOn)} cupping is kept.</span>
+            : <>
+                <span>You're correcting the {formatDay(roast.cupping.cuppedOn)} cupping.</span>
+                <button type="button" className="btn2" onClick={cupAgain}>Cup again today</button>
+              </>}
+        </p>
+      ) : null}
 
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <div className="card" style={{ flex: "3 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
@@ -257,86 +436,7 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
           <h2 style={h2Style}>Descriptive</h2>
           <span className="lbl">SCA-103</span>
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 28, alignItems: "flex-start" }}>
-          <div style={{ flex: "1 1 440px", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
-            <span style={{ fontSize: 16, fontWeight: 500 }}>Your notes</span>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16 }}>
-              {noteBox("aroma", "by smell")}
-              {noteBox("flavour", "in the mouth")}
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: "1px solid var(--line)", paddingTop: 14 }}>
-              <span className="lbl">Or browse the wheel · adds to {TARGETS[target]}</span>
-              <div role="tablist" aria-label="Flavour families" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {FLAVOUR_WHEEL.map((family) => {
-                  const on = family.name === open;
-                  return (
-                    <button key={family.name} type="button" role="tab" aria-selected={on} onClick={() => setOpen(family.name)}
-                      style={{ height: 34, padding: "0 12px", borderRadius: 999, fontSize: 13, cursor: "pointer", fontFamily: "inherit", border: "1px solid var(--ink)", background: on ? "var(--ink)" : "transparent", color: on ? "var(--paper)" : "var(--ink)", display: "inline-flex", alignItems: "center", gap: 7 }}>
-                      <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: family.color }} />
-                      {family.name}{counts[family.name] ? ` · ${counts[family.name]}` : ""}
-                    </button>
-                  );
-                })}
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 0" }}>
-                {openFamily.groups.map((group) => (
-                  <div key={group.name} style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "6px 14px" }}>
-                    <span className="lbl" style={{ minWidth: 130, display: "inline-flex", alignItems: "center", gap: 7 }}>
-                      <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: "50%", background: group.color }} />{group.name}
-                    </span>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, flex: 1 }}>
-                      {group.words.map((word) => {
-                        const on = hasNote(notes[target], word.name);
-                        return (
-                          <button key={word.name} type="button" aria-pressed={on}
-                            onClick={() => (on ? remove(target, notes[target].find((n) => n.word === word.name.toLowerCase())?.word ?? "") : add({ word: word.name, family: openFamily.name, group: group.name }))}
-                            style={{ height: 32, padding: "0 11px", borderRadius: 999, border: `1px solid ${on ? word.color : "var(--line)"}`, background: on ? word.color : "var(--card)", fontFamily: "inherit", fontSize: 13, color: on ? textOn(word.color) : "var(--ink)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 7 }}>
-                            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: word.color, boxShadow: "0 0 0 1px rgba(22,21,18,.12)" }} />
-                            {word.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, flexShrink: 0 }}>
-            <svg viewBox="0 0 280 280" role="img" aria-label="Flavour families your notes fall into" style={{ width: 260, height: 260, fontFamily: "Geist,sans-serif" }}>
-              {wheelSegments().map(({ family, d, labelX, labelY }) => {
-                const on = Boolean(counts[family.name]);
-                return (
-                  <g key={family.name}>
-                    <path d={d} fill={on ? family.color : faded(family.color)} stroke="#ECECE7" strokeWidth="3" />
-                    <text x={labelX.toFixed(1)} y={labelY.toFixed(1)} textAnchor="middle" fontSize="10.5" fontWeight={on ? 600 : 400} fill={on ? textOn(family.color) : "#161512"}>
-                      {wheelLabel(family.name)}
-                    </text>
-                  </g>
-                );
-              })}
-              <circle cx="140" cy="140" r="52" fill="#ECECE7" />
-              <text x="140" y="138" textAnchor="middle" fontSize="26" fontWeight="500" fill="#161512">{total}</text>
-              <text x="140" y="156" textAnchor="middle" fontSize="10" fill="#5E5C55">NOTES</text>
-            </svg>
-            <span className="lbl">Flavour families · SCA wheel</span>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, borderTop: "1px solid var(--ink-text)", paddingTop: 14 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-            <span style={{ fontSize: 16, fontWeight: 500 }}>Intensity</span>
-            <span className="lbl">0 to 15 · tap the scale</span>
-          </div>
-          <Intensity name="Acidity" hint="Sour taste" value={acidity} onPick={setAcidity} words={acidityWords} onWords={setAcidityWords} />
-          <Intensity name="Sweetness" hint="Sweet taste and aroma" value={sweetness} onPick={setSweetness} words={sweetnessWords} onWords={setSweetnessWords} />
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 20 }}>
-          <Picks legend="Main tastes" options={TASTES} picked={mainTastes} onToggle={(v) => setMainTastes((l) => toggleUpToTwo(l, v))} />
-          <Picks legend="Mouthfeel" options={FEELS} picked={mouthfeel} onToggle={(v) => setMouthfeel((l) => toggleUpToTwo(l, v))} />
-        </div>
-
+        {/* Laid out in the order of the SCA-103 descriptive form. */}
         <div className="grain" style={{ background: "var(--lime-soft)", padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <span style={{ fontSize: 16, fontWeight: 500, color: "var(--ink-text)" }}>Roast level</span>
@@ -351,6 +451,40 @@ function CuppingEditor({ roast }: { roast: RoastRecord }) {
             ))}
           </div>
         </div>
+
+        <FormSection title="Fragrance & aroma" hint="by smell">
+          <Scale name="Fragrance" value={intensity.fragrance} onPick={rate("fragrance")} />
+          <Scale name="Aroma" value={intensity.aroma} onPick={rate("aroma")} />
+          {noteBox("aroma", "up to 5, for fragrance and aroma together")}
+          {target === "aroma" ? wheel : null}
+        </FormSection>
+
+        <FormSection title="Flavor & aftertaste" hint="in the mouth">
+          <Scale name="Flavor" value={intensity.flavour} onPick={rate("flavour")} />
+          <Scale name="Aftertaste" value={intensity.aftertaste} onPick={rate("aftertaste")} />
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 20, alignItems: "flex-start" }}>
+            <div style={{ flex: "3 1 420px", minWidth: 0 }}>{noteBox("flavour", "up to 5, for flavor and aftertaste together")}</div>
+            <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+              <Picks legend="Main tastes" options={TASTES} picked={mainTastes} onToggle={(v) => setMainTastes((l) => toggleUpToTwo(l, v))} />
+            </div>
+          </div>
+          {target === "flavour" ? wheel : null}
+        </FormSection>
+
+        <FormSection title="Acidity" hint="sour taste">
+          <Scale name="Acidity" label="Intensity" value={acidity} onPick={setAcidity} />
+          <Words name="Acidity" value={acidityWords} onChange={setAcidityWords} />
+        </FormSection>
+
+        <FormSection title="Sweetness" hint="sweet taste and aroma">
+          <Scale name="Sweetness" label="Intensity" value={sweetness} onPick={setSweetness} />
+          <Words name="Sweetness" value={sweetnessWords} onChange={setSweetnessWords} />
+        </FormSection>
+
+        <FormSection title="Mouthfeel" hint="texture in the mouth">
+          <Scale name="Mouthfeel" label="Intensity" value={intensity.mouthfeel} onPick={rate("mouthfeel")} />
+          <Picks legend="Feels" options={FEELS} picked={mouthfeel} onToggle={(v) => setMouthfeel((l) => toggleUpToTwo(l, v))} />
+        </FormSection>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -387,44 +521,60 @@ function AttributeRow({ name, value, missing, onPick }: { name: string; value: n
   );
 }
 
-function Intensity({ name, hint, value, onPick, words, onWords }: {
-  name: string; hint: string; value: number | null; onPick: (n: number) => void; words: string; onWords: (text: string) => void;
-}) {
+/** Your own words for a section with no list to pick from (SCA-103 6.3.4). */
+function Words({ name, value, onChange }: { name: string; value: string; onChange: (text: string) => void }) {
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: "12px 20px", alignItems: "flex-end" }}>
-      <div style={{ flex: "0 0 140px", display: "flex", flexDirection: "column", gap: 2, paddingBottom: 20 }}>
-        <span style={{ fontSize: 16, fontWeight: 500 }}>{name}</span>
-        <span className="lbl">{hint}</span>
+    <label style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <span style={{ flex: "0 0 84px", fontSize: 14, fontWeight: 500 }}>Words<span className="vh"> for {name.toLowerCase()}</span></span>
+      <input placeholder="Your words" value={value} onChange={(event) => onChange(event.target.value)} style={{ ...underlineInput, height: 32, flex: 1 }} />
+    </label>
+  );
+}
+
+/** One section of the descriptive form: its name, then its scales and picks. */
+function FormSection({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} style={{ display: "flex", flexDirection: "column", gap: 12, borderTop: "1px solid var(--ink-text)", paddingTop: 14 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>{title} <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>· {hint}</span></h3>
+        <span className="lbl">Intensity 0 to 15 · tap the scale</span>
       </div>
-      <div style={{ flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-        <div role="radiogroup" aria-label={`${name} intensity`} style={{ display: "grid", gridTemplateColumns: "repeat(16,minmax(0,1fr))", height: 40, borderLeft: "1.5px solid var(--ink)", borderBottom: "1.5px solid var(--ink)" }}>
+      {children}
+    </section>
+  );
+}
+
+/** One section's total intensity, 0 to 15 (SCA-103 6.2). */
+function Scale({ name, label = name, value, onPick }: { name: string; label?: string; value: number | null; onPick: (n: number) => void }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <span style={{ flex: "0 0 84px", fontSize: 14, fontWeight: 500 }}>{label}</span>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+        <div role="radiogroup" aria-label={`${name} intensity`} style={{ display: "grid", gridTemplateColumns: "repeat(16,minmax(0,1fr))", height: 32, borderLeft: "1.5px solid var(--ink)", borderBottom: "1.5px solid var(--ink)" }}>
           {Array.from({ length: 16 }, (_, n) => (
             <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${name} ${n}`} onClick={() => onPick(n)}
               style={{ border: 0, borderRight: `1px solid ${n % 5 === 4 ? "var(--ink)" : "var(--line)"}`, cursor: "pointer", padding: 0,
                 background: value === null || n > value ? "transparent" : n === value ? "var(--green)" : "var(--green-light)" }} />
           ))}
         </div>
-        <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: "repeat(16,minmax(0,1fr))", fontFamily: "'Geist Mono',monospace", fontSize: 11, color: "var(--muted)" }}>
+        <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: "repeat(16,minmax(0,1fr))", fontFamily: "'Geist Mono',monospace", fontSize: 10, color: "var(--muted)" }}>
           {Array.from({ length: 16 }, (_, n) => <span key={n}>{n % 5 === 0 ? n : ""}</span>)}
         </div>
       </div>
-      <span style={{ flex: "0 0 56px", fontSize: 32, lineHeight: 1, fontWeight: 500, letterSpacing: "-.02em", paddingBottom: 18 }}>{value ?? BLANK}</span>
-      <label style={{ flex: "2 1 220px", minWidth: 0, display: "block", paddingBottom: 18 }}>
-        <span className="vh">{name} words</span>
-        <input placeholder="Your words" value={words} onChange={(event) => onWords(event.target.value)} style={{ ...underlineInput, height: 32 }} />
-      </label>
+      <span style={{ flex: "0 0 28px", fontSize: 20, fontWeight: 500, textAlign: "right", paddingBottom: 12 }}>{value ?? BLANK}</span>
     </div>
   );
 }
 
-function Picks<T extends string>({ legend, options, picked, onToggle }: {
-  legend: string; options: readonly (readonly [T, string])[]; picked: readonly T[]; onToggle: (value: T) => void;
+function Picks<T extends string>({ legend, options, picked, onToggle, scale }: {
+  legend: string; options: readonly (readonly [T, string])[]; picked: readonly T[]; onToggle: (value: T) => void; scale?: ReactNode;
 }): ReactNode {
   return (
-    <fieldset style={{ border: 0, margin: 0, padding: "14px 0 0", borderTop: "1px solid var(--ink-text)", display: "flex", flexDirection: "column", gap: 10 }}>
+    <fieldset style={{ border: 0, margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
       <legend style={{ padding: 0, fontSize: 16, fontWeight: 500, float: "left", width: "100%" }}>
         {legend} <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>· up to 2</span>
       </legend>
+      {scale}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
         {options.map(([value, label]) => (
           <button key={value} type="button" className="chip" aria-pressed={picked.includes(value)} onClick={() => onToggle(value)}

@@ -24,7 +24,7 @@ export const cuppingLabel = (roasts: readonly RoastSummary[]): string => {
 };
 
 export const VERDICTS: readonly (readonly [RoastVerdict, string])[] = [
-  ["TOO_LIGHT", "Too light"], ["SLIGHTLY_LIGHT", "Slightly light"], ["RIGHT", "Right"], ["SLIGHTLY_DARK", "Slightly dark"], ["TOO_DARK", "Too dark"],
+  ["ULTRA_LIGHT", "Ultra light"], ["LIGHT", "Light"], ["MEDIUM", "Medium"], ["MEDIUM_DARK", "Medium dark"], ["DARK", "Dark"], ["TOO_DARK", "Too dark"],
 ];
 export const verdictText = (verdict: RoastVerdict | null): string => VERDICTS.find(([v]) => v === verdict)?.[1] ?? "—";
 

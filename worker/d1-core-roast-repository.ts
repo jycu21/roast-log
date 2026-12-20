@@ -18,6 +18,7 @@ import {
   type RoastEvent,
   type RoastListRow,
   type WorklistProjection,
+  RoastCuppingDetailSchema,
 } from "../src/shared/api/contracts";
 import { all, first, guard, run, statement } from "./d1";
 
@@ -378,7 +379,8 @@ export class D1CoreRoastRepository {
       curvePhotoUrl: row.curve_photo_url,
       notes: row.notes,
       tastingNotes: JSON.parse(row.tasting_notes_json) as unknown,
-      cupping: row.cupping_json === null ? null : JSON.parse(row.cupping_json),
+      // A cupping saved on the roast page has a different shape; this older detail shows only its own.
+      cupping: row.cupping_json === null ? null : RoastCuppingDetailSchema.safeParse(JSON.parse(row.cupping_json)).data ?? null,
       siblings: this.rows(siblingRows, siblingEvents),
     });
   }
@@ -633,9 +635,9 @@ export class D1CoreRoastRepository {
       turningPointSeconds: row.turning_point_seconds, dryEndSeconds: row.dry_end_seconds,
       chargeTempC: row.charge_temp_c, timing: derived.timing, metrics: derived.metrics,
       sourceClassification: row.source_classification,
-      cupping: row.cupping_json === null ? null : {
-        total: (JSON.parse(row.cupping_json) as { total: number }).total,
-      },
+      // Cuppings saved on the roast page keep their total as `score`.
+      cupping: ((cup) => (cup?.total ?? cup?.score) == null ? null : { total: (cup!.total ?? cup!.score)! })(
+        row.cupping_json === null ? null : JSON.parse(row.cupping_json) as { total?: number | null; score?: number | null }),
       cuppingVerdict: row.cupping_verdict, isReference: row.is_reference === 1,
     };
   }

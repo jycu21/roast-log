@@ -10,7 +10,7 @@ import { chartable, filterCompare, missingOf, momentsOf, phasesOf, profileOf, ty
 /** Five lines is as many as the eye can follow; the colours are checked in this order on the page background. */
 const PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
 const MAX = PALETTE.length;
-const NOT_CHARTABLE = "No BT at turning point, dry end or first crack";
+const NOT_CHARTABLE = "Needs an Exact charge BT and two more Exact moments";
 
 const load = async () => {
   const [roasts, lots] = await Promise.all([api.roastRecords(), api.greenLots()]);
@@ -32,10 +32,12 @@ function Compare({ roasts, lots, roastIds }: { roasts: readonly RoastSummary[]; 
   const newest = [...roasts].sort((a, b) => b.roastedAt.localeCompare(a.roastedAt));
   // Each roast keeps its colour while it is on the chart, whatever else is ticked or unticked.
   const [slots, setSlots] = useState<Record<string, number>>(() => {
-    const start = (roastIds?.length ? newest.filter((r) => roastIds.includes(r.id)) : newest).filter(chartable).slice(0, roastIds?.length ? MAX : 3);
+    const from = roastIds?.length ? newest.filter((r) => roastIds.includes(r.id)) : newest;
+    const start = from.filter((r) => chartable(r) && r.roasterId === from[0]?.roasterId).slice(0, roastIds?.length ? MAX : 3);
     return Object.fromEntries(start.map((r, i) => [r.id, i]));
   });
-  const [filters, setFilters] = useState<CompareFilters>({ lotId: null, grams: null, query: "" });
+  // One roaster at a time: the same numbers on two roasters don't mean the same roast.
+  const [filters, setFilters] = useState<CompareFilters>(() => ({ roasterId: (roastIds?.length ? newest.find((r) => roastIds.includes(r.id)) : newest[0])?.roasterId ?? null, lotId: null, grams: null, query: "" }));
   const [tab, setTab] = useState<"overlay" | "missing">("overlay");
   const shown = filterCompare(newest, filters);
   const picked = newest.filter((r) => r.id in slots);
@@ -50,6 +52,7 @@ function Compare({ roasts, lots, roastIds }: { roasts: readonly RoastSummary[]; 
     return { ...current, [r.id]: free };
   });
   const coffees = lots.filter((lot) => roasts.some((r) => r.lotId === lot.id));
+  const roasters = [...new Map(roasts.flatMap((r) => (r.roasterId ? [[r.roasterId, r.roasterName ?? r.roasterId] as const] : []))).entries()];
   const sizes = [...new Set(roasts.map((r) => r.chargeGrams).filter((g): g is number => g !== null))].sort((a, b) => b - a);
   const tabStyle = (on: boolean): CSSProperties => ({
     height: 40, padding: "0 16px", border: 0, borderBottom: on ? "3px solid var(--ink)" : "3px solid transparent",
@@ -70,6 +73,12 @@ function Compare({ roasts, lots, roastIds }: { roasts: readonly RoastSummary[]; 
       </div>
 
       <section style={{ minWidth: 0, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
+        <label style={fieldStyle}>
+          <span className="lbl">Roaster</span>
+          <select className="in" aria-label="Roaster" value={filters.roasterId ?? ""} onChange={(e) => { setFilters({ ...filters, roasterId: e.target.value || null }); setSlots({}); }}>
+            {roasters.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
         <label style={fieldStyle}>
           <span className="lbl">Coffee</span>
           <select className="in" aria-label="Coffee" value={filters.lotId ?? ""} onChange={(e) => setFilters({ ...filters, lotId: e.target.value || null })}>
@@ -175,7 +184,7 @@ const W = 960, H = 390, LEFT = 52, RIGHT = 84, TOP = 30, BOTTOM = 40;
 /** BT at each recorded moment, joined by straight lines: the curve between moments isn't recorded. */
 function MomentsChart({ roasts, colourOf }: { roasts: readonly RoastSummary[]; colourOf: (r: RoastSummary) => string }) {
   const [hover, setHover] = useState<{ x: number; y: number; text: string } | null>(null);
-  const lines = roasts.map((r) => ({ roast: r, points: momentsOf(r).filter((m): m is Moment & { c: number } => m.c !== null) }));
+  const lines = roasts.map((r) => ({ roast: r, points: momentsOf(r, true).filter((m): m is Moment & { c: number } => m.c !== null) }));
   const all = lines.flatMap((l) => l.points);
   const tMax = Math.max(600, Math.ceil(Math.max(...all.map((p) => p.seconds)) / 60) * 60 + 30);
   const cMin = Math.floor(Math.min(...all.map((p) => p.c)) / 20) * 20;
@@ -232,7 +241,7 @@ function MomentsChart({ roasts, colourOf }: { roasts: readonly RoastSummary[]; c
 }
 
 function Phases({ roasts, colourOf }: { roasts: readonly RoastSummary[]; colourOf: (r: RoastSummary) => string }) {
-  const rows = roasts.map((r) => ({ roast: r, phases: phasesOf(r) }));
+  const rows = roasts.map((r) => ({ roast: r, phases: phasesOf(r, true) }));
   const tMax = Math.max(600, ...rows.map((row) => (row.phases ? Math.ceil(row.phases.drop / 60) * 60 : 0)));
   const pc = (s: number) => `${(100 * s) / tMax}%`;
   return (

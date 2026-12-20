@@ -43,4 +43,12 @@ describe("manual sheets", () => {
     expect(check(start, row("x", { kind: "CLOCK", seconds: 310 }), row("y", bt(173)), drop).status).toBe("Executable");
     expect(validateManualSheet({ ...machine, verified: false }, [start, drop], 192, 208).status).toBe("Needs review");
   });
+
+  it("keeps events in roast order whether a step is marked or timed from the event", () => {
+    const crack = { ...row("fc", bt(196)), milestone: "FIRST_CRACK" as const };
+    expect(check(start, crack, row("dry", { kind: "EVENT", event: "DRY_END", offset: 10 }), drop).errors.join()).toContain("roast order");
+    const turn = row("turn", { kind: "EVENT", event: "TURN", offset: 30 });
+    expect(check(start, row("x", bt(180)), turn, drop).errors.join()).toContain("Turning point");
+    expect(check(row("first", { kind: "CHARGE" }, 60), turn, row("x", bt(180)), drop).status).toBe("Executable");
+  });
 });

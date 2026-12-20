@@ -12,6 +12,8 @@ export const snapshotMachine = (machine: Machine) => ({
   name: machine.name, controls: machine.controls, btProbe: machine.btProbe ?? null, verified: machine.verified === true,
 });
 
+const EVENT_ORDER = ["TURN", "DRY_END", "FIRST_CRACK"];
+
 export function validateManualSheet(
   machine: Machine, rows: readonly RunSheetRow[], chargeC: number | null, maxDropC: SheetContext["maxDropC"],
 ) {
@@ -70,8 +72,10 @@ export function validateManualSheet(
     if (t.kind === "MANUAL" && !t.cue.trim()) fail("Describe the cue.");
     if (t.kind === "EVENT" || t.kind === "FC") {
       const event = t.kind === "FC" ? "FIRST_CRACK" : t.event;
-      const rank = ["TURN", "DRY_END", "FIRST_CRACK"].indexOf(event);
+      const rank = EVENT_ORDER.indexOf(event);
       if (rank < previousEvent) fail("Events must follow roast order.");
+      // BT only rises after the turning point, so no rising BT step can come before it.
+      if (event === "TURN" && previousC > -Infinity) fail("Turning point must come before any rising BT step.");
       previousEvent = rank;
       after(event, t.kind === "FC" ? t.seconds : t.offset);
     }
@@ -79,6 +83,8 @@ export function validateManualSheet(
       if (milestones.has(mark)) fail("Mark each milestone once.");
       if (mark === "DRY_END" && (milestones.has("FIRST_CRACK") || previousEvent > 1)) fail("Dry end must precede first crack.");
       milestones.add(mark);
+      // A step marked as an event counts toward the event order, like a step timed from it.
+      if (mark !== "DROP") previousEvent = Math.max(previousEvent, EVENT_ORDER.indexOf(mark));
     }
     if (drop) {
       dropped = true;

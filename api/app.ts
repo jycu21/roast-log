@@ -138,6 +138,12 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
   database.exec(`UPDATE machine_batch_sizes SET slot_id = lower(hex(randomblob(16))) WHERE slot_id IS NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS machine_slots_by_id ON machine_batch_sizes(slot_id);`);
   database.exec(WHOLE_GRAMS);
+  // 0017_roast_level_scale.sql: saved roast levels move to the closest level on the new scale.
+  database.exec(`UPDATE roast_core
+    SET cupping_json = json_set(cupping_json, '$.verdict', CASE json_extract(cupping_json, '$.verdict')
+      WHEN 'TOO_LIGHT' THEN 'ULTRA_LIGHT' WHEN 'SLIGHTLY_LIGHT' THEN 'LIGHT' WHEN 'RIGHT' THEN 'MEDIUM' WHEN 'SLIGHTLY_DARK' THEN 'MEDIUM_DARK' END)
+    WHERE cupping_json IS NOT NULL
+      AND json_extract(cupping_json, '$.verdict') IN ('TOO_LIGHT', 'SLIGHTLY_LIGHT', 'RIGHT', 'SLIGHTLY_DARK');`);
   const store = createSqliteStore(database);
 
   const empiricalService = createEmpiricalService(empiricalRepository);

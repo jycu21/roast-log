@@ -83,7 +83,7 @@ export const deviations = (roast: Pick<RoastRecord, "sourceKind" | "sourceRows" 
 };
 
 const TASTES = { SWEET: "Sweet", SOUR: "Sour", SALTY: "Salty", BITTER: "Bitter", UMAMI: "Umami" } as const;
-const VERDICTS = { TOO_LIGHT: "Too light", SLIGHTLY_LIGHT: "Slightly light", RIGHT: "Right", SLIGHTLY_DARK: "Slightly dark", TOO_DARK: "Too dark" } as const;
+const VERDICTS = { ULTRA_LIGHT: "Ultra light", LIGHT: "Light", MEDIUM: "Medium", MEDIUM_DARK: "Medium dark", DARK: "Dark", TOO_DARK: "Too dark" } as const;
 
 export const verdictLabel = (verdict: NonNullable<Cupping["verdict"]>): string => VERDICTS[verdict];
 

@@ -41,10 +41,10 @@ describe("roast page", () => {
 
   it("turns cupping picks into chips", () => {
     expect(tastingChips({
-      mainTastes: ["SWEET"], verdict: "SLIGHTLY_LIGHT",
+      mainTastes: ["SWEET"], verdict: "LIGHT",
       aroma: [{ word: "jasmine", family: "Floral", group: "Floral" }],
       flavour: [{ word: "red apple", family: "Fruity", group: "Other fruit" }, { word: "rose", family: "Floral", group: "Floral" }, { word: "mine", family: null, group: null }, { word: "honey", family: "Sweet", group: "Sweet" }],
-    })).toEqual(["Sweet", "Floral", "Fruity", "Roast: slightly light"]);
+    })).toEqual(["Sweet", "Floral", "Fruity", "Roast: light"]);
   });
 
   it("writes the fixed lines", () => {

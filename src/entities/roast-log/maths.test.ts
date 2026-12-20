@@ -52,6 +52,11 @@ describe("restDays", () => {
     expect(restDays("2026-12-28", "2027-01-04")).toBe(7);
   });
 
+  it("is null when the cupping date is before the roast date", () => {
+    expect(restDays("2026-12-10", "2026-12-05")).toBeNull();
+    expect(restDays("2026-12-10", "2026-12-10")).toBe(0);
+  });
+
   it("is null without both dates", () => {
     expect(restDays(null, "2026-12-10")).toBeNull();
     expect(restDays("2026-12-05", null)).toBeNull();

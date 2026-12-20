@@ -34,11 +34,11 @@ export const parseTargets = (text: TargetText): { targets: PlanTargets; bad: str
   return { targets, bad };
 };
 
-export function TargetsCard({ text, setText, roasts, lotId, grams, maxDropC, locked }: {
+export function TargetsCard({ text, setText, roasts, lotId, roasterId, slotId, grams, maxDropC, locked }: {
   text: TargetText; setText: (next: TargetText) => void; roasts: readonly RoastSummary[];
-  lotId: string; grams: number | null; maxDropC: number | null; locked: boolean;
+  lotId: string; roasterId: string; slotId: string | null; grams: number | null; maxDropC: number | null; locked: boolean;
 }) {
-  const seen = history(roasts, lotId, grams);
+  const seen = history(roasts, { lotId, roasterId, slotId, grams });
   const { targets } = parseTargets(text);
   const warnings = TARGET_MOMENTS.flatMap(([key, label]) => {
     const range = targets[key];
@@ -98,6 +98,8 @@ export function AdjustRange({ rows, controls, apply }: {
     const control = controls.find((c) => c.id === controlId);
     if (!control || from.trim() === "" || to.trim() === "" || !Number.isFinite(a) || !Number.isFinite(b) || a > b || by.trim() === "" || !Number.isFinite(delta) || delta === 0)
       return setMessage("Enter both BTs, lower first, and a change other than 0.");
+    if (control.step > 0 && Math.abs(delta / control.step - Math.round(delta / control.step)) > 1e-9)
+      return setMessage(`${control.name} moves in steps of ${control.step} ${control.unit}.`);
     const { rows: next, changed } = adjustRange(rows, a, b, control, delta);
     if (changed === 0) return setMessage(`No step from ${a} to ${b} °C sets ${control.name}.`);
     apply(next);

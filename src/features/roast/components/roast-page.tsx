@@ -183,6 +183,13 @@ function RoastView({
                 Open cupping
               </Link>
             </div>
+            {roast.earlierCuppings.length === 0 ? null : (
+              <ul aria-label="Earlier cuppings" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
+                {roast.earlierCuppings.map((c) => (
+                  <li key={c.cuppedOn}>Earlier: {cuppedLine(c.cuppedOn, c.restDays)} · {scoreText(c.score)}</li>
+                ))}
+              </ul>
+            )}
             {cupping === null ? null : (
               <>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", justifyContent: "space-between", gap: 12 }}>
