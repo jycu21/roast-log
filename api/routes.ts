@@ -1,8 +1,7 @@
 /**
  * The one REST routing table, shared by the Node and Worker composition roots.
  *
- * Order matters: the first match owns the path. `/api/roasts/:id/events` and
- * `/api/roasts/:id` are different owners, so the longer paths come first.
+ * Order matters: the first match owns the path, so longer paths come first.
  */
 
 export type RouteOwner =
@@ -13,7 +12,6 @@ export type RouteOwner =
   | "review"
   | "catalogue"
   | "lots"
-  | "roasts"
   | "roasters"
   | "greenLots"
   | "roastBook";
@@ -33,9 +31,8 @@ const ROUTES: ReadonlyArray<readonly [RouteOwner, RegExp]> = [
   ["review", /^\/api\/experiments\/[^/]+\/conclusion$/],
   ["catalogue", /^\/api\/machines(\/[^/]+(\/profiles)?)?$/],
   ["catalogue", /^\/api\/profiles\/[^/]+(\/calibrations)?$/],
-  ["catalogue", /^\/api\/plans\/(resolve|starting-points)$/],
+  ["catalogue", /^\/api\/plans\/starting-points$/],
   ["lots", /^\/api\/lots(\/[^/]+)?$/],
-  ["roasts", /^\/api\/roasts(\/[^/]+)?$/],
   ["greenLots", /^\/api\/green-lots(\/[^/]+)?$/],
   ["roasters", /^\/api\/roasters(\/[^/]+(\/controls|\/default-size|\/sizes\/\d+)?)?$/],
   ["roastBook", /^\/api\/(plans(\/[^/]+)?|roast-records(\/[^/]+(\/(cupping|next-roast|profile|profile-name|roasted-weight|link-steps))?)?|lot-profiles)$/],

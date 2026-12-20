@@ -19,9 +19,7 @@ export interface AccessConfig {
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** POST /api/plans/resolve only computes a plan; it stores nothing. */
-export const isWrite = (method: string, path: string): boolean =>
-  !READS.has(method) && !(method === "POST" && path === "/api/plans/resolve");
+export const isWrite = (method: string): boolean => !READS.has(method);
 
 const jwksByIssuer = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 

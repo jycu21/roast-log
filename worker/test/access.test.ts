@@ -99,10 +99,10 @@ describe("canEdit", () => {
 
 describe("isWrite", () => {
   it.each([
-    ["GET", "/api/lots", false],
-    ["POST", "/api/plans/resolve", false],
-    ["POST", "/api/lots", true],
-    ["PATCH", "/api/roasts/r1", true],
-    ["DELETE", "/api/roast-records/r1", true],
-  ] as const)("%s %s -> %s", (method, path, expected) => expect(isWrite(method, path)).toBe(expected));
+    ["GET", false],
+    ["HEAD", false],
+    ["POST", true],
+    ["PATCH", true],
+    ["DELETE", true],
+  ] as const)("%s -> %s", (method, expected) => expect(isWrite(method)).toBe(expected));
 });

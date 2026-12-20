@@ -212,13 +212,10 @@ describe("roast records", () => {
     expect(again.cupping?.verdict).toBe("MEDIUM");
   });
 
-  it("serves a cupping saved here on the older roast and lot routes, by its score", async () => {
+  it("serves a cupping saved here on the older lot route, by its score", async () => {
     const { lot, roaster } = await setUp();
     const roast = await record(lot, roaster, null);
     const cupped = (await call<RoastRecord>("PUT", `/api/roast-records/${roast.id}/cupping`, cuppingOf())).body;
-    const detail = await call<{ cupping: unknown }>("GET", `/api/roasts/${roast.id}`);
-    expect(detail.status).toBe(200);
-    expect(detail.body.cupping).toBeNull();
     const older = await call<{ lot: { stats: { averageScore: number | null; bestScore: number | null } } }>("GET", `/api/lots/${lot.id}`);
     expect(older.body.lot.stats).toMatchObject({ averageScore: cupped.score, bestScore: cupped.score });
   });
@@ -427,7 +424,6 @@ describe("recording integrity", () => {
     app.close();
     app = createRoastLogApp({ dataDir: directory });
     expect(await call("POST", path, create)).toEqual(first);
-    expect((await call("PATCH", `/api/roasts/${first.body.id}`, { chargeTempC: 190 })).status).toBe(409);
     expect((await call("POST", `/api/roasts/${first.body.id}/events`, { milestone: "DROP" })).status).toBe(409);
     expect(first.body).toMatchObject({ rows: [], chargeC: null, evidence: { plannedChargeC: 192, mode: "UNKNOWN" } });
     expect((await call<Plan>("GET", `/api/plans/${plan.id}`)).body.roastId).toBe(first.body.id);
@@ -534,9 +530,6 @@ describe("recording integrity", () => {
     });
     expect(result.body).toMatchObject({ dryEndSeconds: null, measuredWeightLossPct: null, evidence: { dryEndCleared: true } });
     expect((await call("GET", uri)).body).toMatchObject({ dryEndSeconds: null, dryEndConflict: false });
-    const detail = await call<{ metrics: { dtrPct: number } }>("GET", `/api/roasts/${draft.id}`);
-    expect(detail.body.metrics).toMatchObject({ weightLossPct: 12.6, developmentSeconds: 87, deltaBtC: 0 });
-    expect(detail.body.metrics.dtrPct.toFixed(2)).toBe("16.26");
   });
 
   it("requires a real change for changed coverage and preserves multiple exceptions", async () => {

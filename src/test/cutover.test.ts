@@ -321,7 +321,7 @@ describe("green lots have one authority", () => {
     // One table, one file. If a second lot store ever appears, the planner and
     // the screen can disagree again — so the repository is named here.
     const planning = readFileSync("api/catalogue/rest.ts", "utf8");
-    expect(planning).toMatch(/lotById: \(id\) => core\.planningLots\(\)/);
+    expect(planning).toMatch(/core\.planningLots\(\)/);
     const lots = readFileSync("api/lots/sqlite-lot-repository.ts", "utf8");
     expect(lots).toMatch(/FROM green_lots/);
     expect(readFileSync("api/core/sqlite-roast-repository.ts", "utf8")).toMatch(

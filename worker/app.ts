@@ -2,7 +2,6 @@ import { authoredStartingProfiles } from "../src/entities/roast/batch-profile";
 import { M10_CONFIG, M2_CONFIG, PROBAT_P12_CONFIG, type Machine } from "../src/entities/roast/machine";
 import { ApiErrorSchema, HealthSchema } from "../src/shared/api/contracts";
 import { createCatalogueRestHandler } from "../api/catalogue/rest";
-import { createCoreRoastRestHandler } from "../api/core/rest";
 import { createCuppingRestHandler } from "../api/cupping/rest";
 import { createEmpiricalRestHandler } from "../api/empirical/rest";
 import { createGreenLotRestHandler } from "../api/lots/rest";
@@ -58,12 +57,11 @@ export const createWorkerRoastLogApp = async (env: Env): Promise<WorkerRoastLogA
   const worklist = createWorklistRestHandler(core);
   const cupping = createCuppingRestHandler(core, empiricalService, empirical);
   const store = createD1Store(env.DB);
-  const roasts = guardRecordWrites(store, createCoreRoastRestHandler(core));
   const events = guardRecordWrites(store, createRoastEventRestHandler(eventService));
   const review = createEmpiricalRestHandler(empiricalService, empirical, artifacts);
 
   const handlers: Record<HandlerOwner, (request: Request) => Promise<Response>> = {
-    cupping, worklist, events, review, catalogue, lots: greenLots, roasts,
+    cupping, worklist, events, review, catalogue, lots: greenLots,
     roasters: createRoasterRestHandler(createRoasterRepository(store)),
     greenLots: createLotRestHandler(createLotRepository(store)),
     roastBook: createRoastBookRestHandler(createRoastBookRepository(store)),

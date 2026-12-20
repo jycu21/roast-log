@@ -23,7 +23,7 @@ export default {
     if (url.pathname === "/api/session")
       return Response.json({ canEdit: await canEdit(request, access) }, { headers: PRIVATE });
     if (
-      isWrite(request.method, url.pathname) &&
+      isWrite(request.method) &&
       !(access.guard === "off" || (fromOwnSite(request) && (await canEdit(request, access))))
     )
       return Response.json(

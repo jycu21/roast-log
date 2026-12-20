@@ -9,7 +9,6 @@ import { createRoastEventService } from "../src/entities/roast/roast-event";
 import { ApiErrorSchema, HealthSchema } from "../src/shared/api/contracts";
 import { createCatalogueRestHandler } from "./catalogue/rest";
 import { SqliteProfileRepository } from "./catalogue/sqlite-profile-repository";
-import { createCoreRoastRestHandler } from "./core/rest";
 import { createCuppingRestHandler } from "./cupping/rest";
 import { SqliteCoreRoastRepository } from "./core/sqlite-roast-repository";
 import { FilesystemArtifactStore } from "./empirical/artifact-store";
@@ -156,7 +155,6 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
   // one write, and splitting it would put the operator's approval in one store
   // and what they tasted in another.
   const cupping = createCuppingRestHandler(core, empiricalService, empiricalRepository);
-  const roasts = guardRecordWrites(store, createCoreRoastRestHandler(core));
   const events = guardRecordWrites(store, createRoastEventRestHandler(createRoastEventService(eventRepository)));
   const review = createEmpiricalRestHandler(
     empiricalService,
@@ -171,7 +169,6 @@ export const createRoastLogApp = (options: RoastLogAppOptions = {}): RoastLogApp
     review,
     catalogue,
     lots: greenLots,
-    roasts,
     roasters: createRoasterRestHandler(createRoasterRepository(store)),
     greenLots: createLotRestHandler(createLotRepository(store)),
     roastBook: createRoastBookRestHandler(createRoastBookRepository(store)),

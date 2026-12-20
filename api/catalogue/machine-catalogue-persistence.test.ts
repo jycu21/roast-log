@@ -146,14 +146,6 @@ describe("the machine catalogue survives a restart", () => {
       app.handle, "GET", `/api/machines/${original.id}/profiles`,
     )).body as unknown[];
     expect(profiles.length).toBeGreaterThan(0);
-    app.core.putLot({ id: "lot-rename", name: "Rename lot", remainingGrams: 2000 });
-    const resolved = await call(app.handle, "POST", "/api/plans/resolve", {
-      machineBatchProfileId: "Kaleido M10:800",
-      greenLotId: "lot-rename",
-      cupGoal: "OMNI",
-    });
-    expect(resolved.response.status).toBe(422);
-    expect(resolved.body).toMatchObject({ error: { message: expect.stringContaining("Use Plan") } });
     app.close();
   });
 

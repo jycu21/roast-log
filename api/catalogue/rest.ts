@@ -13,10 +13,8 @@ import {
   type Machine,
 } from "../../src/entities/roast/machine";
 import {
-  FIRST_ROAST_HEURISTICS,
   InvalidPlanningActionError,
   PlanningNotFoundError,
-  resolvePlanOperation,
   startingPointsOperation,
   type PlanningRepository,
 } from "../../src/features/roasts/lib/resolve-plan-operation";
@@ -28,8 +26,6 @@ import {
   MachineBatchProfileSummarySchema,
   MachineSchema,
   PatchMachineRequestSchema,
-  ResolvePlanRequestSchema,
-  ResolvePlanResponseSchema,
   StartingPointsRequestSchema,
   StartingPointsResponseSchema,
 } from "../../src/shared/api/contracts";
@@ -44,7 +40,7 @@ import type { AwaitableMethods } from "../awaitable";
  * Machines, batch profiles, plan resolution and calibration approval.
  *
  * The same boring shape as the other boundaries: parse, call the domain, map
- * the answer. `resolvePlanOperation` and `approveCalibration` decide
+ * the answer. `startingPointsOperation` and `approveCalibration` decide
  * everything — which prior applies, what a target addresses, whether a revision
  * is stale — and a route restating any of it would become a second place for
  * the rules to drift.
@@ -342,42 +338,6 @@ export const createCatalogueRestHandler = (
           StartingPointsResponseSchema.parse(
             startingPointsOperation({
               request: parsed.data,
-              repository: await planningRepositoryFor(parsed.data.machineBatchProfileId),
-            }),
-          ),
-        );
-      } catch (error) {
-        return refusePlanning(error);
-      }
-    }
-
-    if (path === "/api/plans/resolve" && request.method === "POST") {
-      const parsed = ResolvePlanRequestSchema.safeParse(await parseBody(request));
-      if (!parsed.success)
-        return refuse(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
-      try {
-        // The awaitable adapter preserves the same authority expressed by the
-        // local form: lotById: (id) => core.planningLots(). The snapshot above
-        // only makes that repository read available to D1's async binding.
-        return json(
-          ResolvePlanResponseSchema.parse(
-            resolvePlanOperation({
-              // Keep the historical reference reader, but stop before a green
-              // decision or a measurement-based history vote can run.
-              heuristics: {
-                "generic-v1": {
-                  ...FIRST_ROAST_HEURISTICS["generic-v1"]!,
-                  choose: () => {
-                    throw new InvalidPlanningActionError("Unsupported policy. Use Plan to choose a reference or write a manual sheet.");
-                  },
-                },
-              },
-              request: {
-                machineBatchProfileId: parsed.data.machineBatchProfileId,
-                greenLotId: parsed.data.greenLotId,
-                cupGoal: parsed.data.cupGoal,
-                ...(parsed.data.action ? { action: parsed.data.action } : {}),
-              },
               repository: await planningRepositoryFor(parsed.data.machineBatchProfileId),
             }),
           ),

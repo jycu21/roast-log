@@ -25,8 +25,6 @@ import {
   MachineBatchProfileSummarySchema,
   MachineSchema,
   RecordRoastEventRequestSchema,
-  ResolvePlanRequestSchema,
-  ResolvePlanResponseSchema,
   StartingPointsRequestSchema,
   StartingPointsResponseSchema,
   RoastEventSchema,
@@ -40,12 +38,8 @@ import {
   RoastExperimentSchema,
   RoastReviewSchema,
   SetRoastExecutionRequestSchema,
-  RoastContextSchema,
   RoastDetailRestSchema,
   WorklistProjectionSchema,
-  CreateRoastRequestSchema,
-  CreateRoastResponseSchema,
-  PatchRoastRequestSchema,
   SaveTasteRequestSchema,
   type AttachRequest,
   type AttestRoastSourceRequest,
@@ -64,10 +58,7 @@ import {
   type ApproveCalibrationRequest,
   type CorrectRoastEventRequest,
   type RecordRoastEventRequest,
-  type ResolvePlanRequest,
   type StartingPointsRequest,
-  type CreateRoastRequest,
-  type PatchRoastRequest,
   type SetRoastExecutionRequest,
   CreateRoasterRequestSchema,
   LotListSchema,
@@ -158,29 +149,8 @@ const request = async <T>(
 
 export const api = {
 
-  roast: (roastId: string) =>
-    request(`/roasts/${encodeURIComponent(roastId)}`, RoastDetailRestSchema),
-
-  roastContext: () => request("/roasts/context", RoastContextSchema),
-
   /** Server-owned current-work and attention projection. */
   worklist: () => request("/worklist", WorklistProjectionSchema),
-
-  createRoast: async (body: CreateRoastRequest) => {
-    const validated = parseOrThrow(CreateRoastRequestSchema, body, "createRoast body");
-    return request("/roasts", CreateRoastResponseSchema, {
-      method: "POST",
-      body: JSON.stringify(validated),
-    });
-  },
-
-  patchRoast: async (roastId: string, body: PatchRoastRequest) => {
-    const validated = parseOrThrow(PatchRoastRequestSchema, body, "patchRoast body");
-    return request(`/roasts/${encodeURIComponent(roastId)}`, RoastDetailRestSchema, {
-      method: "PATCH",
-      body: JSON.stringify(validated),
-    });
-  },
 
   /* -- Green lots --------------------------------------------------------- */
 
@@ -417,14 +387,6 @@ export const api = {
 
   profile: (profileId: string) =>
     request(`/profiles/${encodeURIComponent(profileId)}`, MachineBatchProfileSchema),
-
-  resolvePlan: async (body: ResolvePlanRequest) => {
-    const validated = parseOrThrow(ResolvePlanRequestSchema, body, "resolvePlan body");
-    return request("/plans/resolve", ResolvePlanResponseSchema, {
-      method: "POST",
-      body: JSON.stringify(validated),
-    });
-  },
 
   /**
    * The previous roasts this plan could borrow from.

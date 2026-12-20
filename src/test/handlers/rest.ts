@@ -15,9 +15,7 @@ import {
   type Machine,
 } from "../../entities/roast/machine";
 import {
-  InvalidPlanningActionError,
   PlanningNotFoundError,
-  resolvePlanOperation,
   startingPointsOperation,
   type PlanningRepository,
 } from "../../features/roasts/lib/resolve-plan-operation";
@@ -56,17 +54,11 @@ import {
   SaveTasteRequestSchema,
   CorrectRoastEventRequestSchema,
   RecordRoastEventRequestSchema,
-  ResolvePlanRequestSchema,
   StartingPointsRequestSchema,
   StartingPointsResponseSchema,
-  ResolvePlanResponseSchema,
   RoastEventSchema,
-  RoastContextSchema,
   WorklistProjectionSchema,
   RoastDetailRestSchema,
-  CreateRoastRequestSchema,
-  CreateRoastResponseSchema,
-  PatchRoastRequestSchema,
   type ApiError,
 } from "../../shared/api/contracts";
 import {
@@ -80,15 +72,11 @@ import {
   profileStore,
   roastEventStore,
   restCreateLot,
-  restCreateRoast,
   restLot,
   restLots,
   restRecordCupping,
   restTastingNotes,
   restPatchLot,
-  restPatchRoast,
-  restRoastContext,
-  restRoastDetail,
   updateRoaster,
   queryAttention,
   queryWorkItems,
@@ -286,47 +274,6 @@ export const restHandlers = [
     ),
   ),
 
-  http.get("/api/roasts/context", () =>
-    HttpResponse.json(RoastContextSchema.parse(restRoastContext())),
-  ),
-
-  http.post("/api/roasts", async ({ request }) => {
-    const parsed = CreateRoastRequestSchema.safeParse(await request.json());
-    if (!parsed.success)
-      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
-    try {
-      return HttpResponse.json(
-        CreateRoastResponseSchema.parse(restCreateRoast(parsed.data)),
-        { status: 201 },
-      );
-    } catch (error) {
-      return fail(422, "INVALID_ACTION", error instanceof Error ? error.message : "Roast creation failed.");
-    }
-  }),
-
-  http.get("/api/roasts/:roastId", ({ params }) => {
-    const roast = restRoastDetail(String(params.roastId));
-    return roast
-      ? HttpResponse.json(RoastDetailRestSchema.parse(roast))
-      : fail(404, "NOT_FOUND", `No roast ${String(params.roastId)}.`);
-  }),
-
-  http.patch("/api/roasts/:roastId", async ({ params, request }) => {
-    const parsed = PatchRoastRequestSchema.safeParse(await request.json());
-    if (!parsed.success)
-      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
-    try {
-      return HttpResponse.json(
-        RoastDetailRestSchema.parse(restPatchRoast(String(params.roastId), parsed.data)),
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Roast update failed.";
-      return fail(/No roast/.test(message) ? 404 : 422, /No roast/.test(message) ? "NOT_FOUND" : "INVALID_ACTION", message);
-    }
-  }),
-
-  /* -- Green lots: the same authority the planner reads ------------------- */
-
   http.get("/api/lots", ({ request }) => {
     const url = new URL(request.url);
     try {
@@ -498,31 +445,6 @@ export const restHandlers = [
     } catch (error) {
       if (error instanceof PlanningNotFoundError)
         return fail(404, "NOT_FOUND", error.message);
-      throw error;
-    }
-  }),
-
-  http.post("/api/plans/resolve", async ({ request }) => {
-    const parsed = ResolvePlanRequestSchema.safeParse(await request.json());
-    if (!parsed.success)
-      return fail(400, "INVALID_REQUEST", parsed.error.issues[0]?.message ?? "Malformed request.");
-
-    try {
-      const result = resolvePlanOperation({
-        request: {
-          machineBatchProfileId: parsed.data.machineBatchProfileId,
-          greenLotId: parsed.data.greenLotId,
-          cupGoal: parsed.data.cupGoal,
-          ...(parsed.data.action ? { action: parsed.data.action } : {}),
-        },
-        repository: planningRepository,
-      });
-      return HttpResponse.json(ResolvePlanResponseSchema.parse(result));
-    } catch (error) {
-      if (error instanceof PlanningNotFoundError)
-        return fail(404, "NOT_FOUND", error.message);
-      if (error instanceof InvalidPlanningActionError)
-        return fail(422, "INVALID_ACTION", error.message);
       throw error;
     }
   }),
