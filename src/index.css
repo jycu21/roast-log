@@ -642,6 +642,17 @@ body {
   .hatch { background: repeating-linear-gradient(-45deg, rgba(23, 22, 15, .3) 0 1px, transparent 1px 7px); }
   /* Keeps a hidden header label inside its table's scroll box, so it cannot widen the page. */
   .poster th { position: relative; }
+  /* A cupped roast's score in the log panel opens its cupping: green when pointed at or pressed, the arrow nudging out. */
+  .score-link { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; text-align: right; text-decoration: none; color: var(--ink-text); padding: 6px 4px 6px 10px; margin: -6px -4px 0 0; }
+  .score-link .score-arrow { color: var(--muted); transition: transform .15s ease; }
+  .score-link:active, .score-link:active .score-arrow { color: var(--green-hover); }
+  .score-link:active .score-arrow { transform: translate(2px, -2px); }
+  @media (hover: hover) {
+    .poster .score-link:hover, .score-link:hover .score-arrow { color: var(--green-hover); }
+    .score-link:hover .score-arrow { transform: translate(2px, -2px); }
+  }
+  @media (prefers-reduced-motion: reduce) { .score-link .score-arrow { transition: none; } }
+  .score-link:focus-visible { outline: 2px solid var(--green-hover); outline-offset: 2px; }
   /* The cupping table: one row of roasts that slides. Arrows page it on a wide screen; on a phone it is swiped, the next card peeking in. */
   .cup-track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
   .cup-track::-webkit-scrollbar { display: none; }

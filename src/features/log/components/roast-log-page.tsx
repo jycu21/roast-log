@@ -261,27 +261,39 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
   const rest = restDays(roast.roastDate, roast.cuppedOn);
   const roaster = roast.roasterName ?? "Roaster";
   return (
-    <aside aria-label="Selected roast" style={{ flex: `0 1 ${width}px`, maxWidth: "100%", position: "sticky", top: 24, boxSizing: "border-box", background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 18 }}>
+    <aside aria-label="Selected roast" style={{ flex: `0 1 ${width}px`, maxWidth: "100%", position: "sticky", top: 24, boxSizing: "border-box", background: "var(--card)", padding: "20px 22px 22px", display: "flex", flexDirection: "column", gap: 22 }}>
       {roast.photoId === null ? (
         <div role="img" aria-label={`${roaster} screen at drop`} style={{ aspectRatio: "4 / 3", background: "var(--line-soft)" }} />
       ) : (
         <ExpandablePhoto key={roast.photoId} url={`/api/attachments/${encodeURIComponent(roast.photoId)}/content`} alt={`${roaster} screen at drop`} />
       )}
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 16, padding: "0 6px" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-          <span style={{ fontSize: 40, lineHeight: 1, fontWeight: 500, letterSpacing: "-.03em" }}>{roast.number}</span>
-          <span style={{ fontSize: 15, fontWeight: 500 }}>{lot?.name ?? roast.lotTitle}</span>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+          <span style={{ fontSize: 56, lineHeight: 1, fontWeight: 500, letterSpacing: "-.05em" }}>{roast.number}</span>
+          <span style={{ fontSize: 18 }}>{lot?.name ?? roast.lotTitle}</span>
           <span className="lbl">Process · {lot?.process ?? NOT_RECORDED}</span>
           <span className="lbl">Variety · {lot?.variety ?? NOT_RECORDED}</span>
           <span className="lbl">{[shortDay(roast.roastDate), roast.chargeGrams === null ? null : `${roast.chargeGrams} g`].filter(Boolean).join(" · ")}</span>
         </div>
-        <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
-          <span style={{ fontSize: 40, lineHeight: 1, fontWeight: 500, letterSpacing: "-.03em", color: "var(--ink)" }}>{scoreText(roast.score)}</span>
-          <span className="lbl">{roast.score === null || rest === null ? "Not cupped yet" : `${rest}d rest`}</span>
-          {roast.score === null && canEdit ? <span style={{ marginTop: 6 }}><CupLink roastId={roast.id} big /></span> : null}
-        </div>
+        {roast.score === null ? (
+          <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
+            <span style={{ fontSize: 56, lineHeight: 1, fontWeight: 500, letterSpacing: "-.05em" }}>{BLANK}</span>
+            <span className="lbl">Not cupped yet</span>
+            {canEdit ? <span style={{ marginTop: 6 }}><CupLink roastId={roast.id} big /></span> : null}
+          </div>
+        ) : (
+          // The score opens this roast's cupping, to correct it or cup again; the arrow says so where nothing hovers.
+          <Link to="/cupping/new" search={{ roast: roast.id }} className="score-link"
+            aria-label={`Score ${scoreText(roast.score)}${rest === null ? "" : `, ${rest} days rest`}. Open this cupping`}>
+            <span style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+              <span style={{ fontSize: 56, lineHeight: 1, fontWeight: 500, letterSpacing: "-.05em" }}>{scoreText(roast.score)}</span>
+              <svg className="score-arrow" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style={{ marginTop: 2 }}><path d="M6 18L18 6M8 6h10v10" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+            </span>
+            {rest === null ? null : <span className="lbl" style={{ color: "inherit" }}>{rest}d rest</span>}
+          </Link>
+        )}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: "14px 12px", padding: "14px 6px", borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: "18px 16px", padding: "18px 0", borderTop: "1px solid var(--line)", borderBottom: "1px solid var(--line)" }}>
         <Fact label="Actual charge BT">{roast.chargeC === null ? BLANK : `${roast.chargeC} °C`}</Fact>
         <Fact label="First crack">{clockText(roast.firstCrackSeconds)}</Fact>
         <Fact label="Drop">{clockText(roast.dropSeconds)}{roast.dropTempC === null ? null : ` · ${roast.dropTempC}°`}</Fact>
@@ -294,7 +306,7 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
           </span>
         </Fact>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 6px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <span className="lbl">Roast notes</span>
         <p style={{ margin: 0, fontSize: 15, lineHeight: 1.45 }}>{roast.notes.trim() === "" ? BLANK : roast.notes}</p>
       </div>
@@ -313,9 +325,9 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
       <span className="lbl" style={{ whiteSpace: "nowrap" }}>{label}</span>
-      <span style={{ fontSize: 20, fontWeight: 500 }}>{children}</span>
+      <span style={{ fontSize: 22, fontWeight: 500 }}>{children}</span>
     </div>
   );
 }

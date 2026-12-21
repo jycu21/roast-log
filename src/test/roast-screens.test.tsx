@@ -479,6 +479,20 @@ describe("the roast log", () => {
     expect(router.state.location.search).toMatchObject({ roast: second.id });
   });
 
+  it("opens a cupped roast's cupping from its score in the panel", async () => {
+    const user = userEvent.setup();
+    const { first } = await setUp();
+    await call("PUT", `/api/roast-records/${first.id}/cupping`, cupping());
+    const { router } = renderApp("/");
+    const table = within(await screen.findByRole("table"));
+    await user.click(table.getByText(first.number));
+    const score = within(screen.getByRole("complementary", { name: "Selected roast" })).getByRole("link", { name: /^Score .*Open this cupping$/ });
+    expect(score).toHaveAttribute("href", `/cupping/new?roast=${first.id}`);
+    await user.click(score);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/cupping/new"));
+    expect(router.state.location.search).toMatchObject({ roast: first.id });
+  });
+
   it("lists the roaster's roasts with totals and fills the panel from the picked row", async () => {
     const user = userEvent.setup();
     const { first } = await setUp();
