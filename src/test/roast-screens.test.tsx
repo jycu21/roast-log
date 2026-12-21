@@ -376,7 +376,7 @@ describe("cupping", () => {
 
     for (const name of ["Aroma", "Flavor", "Aftertaste", "Acidity", "Sweetness", "Mouthfeel", "Overall"])
       await user.click(within(screen.getByRole("radiogroup", { name })).getByRole("radio", { name: "7" }));
-    await user.click(screen.getByRole("button", { name: "Save & next roast" }));
+    await user.click(screen.getByRole("button", { name: "Save & go next" }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ roast: second.id }));
     expect(within(table).getByRole("button", { name: /R-001/ })).toHaveTextContent("90.25");
     expect(screen.getByRole("button", { name: "Save cupping" })).toBeInTheDocument();

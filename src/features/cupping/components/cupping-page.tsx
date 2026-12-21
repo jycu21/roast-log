@@ -120,7 +120,7 @@ function CuppingTable({ roasts, current, saved, onPick }: {
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [measure]);
-  // The roast being cupped stays in view, as when Save & next roast moves on.
+  // The roast being cupped stays in view, as when Save & go next moves on.
   useEffect(() => {
     const card = track.current?.querySelector<HTMLElement>(`[data-roast="${CSS.escape(current)}"]`);
     card?.scrollIntoView?.({ behavior: smooth(), block: "nearest", inline: "nearest" });
@@ -395,7 +395,7 @@ function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
             {hasNext ? (
               <>
                 <button type="button" className="btn2" disabled={saving} onClick={() => void save(false)}>Save</button>
-                <button type="button" className="btn" disabled={saving} onClick={() => void save(true)}>Save &amp; next roast</button>
+                <button type="button" className="btn" disabled={saving} onClick={() => void save(true)}>Save &amp; go next</button>
               </>
             ) : (
               <button type="button" className="btn" disabled={saving} onClick={() => void save(false)}>Save cupping</button>
