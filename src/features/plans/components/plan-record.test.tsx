@@ -134,6 +134,36 @@ describe("plan, record, and the lot", () => {
     expect(plan.sourceKind).toBe("DEFAULT");
   });
 
+  it("saves an edit to a plan roast that an import marked as a hand-typed sheet", async () => {
+    const user = userEvent.setup();
+    const { lot, roaster } = await setUp();
+    const rows = sheet(roaster);
+    const plan = await call<Plan>("POST", "/api/plans", {
+      lotId: lot.id, roasterId: roaster.id, grams: 1000, plannedFor: "2026-12-10", sourceKind: "BLANK", sourceRoastId: null,
+      sourceRows: [], chargeC: 213, rows,
+    });
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: plan.id, planRevision: plan.revision, lotId: lot.id, roasterId: roaster.id, chargeGrams: 1000,
+      roastDate: "2026-12-10", roastedAt: "2026-12-10T10:00:00Z",
+    });
+    await call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
+      roastedGrams: 860, dropTempC: 202, dryEndSeconds: 286, firstCrackSeconds: 522, dropSeconds: 600, chargeGrams: 1000, chargeC: 213,
+      colour: { bean: null, ground: null }, sourceKind: "PLAN", sourceRows: plan.rows, rows: plan.rows.map((r) => ({ ...r, why: "" })),
+      notes: "", finish: true, review: { mode: "FOLLOWED", states: {}, observations: [] },
+    });
+    const { DatabaseSync } = await import("node:sqlite");
+    const raw = new DatabaseSync(app().paths.databasePath);
+    raw.prepare("UPDATE roast_core SET execution_json = json_set(execution_json, '$.completeManualSheet', json('true')) WHERE roast_id = ?").run(draft.id);
+    raw.close();
+
+    const { router } = renderApp(`/roasts/${draft.id}/record`);
+    await user.type(await screen.findByLabelText("Whole bean"), "71");
+    await user.click(screen.getByRole("button", { name: "Save roast" }));
+    await waitFor(() => expect(router.state.location.pathname).not.toBe(`/roasts/${draft.id}/record`));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((await call<RoastRecord>("GET", `/api/roast-records/${draft.id}`)).colour).toEqual({ bean: 71, ground: null });
+  });
+
   it("keeps a phone confirmation separate from actual readings and saves a sparse BT", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === "(max-width: 767px)", media: query, addEventListener: () => {}, removeEventListener: () => {},

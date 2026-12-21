@@ -436,6 +436,26 @@ describe("cupping", () => {
     expect(earlier.cupping?.cuppedOn).toBe("2026-12-10");
   });
 
+  it("takes the Agtron readings at the cupping table and saves them on the roast", async () => {
+    const user = userEvent.setup();
+    const { first } = await setUp();
+    renderApp(`/cupping/new?roast=${first.id}`);
+    const agtron = within(await screen.findByRole("region", { name: "Agtron" }));
+    expect(agtron.getByLabelText("Whole bean")).toHaveValue("68");
+    expect(agtron.getByLabelText("Ground")).toHaveValue("74");
+    await user.clear(agtron.getByLabelText("Whole bean"));
+    await user.type(agtron.getByLabelText("Whole bean"), "70");
+    await user.clear(agtron.getByLabelText("Ground"));
+    for (const name of ["Fragrance", "Aroma", "Flavor", "Aftertaste", "Acidity", "Sweetness", "Mouthfeel", "Overall"])
+      await user.click(within(screen.getByRole("radiogroup", { name })).getByRole("radio", { name: "7" }));
+    await user.click(screen.getByRole("button", { name: /^Save( cupping)?$/ }));
+    await waitFor(async () => expect((await call<RoastRecord>("GET", `/api/roast-records/${first.id}`)).cupping).not.toBeNull());
+    const roast = await call<RoastRecord>("GET", `/api/roast-records/${first.id}`);
+    expect(roast.colour).toEqual({ bean: 70, ground: null });
+    expect(roast.evidence?.states.bean).toBe("CONFIRMED");
+    expect(roast.evidence?.states.ground).toBeUndefined();
+  });
+
   it("sends the old cupping address to the new form", async () => {
     const { first } = await setUp();
     const { router } = renderApp(`/roasts/${first.id}/cupping`);

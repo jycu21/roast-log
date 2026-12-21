@@ -639,6 +639,19 @@ body {
   .hatch { background: repeating-linear-gradient(-45deg, rgba(23, 22, 15, .3) 0 1px, transparent 1px 7px); }
   /* Keeps a hidden header label inside its table's scroll box, so it cannot widen the page. */
   .poster th { position: relative; }
+  /* The cupping table: one row of roasts that slides. Arrows page it on a wide screen; on a phone it is swiped, the next card peeking in. */
+  .cup-track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .cup-track::-webkit-scrollbar { display: none; }
+  .cup-card { flex: 0 0 212px; box-sizing: border-box; scroll-snap-align: start; text-align: left; cursor: pointer; border: 0; border-radius: 0; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 6px; font-family: inherit; color: var(--ink-text); min-width: 0; }
+  .cup-arrow { width: 44px; height: 44px; box-sizing: border-box; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink-text);
+    display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+  .cup-arrow:disabled { opacity: .35; cursor: default; }
+  @media (max-width: 767px) {
+    .cup-arrows { display: none !important; }
+    .cup-track { margin: 0 -16px; padding: 0 16px; scroll-padding: 0 16px; }
+    .cup-card { flex-basis: 150px; }
+  }
   .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   /* The wordmark above already says Roast log, so the log's own title is for screen readers only. */
   .log .band h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { CuppingForm, RoastRecord, RoastSummary, RoastVerdict, TastingNote } from "../../../shared/api/contracts";
@@ -96,33 +96,72 @@ export function CuppingPage({ roastId }: { roastId: string }) {
 }
 
 
+const CARD_STEP = 10;
+const smooth = (): ScrollBehavior =>
+  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+
+/** The roasts being cupped, in one row that slides: arrows on a wide screen, a swipe on a phone. */
 function CuppingTable({ roasts, current, saved, onPick }: {
   roasts: readonly RoastSummary[]; current: string; saved: ReadonlyMap<string, number>; onPick: (id: string) => void;
 }) {
+  const track = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ first: 0, last: Math.min(roasts.length, 1) - 1 });
+  const measure = useCallback(() => {
+    const el = track.current;
+    const card = el?.firstElementChild as HTMLElement | null;
+    if (!el || !card || card.offsetWidth === 0) return;
+    const step = card.offsetWidth + CARD_STEP;
+    const first = Math.round(el.scrollLeft / step);
+    const fits = Math.max(1, Math.floor((el.clientWidth + CARD_STEP) / step));
+    setView({ first, last: Math.min(roasts.length, first + fits) - 1 });
+  }, [roasts.length]);
+  useEffect(() => {
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+  // The roast being cupped stays in view, as when Save & next roast moves on.
+  useEffect(() => {
+    const card = track.current?.querySelector<HTMLElement>(`[data-roast="${CSS.escape(current)}"]`);
+    card?.scrollIntoView?.({ behavior: smooth(), block: "nearest", inline: "nearest" });
+  }, [current]);
+  const page = (direction: 1 | -1) => {
+    const el = track.current;
+    if (el) el.scrollBy?.({ left: direction * Math.max(el.clientWidth - 60, 100), behavior: smooth() });
+  };
+  const atStart = view.first <= 0, atEnd = view.last >= roasts.length - 1;
   return (
-    <section aria-label="Roasts on the cupping table" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+    <section aria-label="Roasts on the cupping table" style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
         <span style={{ fontSize: 16, fontWeight: 600 }}>Cupping table <span style={{ fontWeight: 400, color: "var(--muted)" }}>· {roasts.length} roasts</span></span>
-        <span className="lbl">Tap a roast to switch · unsaved scores stay with each roast</span>
+        {atStart && atEnd ? null : (
+          <span className="cup-arrows" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span className="lbl">{view.first + 1}–{view.last + 1} of {roasts.length}</span>
+            <button type="button" className="cup-arrow" aria-label="Earlier roasts" disabled={atStart} onClick={() => page(-1)}>
+              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 3L5 9l6 6" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+            </button>
+            <button type="button" className="cup-arrow" aria-label="Later roasts" disabled={atEnd} onClick={() => page(1)}>
+              <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M7 3l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+            </button>
+          </span>
+        )}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(230px,1fr))", gap: 10 }}>
+      <div ref={track} className="cup-track" onScroll={measure}>
         {roasts.map((roast) => {
           const on = roast.id === current;
           const score = saved.get(roast.id);
           return (
-            <button key={roast.id} type="button" aria-pressed={on} onClick={() => onPick(roast.id)} className="grain"
-              style={{ textAlign: "left", cursor: "pointer", border: 0, borderRadius: 0, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 6, fontFamily: "inherit", color: "var(--ink-text)",
-                background: on ? "var(--lime)" : score !== undefined ? "var(--green-light)" : "var(--card)", boxShadow: on ? "inset 0 0 0 2px var(--ink)" : "none" }}>
+            <button key={roast.id} data-roast={roast.id} type="button" aria-pressed={on} onClick={() => onPick(roast.id)} className="grain cup-card"
+              style={{ background: on ? "var(--lime)" : score !== undefined ? "var(--green-light)" : "var(--card)", boxShadow: on ? "inset 0 0 0 1.5px var(--ink)" : "none" }}>
               <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                <span style={{ fontSize: 24, fontWeight: 500, letterSpacing: "-.02em" }}>{roast.number}</span>
+                <span style={{ fontSize: 20, fontWeight: 500, letterSpacing: "-.02em" }}>{roast.number}</span>
                 <RestedBadge days={restedDays(roast, today())} />
               </span>
-              <span style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, fontSize: 14 }}>
-                <span style={{ fontWeight: 500 }}>{roast.lotTitle}</span>
-                <span style={{ color: "#3A403C", whiteSpace: "nowrap" }}>roasted {shortDay(roast.roastDate)}</span>
+              <span style={{ fontSize: 13, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{roast.lotTitle}</span>
+              <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
+                <span style={{ color: "#3A403C", whiteSpace: "nowrap" }}>{roast.chargeGrams === null ? BLANK : `${Math.round(roast.chargeGrams)} g`} · {shortDay(roast.roastDate)}</span>
+                <span style={{ fontWeight: 600 }}>{score === undefined ? BLANK : scoreText(score)}</span>
               </span>
-              <span style={{ fontSize: 14, color: "#3A403C" }}>{roast.chargeGrams === null ? BLANK : `${roast.chargeGrams} g`}</span>
-              <span style={{ fontSize: 20, fontWeight: 600, marginTop: 2 }}>{score === undefined ? BLANK : scoreText(score)}</span>
             </button>
           );
         })}
@@ -169,6 +208,7 @@ function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
   const [verdict, setVerdict] = useState<RoastVerdict | null>(was?.verdict ?? null);
   const [overall, setOverall] = useState(was?.overallImpression ?? "");
   const [nextRoast, setNextRoast] = useState(roast.nextRoast ?? "");
+  const [agtron, setAgtron] = useState({ bean: roast.colour.bean?.toString() ?? "", ground: roast.colour.ground?.toString() ?? "" });
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -193,6 +233,9 @@ function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
 
   const save = async (goOn: boolean) => {
     if (result === null) return setMissing(true);
+    const reading = (text: string) => { const t = text.trim(); const n = Number(t); return t === "" ? null : Number.isFinite(n) && n > 0 ? n : undefined; };
+    const colour = { bean: reading(agtron.bean), ground: reading(agtron.ground) };
+    if (colour.bean === undefined || colour.ground === undefined) return setError("Enter Agtron as a number above 0, or leave it blank.");
     setSaving(true);
     setError(null);
     try {
@@ -202,6 +245,7 @@ function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
         fragranceIntensity: intensity.fragrance, aromaIntensity: intensity.aroma, flavourIntensity: intensity.flavour,
         aftertasteIntensity: intensity.aftertaste, mouthfeelIntensity: intensity.mouthfeel,
         acidity, acidityWords, sweetness, sweetnessWords, mainTastes, mouthfeel, verdict, overallImpression: overall, nextRoast,
+        colour: { bean: colour.bean, ground: colour.ground },
       });
       setSaving(false);
       onSaved(record, goOn);
@@ -424,10 +468,17 @@ function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
               Rounded to nearest 0.25
             </span>
           </div>
-          <div style={{ background: "var(--lime-soft)", padding: "18px 20px", display: "flex", flexDirection: "column", gap: 8 }}>
-            <span className="lbl" style={{ color: "#3A403C" }}>Saved with score</span>
-            <span style={{ fontSize: 15, lineHeight: 1.5 }}>Saves all 8 attribute scores, the total and the rest days.</span>
-          </div>
+          <section aria-labelledby="agtron-title" className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <h2 id="agtron-title" style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>Agtron</h2>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 12 }}>
+              {([["bean", "Whole bean"], ["ground", "Ground"]] as const).map(([key, label]) => (
+                <label key={key} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <span className="lbl">{label}</span>
+                  <input className="in" inputMode="decimal" value={agtron[key]} onChange={(event) => setAgtron((a) => ({ ...a, [key]: event.target.value }))} />
+                </label>
+              ))}
+            </div>
+          </section>
         </aside>
       </section>
 

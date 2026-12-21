@@ -246,16 +246,20 @@ function RecordEditor({
     }
     const noWeight = read.roasted == null;
     if (noWeight && !notWeighed && !finishLater) return setError("Enter the roasted weight, or tick No roasted weight taken.");
+    const mode = changing && !remaining ? "PARTIAL" : review.mode;
+    const sentRows = inherited ? [] : rows;
+    // "Every setting I used" belongs to a sheet typed in by hand; a roast run from a plan may carry it from an import, and sending it back is refused.
+    const reviewToSave = { ...review, mode, completeManualSheet: !plan && mode === "PARTIAL" && sentRows.length > 0 ? review.completeManualSheet : undefined };
     const fields: RoastRecordFields = {
       weightNotTaken: noWeight && notWeighed,
       roastedGrams: read.roasted ?? null, dropTempC: read.dropTemp ?? null, dryEndSeconds: read.dryEnd ?? null,
       firstCrackSeconds: read.firstCrack ?? null, dropSeconds: read.drop ?? null, chargeGrams: read.charge ?? null,
       chargeC: read.chargeC ?? null, dryEndTempC: read.dryBT ?? null, firstCrackTempC: read.fcBT ?? null,
       turningPointSeconds: read.tp ?? null, turningPointTempC: read.tpBT ?? null,
-      review: { ...review, mode: changing && !remaining ? "PARTIAL" : review.mode },
+      review: reviewToSave,
       revision: roast.revision, confirmWeightDifference: weightConfirmed,
       colour: { bean: read.bean ?? null, ground: read.ground ?? null },
-      sourceKind: start.kind, sourceRows: start.rows, rows: inherited ? [] : rows, notes,
+      sourceKind: start.kind, sourceRows: start.rows, rows: sentRows, notes,
     };
     setSaving(true);
     try {

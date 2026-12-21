@@ -2288,7 +2288,8 @@ export const CuppingFormSchema = z.object({
 });
 export type CuppingForm = z.infer<typeof CuppingFormSchema>;
 
-export const SaveCuppingRequestSchema = CuppingFormSchema.extend({ nextRoast: z.string() });
+/** Agtron is often read at the cupping table, so the cupping can carry it; left out, the roast's colour stays as it is. */
+export const SaveCuppingRequestSchema = CuppingFormSchema.extend({ nextRoast: z.string(), colour: ColourSchema.optional() });
 export type SaveCuppingRequest = z.infer<typeof SaveCuppingRequestSchema>;
 
 export const CuppingSchema = CuppingFormSchema.extend({

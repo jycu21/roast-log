@@ -384,7 +384,7 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       ];
     });
 
-  const colourStatements = (roastId: string, was: RoastRecord | null, fields: RoastRecordFields, at: string): Statement[] =>
+  const colourStatements = (roastId: string, was: RoastRecord | null, fields: Pick<RoastRecordFields, "colour">, at: string): Statement[] =>
     COLOURS.flatMap(([field, form]) => {
       const value = fields.colour[field];
       if (was !== null && was.colour[field] === value) return [];
@@ -874,7 +874,7 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
     saveCupping: async (id: string, request: SaveCuppingRequest): Promise<RoastRecord> => {
       const was = await roast(id);
       if (was.draft) throw new RoastBookError("INVALID_ACTION", "Finish this roast before cupping it.");
-      const { nextRoast, ...form } = request;
+      const { nextRoast, colour, ...form } = request;
       if (restDays(was.roastDate, form.cuppedOn) === null)
         throw new RoastBookError("INVALID_ACTION", "The cupping date is before the roast date.");
       const a = form.attributes;
@@ -891,9 +891,19 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       };
       // Cupping again on another day keeps the earlier cupping; the same day is a correction.
       const keep = was.cupping !== null && was.cupping.cuppedOn !== form.cuppedOn;
+      // A typed Agtron counts as measured; a cleared one drops its state.
+      const evidence = colour && was.evidence ? structuredClone(was.evidence) : null;
+      if (colour && evidence)
+        for (const key of ["bean", "ground"] as const) {
+          if (colour[key] === null) delete evidence.states[key];
+          else if (colour[key] !== was.colour[key]) evidence.states[key] = "CONFIRMED";
+        }
+      const at = now();
       await store.batch([
+        ...(colour ? colourStatements(id, was, { colour }, at) : []),
+        ...(evidence ? [sql("UPDATE roast_core SET execution_json = ? WHERE roast_id = ?", JSON.stringify(evidence), id)] : []),
         ...(keep ? [sql("INSERT INTO cupping_history (roast_id, replaced_at, cupping_json) VALUES (?, ?, ?)",
-          id, now(), JSON.stringify(was.cupping))] : []),
+          id, at, JSON.stringify(was.cupping))] : []),
         sql("UPDATE roast_core SET cupping_json = ?, next_roast = ? WHERE roast_id = ?", JSON.stringify(cupping), nextRoast.trim() || null, id),
         sql("UPDATE roasts SET status = 'CUPPED' WHERE id = ? AND status != 'CUPPED'", id),
       ]);
