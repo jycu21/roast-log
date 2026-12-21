@@ -5,7 +5,7 @@ import { formatClock, formatSheetTime, heldSettings, milestoneOf, MILESTONE_LABE
 import "./steps-across.css";
 
 /** The stage's colour bar, from its name: the roaster's stages are typed, not picked. */
-const stageColour = (stage: string) => {
+export const stageColour = (stage: string) => {
   const name = stage.trim().toLowerCase();
   if (name.startsWith("dry")) return "var(--phase-drying)";
   if (name.startsWith("maillard")) return "var(--phase-maillard)";

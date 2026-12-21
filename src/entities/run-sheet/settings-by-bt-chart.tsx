@@ -1,0 +1,211 @@
+import type { RoasterControl } from "../../shared/api/contracts";
+import { formatClock } from "./run-sheet";
+import { bandLabel, bandsOf, bandY as y } from "./setting-bands";
+import { phaseLabel, type BtStep, type Phase } from "./bt-plot";
+
+const PHASE_COLOUR = { Drying: "var(--phase-drying)", Maillard: "var(--phase-maillard)", Dev: "var(--phase-development)" } as const;
+const GRID = "rgba(82,169,127,";
+/** Heat, air, drum: one colour per control, in the roaster's own order. */
+const COLOURS = ["#257de0", "#f47230", "#00b894", "#6a4ce2"];
+
+/** Full size, drawn 1000 wide; compact is for a phone, drawn 400 wide so its words stay readable. */
+const SIZES = {
+  full: { width: 1000, left: 60, charge: 56, right: 980, band: 30, font: 12, mark: 11, first: 100, rest: 70, gap: 20, dot: 6 },
+  compact: { width: 400, left: 34, charge: 30, right: 386, band: 16, font: 10, mark: 9, first: 56, rest: 40, gap: 10, dot: 4.5 },
+} as const;
+
+export interface BtMoment {
+  label: string;
+  seconds: number | null;
+  c: number | null;
+}
+
+/** A change to point out: a dot on a control's line at a step, with its label. */
+export interface ChartMark {
+  /** The step's BT; null for charge. */
+  c: number | null;
+  controlId: string;
+  value: number;
+  label: string;
+  /** Placed first, and on a compact chart the only ones labelled: the selected step's. */
+  focus: boolean;
+}
+
+/**
+ * Heat, air and drum along rising BT, for a sheet whose steps all start at a
+ * BT. Charge gets its own column on the left: BT falls after charge and only
+ * rises again after the turning point, so charge has no place on the BT line.
+ * The charge settings hold until the first BT step.
+ *
+ * On the plan page it also draws the sheet the plan started from, dashed,
+ * marks each change with a dot and shades the selected step.
+ */
+export function SettingsByBtChart({
+  controls,
+  steps,
+  chargeC,
+  moments,
+  phases = [],
+  compare,
+  marks = [],
+  selected = null,
+  compact = false,
+}: {
+  controls: readonly RoasterControl[];
+  steps: readonly BtStep[];
+  chargeC: number | null;
+  moments: readonly BtMoment[];
+  /** Drying, Maillard and development; drawn along BT when dry end, first crack and drop each have a BT. */
+  phases?: readonly Phase[];
+  /** The sheet the plan started from, drawn dashed under it. */
+  compare?: readonly BtStep[];
+  marks?: readonly ChartMark[];
+  /** The selected step, from its BT (null: charge) to the next step's. */
+  selected?: { from: number | null; to: number | null } | null;
+  compact?: boolean;
+}) {
+  const S = compact ? SIZES.compact : SIZES.full;
+  const { left: LEFT, right: RIGHT, band: BAND } = S;
+  const all = [...steps, ...(compare ?? [])];
+  const rising = all.flatMap((s) => (s.c === null ? [] : [s.c]));
+  const placed = moments.filter((m): m is BtMoment & { c: number } => m.c !== null);
+  const drop = moments.find((m) => m.label === "DROP")?.c ?? null;
+  const low = Math.floor((Math.min(...rising, ...placed.map((m) => m.c)) - 5) / 5) * 5;
+  const lastC = Math.max(...rising, drop ?? -Infinity);
+  const high = Math.ceil((lastC + 4) / 5) * 5;
+  const axisLeft = LEFT + S.charge + 8;
+  const x = (c: number) => axisLeft + ((c - low) / (high - low)) * (RIGHT - axisLeft);
+  const end = x(drop ?? Math.max(...rising, low) + 3);
+  // Each phase spans the BT it ran across, so its edges meet the dry end, first crack and drop lines below.
+  const at = (label: string) => moments.find((m) => m.label === label)?.c ?? null;
+  const edges = [at("DRY END"), at("FC"), drop];
+  const band = phases.length === 3 && edges.every((c) => c !== null) && edges[0]! < edges[1]! && edges[1]! < edges[2]!
+    ? phases.map((phase, i) => ({ phase, from: i === 0 ? LEFT : x(edges[i - 1]!), to: x(edges[i]!) })) : null;
+  const TOP = band ? BAND + (compact ? 22 : 40) : compact ? 14 : 20;
+  const labelY = TOP - (compact ? 5 : 8);
+
+  const values = controls.map((c) => all.flatMap((s) => (s.settings[c.id] == null ? [] : [s.settings[c.id]!])));
+  const bands = bandsOf(controls, values, { top: TOP, first: S.first, rest: S.rest, gap: S.gap });
+  const height = (bands.at(-1)?.bottom ?? TOP) + (compact ? 30 : 36);
+  const step = compact ? 20 : 10;
+  const ticks = Array.from({ length: Math.floor((high - low) / step) + 1 }, (_, i) => Math.ceil(low / step) * step + i * step).filter((c) => c <= high);
+  const xOf = (c: number | null) => (c === null ? LEFT + 4 : x(c));
+
+  const path = (list: readonly BtStep[], controlId: string, band: (typeof bands)[number]) => {
+    let d = "";
+    list.forEach((s, index) => {
+      const value = s.settings[controlId];
+      if (value == null) return;
+      const level = y(band, value).toFixed(1);
+      const from = xOf(s.c);
+      const next = list[index + 1]?.c;
+      const to = next == null ? end : x(next);
+      d += `${d === "" ? `M${from.toFixed(1)} ${level}` : `L${from.toFixed(1)} ${level}`}H${to.toFixed(1)}`;
+    });
+    return d;
+  };
+
+  // Each label takes the first free spot near its dot: beside it, then further up or down on a leader line.
+  // The selected step's are placed first. One with no free spot is left as the dot's tooltip.
+  const dots = marks.flatMap((m) => {
+    const b = bands.find((bd) => bd.control.id === m.controlId);
+    if (!b) return [];
+    const cx = m.c === null ? LEFT + 4 + S.dot : x(m.c);
+    return [{ ...m, x: cx, y: y(b, m.value), first: bands.indexOf(b) === 0 }];
+  });
+  const pad = S.dot + 2;
+  const boxes = dots.map((d) => [d.x - pad, d.y - pad, d.x + pad, d.y + pad] as const);
+  const hits = (b: readonly number[]) => boxes.some((o) => b[0]! < o[2] && b[2]! > o[0] && b[1]! < o[3] && b[3]! > o[1]);
+  const labels: { x: number; y: number; align: "start" | "end"; text: string }[] = [];
+  const leads: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  const unit = S.mark + 2;
+  const floor = bands.at(-1)?.bottom ?? height;
+  [...dots].sort((a, b) => Number(b.focus) - Number(a.focus) || a.x - b.x).forEach((d) => {
+    if (compact && !d.focus) return;
+    const w = d.label.length * S.mark * 0.58 + 4;
+    const below = [unit * 2, unit * 3.4, unit * 4.8, unit * 6.2], above = [-unit, -unit * 2.4, -unit * 3.8, -unit * 5.2];
+    const tries = d.first ? below.flatMap((v, i) => [v, above[i]!]) : above.flatMap((v, i) => [v, below[i]!]);
+    for (const [k, dy] of tries.entries()) {
+      const ty = d.y + dy;
+      const spot = ([-1, 1] as const).map((side) => {
+        const tx = d.x + side * (S.dot + 4);
+        return { side, tx, box: side < 0 ? [tx - w, ty - S.mark, tx, ty + 3] : [tx, ty - S.mark, tx + w, ty + 3] };
+      }).find(({ box }) => box[0]! >= LEFT && box[2]! <= S.width && box[1]! >= TOP - 6 && box[3]! <= floor + 2 && !hits(box));
+      if (!spot) continue;
+      boxes.push(spot.box as unknown as readonly [number, number, number, number]);
+      labels.push({ x: spot.tx, y: ty, align: spot.side < 0 ? "end" : "start", text: d.label });
+      if (k > 1) leads.push({ x1: d.x, y1: d.y, x2: spot.tx, y2: dy < 0 ? ty + 3 : ty - S.mark });
+      return;
+    }
+  });
+  const shade = selected ? { from: selected.from === null ? LEFT : x(selected.from), to: selected.to === null ? end : x(selected.to) } : null;
+
+  return (
+    <svg viewBox={`0 0 ${S.width} ${height}`} role="img"
+      aria-label={compare ? "Heat, air and drum along rising BT: this plan as solid lines over the sheet it started from as dashed lines" : "Heat, air and drum settings along rising BT"}
+      style={{ display: "block", width: "100%", height: "auto" }}>
+      {shade && <rect x={shade.from} y={TOP - 6} width={Math.max(4, shade.to - shade.from)} height={height - 28 - TOP} fill="#e3eee6" />}
+      <g fontFamily="Geist,sans-serif" fontSize={S.font} fill="#5E5C55">
+        {bands.map((b) => <text key={b.control.id} x="0" y={b.top + S.font + 2}>{(compact ? b.control.name : bandLabel(b.control)).toUpperCase()}</text>)}
+        {ticks.map((c) => <text key={c} x={x(c)} y={height - (compact ? 16 : 20)} textAnchor="middle">{c}</text>)}
+        <text x={LEFT + S.charge / 2} y={height - (compact ? 16 : 20)} textAnchor="middle" fill="#17160F">{compact ? "CH" : "CHARGE"}</text>
+        {chargeC === null || compact ? null : <text x={LEFT + S.charge / 2} y={height - 6} textAnchor="middle">{chargeC} °C</text>}
+        <text x={RIGHT} y={height - (compact ? 4 : 6)} textAnchor="end">{compact ? "BT °C" : "RISING BT · °C"}</text>
+      </g>
+      <g aria-hidden="true">
+        <g stroke={`${GRID}.16)`} strokeWidth="1">
+          {bands.flatMap((b) =>
+            Array.from({ length: Math.floor((b.max - b.min) / b.square) + 1 }, (_, i) => b.min + i * b.square).map((v) => (
+              <path key={`${b.control.id}-${v}`} d={`M${LEFT} ${y(b, v).toFixed(1)}H${RIGHT}`} />
+            )),
+          )}
+        </g>
+        <path d={bands.map((b) => `M${LEFT} ${b.bottom}H${RIGHT}`).join("")} stroke="#D3D1C8" strokeWidth="1" />
+        <path d={`M${axisLeft - 4} ${TOP - 6}V${height - 34}`} stroke="#17160F" strokeWidth="1" />
+        <path d={placed.map((m) => `M${x(m.c).toFixed(1)} ${labelY + 2}V${height - 34}`).join("")} stroke="#17160F" strokeWidth="1" strokeDasharray="2 4" />
+      </g>
+      <g fontFamily="Geist,sans-serif" fontSize={S.mark} fill="#17160F">
+        {placed.map((m, i) => {
+          if (compact && m.label === "DROP") return null;
+          const label = m.seconds === null ? m.label : `${compact && m.label === "DRY END" ? "DRY" : m.label} ${formatClock(m.seconds)}`;
+          const nearEnd = x(m.c) > RIGHT - (compact ? 60 : 120);
+          // On a phone dry end and first crack sit close: first crack drops a line so the two never touch.
+          const row = compact && m.label === "FC" && i > 0 ? S.mark + 1 : 0;
+          return (
+            <text key={m.label} x={x(m.c) + (nearEnd ? -4 : 4)} y={m.label === "DROP" ? height - 38 : labelY + row} textAnchor={nearEnd ? "end" : undefined}>{label}</text>
+          );
+        })}
+      </g>
+      {band && (
+        <g fontFamily="Geist,sans-serif" fontSize={S.font} fontWeight="500" fill="#17160F">
+          {band.map(({ phase, from, to }) => {
+            const label = phaseLabel(phase);
+            // A phase too narrow for its label, often development, has it just past its end instead.
+            const fits = to - from >= label.length * S.font * 0.57 + 16;
+            return (
+              <g key={phase.name}>
+                <rect x={from} y={0} width={to - from} height={BAND} fill={PHASE_COLOUR[phase.name]} />
+                {fits || !compact ? <text x={fits ? from + 8 : to + 6} y={BAND / 2 + S.font / 3}>{label}</text> : null}
+              </g>
+            );
+          })}
+        </g>
+      )}
+      {compare && bands.map((b, index) => (
+        <path key={`was-${b.control.id}`} d={path(compare, b.control.id, b)} fill="none" stroke={COLOURS[index % COLOURS.length]}
+          strokeOpacity=".5" strokeWidth={compact ? 1.5 : 2} strokeDasharray={compact ? "4 3" : "6 5"} />
+      ))}
+      {bands.map((b, index) => (
+        <path key={b.control.id} d={path(steps, b.control.id, b)} fill="none" stroke={COLOURS[index % COLOURS.length]} strokeWidth={compact ? 2 : 2.5} strokeLinejoin="round" />
+      ))}
+      {leads.map((l, i) => <path key={`lead-${i}`} d={`M${l.x1} ${l.y1}L${l.x2} ${l.y2}`} stroke="#5E5C55" strokeWidth="1" />)}
+      {dots.map((d, i) => (
+        <circle key={`dot-${i}`} cx={d.x} cy={d.y} r={S.dot} fill="var(--neon)" stroke="#161512" strokeWidth="1.5"><title>{d.label}</title></circle>
+      ))}
+      <g fontFamily="Geist,sans-serif" fontSize={S.mark} fontWeight="600" fill="#17160F" stroke="#f6f6f2" strokeWidth={compact ? 3 : 4}
+        strokeLinejoin="round" paintOrder="stroke">
+        {labels.map((l, i) => <text key={`label-${i}`} x={l.x} y={l.y} textAnchor={l.align}>{l.text}</text>)}
+      </g>
+    </svg>
+  );
+}

@@ -9,24 +9,9 @@ import {
   type SheetTime,
 } from "../../../entities/run-sheet/run-sheet";
 import { shortDay } from "../../../entities/roast-log/display";
+import type { BtStep } from "../../../entities/run-sheet/bt-plot";
 
-export interface Phase {
-  name: "Drying" | "Maillard" | "Dev";
-  seconds: number;
-  share: number;
-}
-
-/** Drying to dry end, Maillard to first crack, development to drop. Empty until all three are known. */
-export const phases = (dryEnd: number | null, firstCrack: number | null, drop: number | null): Phase[] => {
-  if (dryEnd === null || firstCrack === null || drop === null || !(dryEnd < firstCrack && firstCrack < drop)) return [];
-  return [
-    { name: "Drying" as const, seconds: dryEnd },
-    { name: "Maillard" as const, seconds: firstCrack - dryEnd },
-    { name: "Dev" as const, seconds: drop - firstCrack },
-  ].map((phase) => ({ ...phase, share: phase.seconds / drop }));
-};
-
-export const phaseLabel = (phase: Phase): string => `${phase.name} ${formatClock(phase.seconds)}`;
+export { phases, phaseLabel, type BtStep, type Phase } from "../../../entities/run-sheet/bt-plot";
 
 export interface Step {
   from: number;
@@ -114,12 +99,6 @@ export const unplacedSteps = (rows: readonly RunSheetRow[], firstCrack: number |
 
 export const chartEnd = (seconds: readonly (number | null)[]): number =>
   Math.max(60, Math.ceil(Math.max(0, ...seconds.filter((s): s is number => s !== null)) / 60) * 60);
-
-export interface BtStep {
-  /** Null for charge, which comes before BT starts rising. */
-  c: number | null;
-  settings: Record<string, number | null>;
-}
 
 /**
  * A sheet whose steps all start at a rising BT, laid out along BT for the

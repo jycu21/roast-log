@@ -11,7 +11,7 @@ import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-
 import { dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
 import { BLANK, clockText, formatDay, lossText, percentText, scoreText, weightLossText } from "../../../entities/roast-log/display";
 import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
-import { SettingsByBtChart } from "./settings-by-bt-chart";
+import { SettingsByBtChart } from "../../../entities/run-sheet/settings-by-bt-chart";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import { useCanEdit } from "../../../shared/session/can-edit";

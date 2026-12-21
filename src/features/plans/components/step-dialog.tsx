@@ -63,7 +63,8 @@ export function StepDialog({ target, rows, controls, probe, maxDropC, machine, a
     return [c.id, value == null ? "" : String(value)];
   })));
   const [stage, setStage] = useState(row?.stage ?? "");
-  const [watchFor, setWatchFor] = useState(row?.watchFor ?? "");
+  // Watch for is no longer asked for: it only ever repeated the trigger. A saved one, often an import note, is kept as it was.
+  const watchFor = row?.watchFor ?? "";
   const [targetTime, setTargetTime] = useState(row?.targetSeconds == null ? "" : formatClock(row.targetSeconds));
   const [targetC, setTargetC] = useState(row?.targetC == null ? "" : String(row.targetC));
   const [mark, setMark] = useState<SheetMilestone | "">(() => {
@@ -197,8 +198,6 @@ export function StepDialog({ target, rows, controls, probe, maxDropC, machine, a
               <input className="in" inputMode="numeric" value={targetTime} onChange={(event) => setTargetTime(asTime(event.target.value))} /></label>
             <label className="plan-f"><span className="lbl">Target BT · °C</span>
               <input className="in" inputMode="decimal" value={targetC} onChange={(event) => setTargetC(event.target.value)} /></label>
-            <label className="plan-f plan-span"><span className="lbl">Watch for</span>
-              <input className="in" value={watchFor} onChange={(event) => setWatchFor(event.target.value)} /></label>
           </div>
           <p className="plan-note">Targets are what you aim for. They are not limits and are not recorded as readings.</p>
         </details>

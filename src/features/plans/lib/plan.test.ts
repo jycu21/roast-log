@@ -75,7 +75,7 @@ describe("roast sources", () => {
 
   it("offers every finished roast, this lot's first, each newest first by the instant they came off", () => {
     const roasts = [
-      roast("a", "R-001", "2026-11-14T10:00:00Z", { score: 86.25 }),
+      roast("a", "R-001", "2026-11-14T10:00:00Z", { score: 86.25, planName: "v4.2" }),
       // 09:30 UTC: earlier than R-001, though it reads later as text.
       roast("b", "R-002", "2026-11-14T17:30:00+08:00"),
       roast("c", "R-003", "2026-11-15T10:00:00Z", { chargeGrams: 800, roasterId: "m2" }),
@@ -84,7 +84,7 @@ describe("roast sources", () => {
     ];
     expect(roastSources(roasts, "l").map((s) => [s.roastId, s.label, s.detail, s.thisLot])).toEqual([
       ["c", "R-003 · 15 Nov", "800 g · Not cupped yet", true],
-      ["a", "R-001 · 14 Nov", "1000 g · SCA 86.25", true],
+      ["a", "R-001 · v4.2 · 14 Nov", "1000 g · SCA 86.25", true],
       ["b", "R-002 · 14 Nov", "1000 g · Not cupped yet", true],
       ["d", "R-004 · 16 Nov", "Guji Natural · 1000 g · Not cupped yet", false],
     ]);

@@ -303,3 +303,30 @@ export const adjustRange = (
   });
   return changed === 0 ? { rows, changed } : { rows: next, changed };
 };
+
+/** The step's BT, when it starts at one. A Drop step at a BT counts: nothing goes past it. */
+export const btOfStep = (row: Pick<RunSheetRow, "time">): number | null => (row.time.kind === "BT" ? row.time.c : null);
+
+/** The whole degree halfway between two BTs, or null when there is none between them. */
+export const halfway = (low: number | null, high: number | null): number | null => {
+  if (low === null || high === null) return null;
+  const mid = Math.round((low + high) / 2);
+  return mid > low && mid < high ? mid : null;
+};
+
+/**
+ * Where a step goes in the sheet when its BT changes: before the first BT
+ * step above it, else after the last BT step. "taken" when another step
+ * already starts at that BT.
+ */
+export const moveToBt = <T extends RunSheetRow>(rows: readonly T[], id: string, c: number): T[] | "taken" => {
+  const row = rows.find((r) => r.id === id);
+  if (!row || row.time.kind !== "BT") return [...rows];
+  if (rows.some((r) => r.id !== id && r.time.kind === "BT" && r.time.c === c)) return "taken";
+  const moved = { ...row, time: { ...row.time, c } } as T;
+  const rest = rows.filter((r) => r.id !== id);
+  const above = rest.findIndex((r, i) => i > 0 && r.time.kind === "BT" && r.time.c > c);
+  const lastBelow = rest.reduce((at, r, i) => (r.time.kind === "BT" && r.time.c < c ? i : at), -1);
+  const at = above >= 0 ? above : lastBelow >= 0 ? lastBelow + 1 : rows.indexOf(row);
+  return [...rest.slice(0, at), moved, ...rest.slice(at)];
+};

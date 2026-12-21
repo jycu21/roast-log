@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunSheetRow } from "../../../shared/api/contracts";
-import { adjustRange, axisLabel, formOf, kindOf, limitIssue, placeStep, stepClash, stepLabel, timeOf, type StepForm } from "./steps";
+import { adjustRange, axisLabel, formOf, halfway, kindOf, limitIssue, moveToBt, placeStep, stepClash, stepLabel, timeOf, type StepForm } from "./steps";
 
 const row = (id: string, time: RunSheetRow["time"], extra: Partial<RunSheetRow> = {}): RunSheetRow =>
   ({ id, time, stage: "", watchFor: "", settings: {}, ...extra });
@@ -155,5 +155,23 @@ describe("adjusting a range of steps", () => {
 
   it("changes nothing outside the range or when no step there sets the control", () => {
     expect(adjustRange(sheet, 174, 176, heat, 5)).toEqual({ rows: sheet, changed: 0 });
+  });
+
+  it("finds the whole degree halfway between two BTs", () => {
+    expect(halfway(135, 150)).toBe(143);
+    expect(halfway(160, 170)).toBe(165);
+    expect(halfway(170, 171)).toBeNull();
+    expect(halfway(null, 150)).toBeNull();
+  });
+
+  it("moves a step into BT order when its BT is typed", () => {
+    const rows = [charge, tp, bt(135), bt(150), bt(165), fc, drop];
+    expect(ids(moveToBt(rows, "b135", 160) as RunSheetRow[])).toEqual(["charge", "tp", "b150", "b135", "b165", "fc", "drop"]);
+    expect((moveToBt(rows, "b135", 160) as RunSheetRow[]).find((r) => r.id === "b135")!.time).toEqual({ kind: "BT", probe: "BT", c: 160 });
+    // Above every BT step: after the last one, before first crack.
+    expect(ids(moveToBt(rows, "b135", 178) as RunSheetRow[])).toEqual(["charge", "tp", "b150", "b165", "b135", "fc", "drop"]);
+    // Below every BT step: where the lowest one was.
+    expect(ids(moveToBt(rows, "b165", 120) as RunSheetRow[])).toEqual(["charge", "tp", "b165", "b135", "b150", "fc", "drop"]);
+    expect(moveToBt(rows, "b135", 150)).toBe("taken");
   });
 });

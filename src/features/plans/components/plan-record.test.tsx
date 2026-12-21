@@ -331,9 +331,9 @@ describe("plan, record, and the lot", () => {
     step = await openStep(user, "6:30");
     await user.type(step.getByLabelText("Stage"), "Maillard");
     await user.click(step.getByRole("button", { name: "Apply changes" }));
-    const notes = (label: string) => within(screen.getByRole("listitem", { name: label })).queryByText(/./, { selector: "small" })?.textContent;
-    expect(notes("Step 2 · 4:45")).toBe("Charge");
-    expect(notes("Step 3 · 6:30")).toBe("Maillard");
+    const stage = (label: string) => screen.getByRole("listitem", { name: label }).querySelector(".plan-stage")?.textContent;
+    expect(stage("Step 2 · 4:45")).toBe("Charge");
+    expect(stage("Step 3 · 6:30")).toBe("Maillard");
   });
 
   it("moves a step earlier or later from its dialog", async () => {
@@ -1016,4 +1016,49 @@ it("suggests the previous batch on this roaster and saves an edited session with
   expect((await api.roastRecord(second.id)).evidence?.session).toEqual({
     id: "New session", position: 4, previous: first.number, previousDropC: 207.5,
   });
+});
+
+it("moves a step by typing its BT, adds one halfway with +, and refuses a BT already taken", async () => {
+  const user = userEvent.setup();
+  const { lot } = await setUp();
+  renderApp(`/plans/new?lotId=${lot.id}`);
+  await user.click(await screen.findByRole("radio", { name: /Blank sheet/ }));
+  await user.type(screen.getByLabelText("Charge BT · °C"), "201");
+  await user.selectOptions(screen.getByLabelText("Temperature guides"), "none");
+  await user.click(screen.getByRole("button", { name: "Add charge settings" }));
+  let dialog = within(screen.getByRole("dialog"));
+  await user.type(dialog.getByLabelText("Heat %"), "70");
+  await user.type(dialog.getByLabelText("Air %"), "40");
+  await user.type(dialog.getByLabelText("Drum rpm"), "60");
+  await user.click(dialog.getByRole("button", { name: "Add step" }));
+  for (const c of ["150", "168"]) {
+    await user.click(screen.getByRole("button", { name: "+ Add step" }));
+    dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText("Rising BT · °C"), c);
+    await user.click(dialog.getByRole("button", { name: "Add step" }));
+  }
+  // A plan on BT draws along BT, with its guides beside the run sheet.
+  expect(screen.getByRole("heading", { name: "Machine settings by BT" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Planned settings" })).toBeNull();
+
+  const bt = screen.getByRole("textbox", { name: "BT for Rising BT 150 °C" });
+  await user.clear(bt);
+  await user.type(bt, "175{Enter}");
+  const names = () => screen.getAllByRole("listitem").map((li) => li.getAttribute("aria-label")).filter((n) => n?.startsWith("Step"));
+  expect(names()).toEqual(["Step 1 · Charge", "Step 2 · Rising BT 168 °C", "Step 3 · Rising BT 175 °C"]);
+
+  await user.click(screen.getByRole("button", { name: "Add a step at 172 °C" }));
+  expect(names()).toEqual(["Step 1 · Charge", "Step 2 · Rising BT 168 °C", "Step 3 · Rising BT 172 °C", "Step 4 · Rising BT 175 °C"]);
+
+  const taken = screen.getByRole("textbox", { name: "BT for Rising BT 172 °C" });
+  await user.clear(taken);
+  await user.type(taken, "168{Enter}");
+  expect(screen.getByText("There is already a step at 168 °C.")).toBeInTheDocument();
+  expect(taken).toHaveValue("172");
+
+  await user.click(screen.getByRole("button", { name: "Remove Rising BT 172 °C" }));
+  expect(names()).toEqual(["Step 1 · Charge", "Step 2 · Rising BT 168 °C", "Step 3 · Rising BT 175 °C"]);
+  // The step dialog no longer asks what to watch for.
+  await user.click(screen.getByRole("button", { name: "Edit Rising BT 168 °C" }));
+  expect(within(screen.getByRole("dialog")).queryByLabelText("Watch for")).toBeNull();
 });

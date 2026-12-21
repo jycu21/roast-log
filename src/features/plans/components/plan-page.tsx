@@ -3,7 +3,7 @@ import { needsTypedSheet, snapshotMachine, validateManualSheet } from "../../../
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, redirect, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { CheckpointGrid, Lot, LotProfile, Plan, PlanFields, RoastSummary, Roaster, RunSheetRow, SheetContext } from "../../../shared/api/contracts";
+import type { CheckpointGrid, Lot, LotProfile, Plan, PlanFields, RoastRecord, RoastSummary, Roaster, RunSheetRow, SheetContext } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
@@ -22,6 +22,8 @@ import { cellRow, stepLabel, type StepKind } from "../lib/steps";
 import { localDay } from "../../../shared/lib/local-day";
 import { ConfirmDialog, type Confirm } from "./plan-dialog";
 import { PlanChart } from "./plan-chart";
+import { PlanBtChart, drawsByBt } from "./plan-bt-chart";
+import { PHONE, useMediaQuery } from "../../../shared/ui/use-media-query";
 import { PlanSteps } from "./plan-steps";
 import { StepDialog, type StepTarget } from "./step-dialog";
 import { AdjustRange, TargetsCard, parseTargets, targetTextOf } from "./plan-targets";
@@ -186,6 +188,18 @@ function PlanEditor({
   const request = useRef(0);
 
   const selectedRoast = start.kind === "ROAST" ? roasts.find(r => r.id === start.roastId) : null;
+  const phone = useMediaQuery(PHONE);
+  // Why a typed BT or a new step was refused, shown by the run sheet.
+  const [stepMsg, setStepMsg] = useState<string | null>(null);
+  // The roast the starting sheet came from (for a saved profile, the roast it was saved from): its phases and markers go on the chart.
+  const [sourceRoast, setSourceRoast] = useState<RoastRecord | null>(null);
+  const sourceRoastId = start.kind === "ROAST" || start.kind === "PROFILE" ? start.roastId ?? null : null;
+  useEffect(() => {
+    let live = true;
+    if (!sourceRoastId) { setSourceRoast(null); return; }
+    api.roastRecord(sourceRoastId).then((record) => { if (live) setSourceRoast(record); }, () => { if (live) setSourceRoast(null); });
+    return () => { live = false; };
+  }, [sourceRoastId]);
   const differentMachine = !!selectedRoast && selectedRoast.roasterId !== roasterId;
   const selectedSlot = roaster.sizes.find(s => s.slotId === slot);
   const stale = plan?.sheet && plan.sheet.configRevision !== roaster.configRevision;
@@ -215,6 +229,8 @@ function PlanEditor({
   const hidden = actionsOnly ? new Set([...projection.passiveIds].filter((id) => !badRows.has(id))) : new Set<string>();
   const preFC = preCrackSteps(projection.rows);
   const currentPreset = presetKey(presets, checkpoints);
+  // A plan whose steps start at a BT draws along BT, over the sheet it started from. One that runs on time keeps the step chart.
+  const byBt = drawsByBt(rows, roaster.controls, sourceRoast);
   const customPending = custom.open && (checkpoints === undefined || custom.pattern !== checkpoints.pattern
     || wholeC(custom.startC) !== checkpoints.startC || wholeC(custom.endC) !== checkpoints.endC);
   const dirty = snapshotOf() !== loaded;
@@ -434,6 +450,33 @@ function PlanEditor({
     source.label, fetching === source.roastId ? "Loading…" : source.detail,
     () => guard(() => void pickRoast(source), `Replace your edits with ${source.number}?`));
 
+  // Temperature guides: in the run sheet when the plan draws along BT, else with the step chart.
+  const guidesSelect = !locked && (
+    <label className="plan-guides"><span className="vh">Temperature guides</span>
+      <select className="in" value={custom.open ? "custom" : currentPreset} onChange={(event) => chooseGrid(event.target.value)}>
+        {presets.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+        <option value="custom">Custom range</option>
+      </select></label>
+  );
+  const guidesCustom = (
+    <>
+          {custom.open && !locked && (
+            <div className="plan-custom">
+              <label className="plan-f"><span className="lbl">Pattern</span>
+                <select className="in" value={custom.pattern} onChange={(event) => setCustom((c) => ({ ...c, pattern: event.target.value as CheckpointGrid["pattern"] }))}>
+                  {(Object.keys(PATTERN_LABEL) as CheckpointGrid["pattern"][]).map((p) => <option key={p} value={p}>{PATTERN_LABEL[p]}</option>)}
+                </select></label>
+              <label className="plan-f"><span className="lbl">From · °C</span>
+                <input className="in" inputMode="numeric" value={custom.startC} onChange={(event) => setCustom((c) => ({ ...c, startC: event.target.value }))} /></label>
+              <label className="plan-f"><span className="lbl">To · °C</span>
+                <input className="in" inputMode="numeric" value={custom.endC} onChange={(event) => setCustom((c) => ({ ...c, endC: event.target.value }))} /></label>
+              <button type="button" className="btn2" onClick={applyCustom}>Show guides</button>
+              {gridError && <p role="alert" className="plan-error">{gridError}</p>}
+            </div>
+          )}
+    </>
+  );
+
   return (
     <>
       <PageBand
@@ -586,29 +629,12 @@ function PlanEditor({
 
         <TargetsCard text={targetText} setText={setTargetText} roasts={roasts} lotId={lot.id} roasterId={roasterId} slotId={slot || null} grams={grams} maxDropC={maxDropC} locked={locked} />
 
-        <section className="card plan-card plan-wide" aria-labelledby="plan-chart">
+        {!byBt && <section className="card plan-card plan-wide" aria-labelledby="plan-chart">
           <div className="plan-hd">
             <h2 id="plan-chart">Planned settings</h2>
-            {!locked && <label className="plan-guides"><span className="vh">Temperature guides</span>
-              <select className="in" value={custom.open ? "custom" : currentPreset} onChange={(event) => chooseGrid(event.target.value)}>
-                {presets.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-                <option value="custom">Custom range</option>
-              </select></label>}
           </div>
-          {custom.open && !locked && (
-            <div className="plan-custom">
-              <label className="plan-f"><span className="lbl">Pattern</span>
-                <select className="in" value={custom.pattern} onChange={(event) => setCustom((c) => ({ ...c, pattern: event.target.value as CheckpointGrid["pattern"] }))}>
-                  {(Object.keys(PATTERN_LABEL) as CheckpointGrid["pattern"][]).map((p) => <option key={p} value={p}>{PATTERN_LABEL[p]}</option>)}
-                </select></label>
-              <label className="plan-f"><span className="lbl">From · °C</span>
-                <input className="in" inputMode="numeric" value={custom.startC} onChange={(event) => setCustom((c) => ({ ...c, startC: event.target.value }))} /></label>
-              <label className="plan-f"><span className="lbl">To · °C</span>
-                <input className="in" inputMode="numeric" value={custom.endC} onChange={(event) => setCustom((c) => ({ ...c, endC: event.target.value }))} /></label>
-              <button type="button" className="btn2" onClick={applyCustom}>Show guides</button>
-              {gridError && <p role="alert" className="plan-error">{gridError}</p>}
-            </div>
-          )}
+          {guidesSelect}
+          {guidesCustom}
           <p className="plan-note">
             Steps in order, evenly spaced, not by time. Tap a point to see or edit it.
             {checkpoints && !fits ? " Guides are off, as this sheet uses times from charge. Guides only work with BT steps." : ""}
@@ -636,7 +662,7 @@ function PlanEditor({
               </div>
             );
           })()}
-        </section>
+        </section>}
 
         <section className="card plan-card plan-wide" aria-labelledby="plan-sheet">
           <div className="plan-hd">
@@ -659,8 +685,12 @@ function PlanEditor({
                 {turn ? "Edit turning point" : "+ Turning point"}</button>}
               {rows.length > 0 && <button type="button" className="btn2" onClick={() => drop ? setStepTarget({ row: drop }) : addStep("DROP")}>
                 {drop ? "Edit drop" : "+ Drop"}</button>}
+              {byBt && guidesSelect}
             </div>
           )}
+          {byBt && guidesCustom}
+          {byBt && <PlanBtChart rows={rows} sourceRows={start.kind === "BLANK" ? null : start.rows} sourceName={word} roast={sourceRoast}
+            controls={roaster.controls} diffs={diff?.rows ?? []} selected={selected} compact={phone} />}
           {!locked && rows.some((r) => r.time.kind === "BT") && (
             <AdjustRange rows={rows} controls={roaster.controls} apply={(next) => { freshSheet(); setRows([...next]); setError(null); }} />
           )}
@@ -682,10 +712,12 @@ function PlanEditor({
               {!locked && <button type="button" className="btn" onClick={() => setStepTarget({ row: null, kind: "CHARGE" })}>Add charge settings</button>}
             </div>
           ) : (<>
-            <p className="plan-note">Tap a step's When to change it. TP is the turning point. FC+ counts from first crack. Grey values are kept from the step above.</p>
-            <PlanSteps key={sheetKey} projection={projection} controls={roaster.controls} roasterId={roaster.id} diffs={diff?.rows} hidden={hidden}
+            <p className="plan-note">{phone ? "Type a step's BT to move it. Tap into a step for + Step before, + Step after and Remove." : "Type a step's BT to move it; ✎ opens its stage and targets. Hover a step for its × and the + before it."} TP is the turning point. FC+ counts from first crack. Grey values are kept from the step before.</p>
+            <PlanSteps key={sheetKey} projection={projection} controls={roaster.controls} roasterId={roaster.id} probe={probe} diffs={diff?.rows} hidden={hidden}
+              upper={maxDropC ?? sourceRoast?.dropTempC ?? null} notify={setStepMsg}
               selected={selected} select={setSelected} drafts={drafts} draft={draftCell}
               edit={locked ? undefined : editRow} change={locked ? undefined : (next) => { setRows(next); setError(null); }} />
+            {stepMsg && <p role="alert" className="plan-error">{stepMsg}</p>}
           </>)}
           {projection.notices.length > 0 && <ul className="plan-notices">{projection.notices.map((line, i) => <li key={i}>{line}</li>)}</ul>}
           {preFC.size > 0 && <p className="plan-strip">Steps marked Before FC only apply until first crack. If it comes early, skip those and go to the FC steps. Rising BT steps after FC and the Drop step still apply.</p>}

@@ -107,7 +107,8 @@ export const roastSources = (roasts: readonly RoastSummary[], lotId: string, gra
     .map((r) => ({
       roastId: r.id,
       number: r.number,
-      label: `${r.number} · ${shortDay(r.roastDate)}`,
+      // The profile it ran (v4.2), so a lot's roasts can be told apart by version.
+      label: [r.number, r.planName ?? r.profileName ?? null, shortDay(r.roastDate)].filter(Boolean).join(" · "),
       detail: [
         r.lotId === lotId ? null : r.lotTitle,
         r.chargeGrams === null ? null : `${r.chargeGrams} g`,
