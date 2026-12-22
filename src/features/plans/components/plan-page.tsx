@@ -712,12 +712,13 @@ function PlanEditor({
               {!locked && <button type="button" className="btn" onClick={() => setStepTarget({ row: null, kind: "CHARGE" })}>Add charge settings</button>}
             </div>
           ) : (<>
-            <p className="plan-note">{phone ? "Type a step's BT to move it. Tap into a step for + Step before, + Step after and Remove." : "Type a step's BT to move it; ✎ opens its stage and targets. Hover a step for its × and the + before it."} TP is the turning point. FC+ counts from first crack. Grey values are kept from the step before.</p>
+            {!phone && <p className="plan-note">Type a step's BT to move it; ✎ opens its stage and targets. Hover a step for its × and the + before it. TP is the turning point. FC+ counts from first crack. Grey values are kept from the step before.</p>}
             <PlanSteps key={sheetKey} projection={projection} controls={roaster.controls} roasterId={roaster.id} probe={probe} diffs={diff?.rows} hidden={hidden}
               upper={maxDropC ?? sourceRoast?.dropTempC ?? null} notify={setStepMsg}
               selected={selected} select={setSelected} drafts={drafts} draft={draftCell}
               edit={locked ? undefined : editRow} change={locked ? undefined : (next) => { setRows(next); setError(null); }} />
             {stepMsg && <p role="alert" className="plan-error">{stepMsg}</p>}
+            {phone && <p className="plan-note">Grey values are kept from the step before. Tap a step to add one before or after it, open its stage and targets (✎), or remove it. TP is the turning point; FC+ counts from first crack.</p>}
           </>)}
           {projection.notices.length > 0 && <ul className="plan-notices">{projection.notices.map((line, i) => <li key={i}>{line}</li>)}</ul>}
           {preFC.size > 0 && <p className="plan-strip">Steps marked Before FC only apply until first crack. If it comes early, skip those and go to the FC steps. Rising BT steps after FC and the Drop step still apply.</p>}

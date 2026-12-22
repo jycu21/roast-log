@@ -80,7 +80,7 @@
 .plan-seg button[aria-checked="true"] { background: var(--ink-text); color: var(--paper); }
 .plan-steps { --n: 3; min-width: 0; }
 .plan-steps ol { list-style: none; margin: 0; padding: 0; }
-.plan-steps-head, .plan-step { display: grid; grid-template-columns: minmax(100px, 1.5fr) repeat(var(--n), minmax(0, 1fr)); gap: 6px; align-items: start; }
+.plan-steps-head, .plan-step { display: grid; grid-template-columns: 78px repeat(var(--n), minmax(0, 1fr)); gap: 6px; align-items: start; }
 .plan-steps-head small { display: block; font-weight: 400; text-transform: none; letter-spacing: 0; }
 .plan-steps-head { padding-bottom: 8px; border-bottom: 1px solid var(--ink); }
 .plan-steps-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -124,6 +124,8 @@
 .plan-acts { grid-column: 1 / -1; display: flex; gap: 6px; padding: 8px 0 4px; }
 .plan-acts .btn2 { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 6px; font-size: 13px; white-space: nowrap; }
 .plan-acts .plan-rm { border-color: var(--error); color: var(--error); }
+.plan-acts .plan-acts-edit { flex: 0 0 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.plan-acts-edit svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 .plan-step .in, .plan-bt { scroll-margin-top: calc(var(--plan-chart-h, 0px) + 52px); scroll-margin-bottom: 24px; }
 /* Machine settings by BT, on the plan */
 .plan-chart { display: flex; flex-direction: column; gap: 8px; }
@@ -136,6 +138,7 @@
 .plan-chart-check { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 14px; cursor: pointer; }
 .plan-chart-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; }
 .plan-step-notes { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.plan-fc-tag { display: none; }
 .plan-gap { padding: 4px 0; font-size: 12px; color: var(--muted); border-bottom: 1px dashed var(--line); }
 /* The stage is named where it starts: a heading line on a phone, a colour bar over the steps on a wide screen. */
 .plan-head-stage, .plan-stage { display: none; }
@@ -226,6 +229,12 @@ body:has(.plan-dialog-back) { overflow: hidden; }
   .plan-chart.pinned .plan-chart-ft .plan-note { flex: none; font-size: 12px; }
   .plan-chart.pinned .plan-chart-ft .plan-link { margin-left: auto; min-height: 36px; font-size: 13px; }
   .plan-steps-head { position: sticky; top: var(--plan-chart-h, 0px); z-index: 2; padding-top: 6px; background: var(--card); }
+  /* The BT column stays narrow: ✎ moves to the step's action line, and a boxed label (Charge, Drop, a guide) is itself the button. */
+  .plan-when.bt > .plan-edit, .plan-when > svg { display: none; }
+  .plan-when span { overflow-wrap: normal; }
+  /* Before FC only goes under the step's BT, not on a line of its own. */
+  .plan-fc-tag { display: block; font-size: 11px; line-height: 1.2; color: var(--muted); }
+  .plan-fc-note, .plan-step-notes.fc-only { display: none; }
   .plan-band-note { display: none; }
   .plan-band-actions { align-items: stretch; width: 100%; }
   .plan-band-actions > div { display: grid; grid-template-columns: 1fr 1.5fr; }
@@ -240,7 +249,7 @@ body:has(.plan-dialog-back) { overflow: hidden; }
   .plan-step-form > .plan-pair:first-child { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 365px) {
-  .plan-steps-head, .plan-step { grid-template-columns: minmax(90px, 1.3fr) repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
+  .plan-steps-head, .plan-step { grid-template-columns: 70px repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
   .plan-bt { width: 46px; }
   .plan-edit { width: 26px; }
   .plan-dialog-back { padding: 8px; }

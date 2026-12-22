@@ -65,6 +65,12 @@ function BtField({ c, label, select, commit }: { c: number; label: string; selec
     }} />;
 }
 
+/** A rising BT step reads "↑ 140 °C": the column is headed Rising BT °C, and a phone has no room for more. */
+const shortLabel = (row: RunSheetRow) => {
+  const label = stepLabel(row);
+  return row.time.kind === "BT" && label === `BT ↑ ${row.time.c} °C` ? `↑ ${row.time.c} °C` : label;
+};
+
 const Pencil = () => <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l1-4L14 3l3 3L7 16z M12 5l3 3" /></svg>;
 
 /**
@@ -143,10 +149,12 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
     const own = btOfStep(row);
     const before = own === null || kind === "DROP" ? null : halfway(bound(i - 1, -1), own);
     const after = own === null || kind === "DROP" ? null : halfway(own, i + 1 < rows.length ? bound(i + 1, 1) ?? upper ?? null : upper ?? null);
-    const notes = [preFC.has(row.id) && !guide ? "Before FC only" : "", row.targetSeconds == null ? "" : `Target ${formatClock(row.targetSeconds)}`,
+    const beforeFC = preFC.has(row.id) && !guide;
+    const targets = [row.targetSeconds == null ? "" : `Target ${formatClock(row.targetSeconds)}`,
       row.targetC == null ? "" : `Target ${row.targetC} °C`].filter(Boolean).join(" · ");
     // The stage is named once, where it starts; each step carries its colour.
-    const stage = row.stage.trim();
+    // A guide has no stage of its own: it sits in the stage above, so the next step does not name it again.
+    const stage = row.stage.trim() || (guide ? lastStage : "");
     const opens = stage !== "" && stage !== lastStage;
     lastStage = stage;
     const on = row.id === selected;
@@ -155,7 +163,7 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
     const remove = () => { save(authoredSteps(projection, rows).filter((r) => r.id !== row.id)); notify?.(null); };
     // A step at a rising BT has its BT typed in place; any other opens the dialog.
     const typedBt = !!edit && !!change && own !== null && kind === "BT" && !guide;
-    const whenCell = !edit ? <span className="plan-when ro">{stepLabel(row)}</span>
+    const whenCell = !edit ? <span className="plan-when ro">{shortLabel(row)}</span>
       : typedBt && own !== null ? (
         <span className="plan-when bt">
           <span aria-hidden="true">↑</span>
@@ -166,7 +174,7 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
       ) : (
         <button type="button" className="plan-when" aria-label={guide ? `Add a step at ${stepName(row)}` : `Edit ${name}`}
           onClick={() => { select(row.id); edit(row); }}>
-          <span>{stepLabel(row)}</span>{diff?.status === "ADDED" && <small className="lbl">New</small>}<Pencil /></button>
+          <span>{shortLabel(row)}</span>{diff?.status === "ADDED" && <small className="lbl">New</small>}<Pencil /></button>
       );
     items.push(
       <li key={row.id} className={cls} aria-label={guide ? name : `Step ${number} · ${name}`}>
@@ -176,7 +184,8 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
           onClick={() => insert(i, before)}>+</button>}
         <span className="plan-whenbox">{whenCell}
           {diff?.timeWas ? <del className="plan-was">was {formatSheetTime(diff.timeWas)}</del>
-            : diff?.status === "ADDED" && typedBt ? <small className="plan-was plan-new">new step</small> : null}</span>
+            : diff?.status === "ADDED" && typedBt ? <small className="plan-was plan-new">new step</small> : null}
+          {beforeFC && <small className="plan-fc-tag">Before FC only</small>}</span>
         {controls.map((c) => {
           const changed = !!diff && c.id in diff.settingsWas;
           const was = changed && diff!.status !== "ADDED" ? diff!.settingsWas[c.id] ?? null : null;
@@ -188,11 +197,15 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
             flag={change && draft ? (text) => draft(cell, text) : undefined} />;
         })}
         {change && !guide ? <button type="button" className="plan-x" aria-label={`Remove ${name}`} onClick={remove}>×</button> : <span />}
-        {notes && <small className="plan-step-notes">{notes}</small>}
+        {/* On a phone Before FC only sits under the BT instead, so a line here is only for targets. */}
+        {(beforeFC || targets) && <small className={targets ? "plan-step-notes" : "plan-step-notes fc-only"}>
+          {beforeFC && <span className="plan-fc-note">Before FC only{targets && " · "}</span>}{targets}</small>}
         {change && on && (before !== null || after !== null || !guide) && (
           <span className="plan-acts">
             {before !== null && <button type="button" className="btn2" onClick={() => insert(i, before)}>+ Step before</button>}
             {after !== null && <button type="button" className="btn2" onClick={() => insert(i + 1, after)}>+ Step after</button>}
+            {typedBt && <button type="button" className="btn2 plan-acts-edit" aria-label={`Stage and targets · ${name}`} title="Stage, targets and more"
+              onClick={() => edit(row)}><Pencil /></button>}
             {!guide && <button type="button" className="btn2 plan-rm" onClick={remove}>Remove</button>}
           </span>
         )}
