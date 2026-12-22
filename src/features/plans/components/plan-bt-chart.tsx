@@ -23,7 +23,12 @@ export const drawsByBt = (rows: readonly RunSheetRow[], controls: readonly Roast
   return !!plot && plot.steps.length >= 2 && plot.skipped <= 2;
 };
 
-/** The dots for what changed from the starting sheet, each on the step it changed. */
+/**
+ * The dots for what changed from the starting sheet, each on the step it
+ * changed: a setting reads from the old value to the new one, Heat 60 → 55,
+ * and a blank one keeps the setting above, so it reads "held". A step that
+ * was added or moved also gets a diamond on the BT axis.
+ */
 export const chartMarks = (diffs: readonly RowDiff[], plotted: readonly PlottedStep[], controls: readonly RoasterControl[],
   selected: string | null): ChartMark[] =>
   diffs.flatMap((diff) => {
@@ -31,23 +36,21 @@ export const chartMarks = (diffs: readonly RowDiff[], plotted: readonly PlottedS
     if (!at) return [];
     const focus = diff.row.id === selected;
     const changed = controls.filter((c) => c.id in diff.settingsWas);
-    const marks = changed.flatMap((c) => {
+    const marks: ChartMark[] = changed.flatMap((c) => {
       const value = at.settings[c.id];
       if (value == null) return [];
       const now = diff.row.settings[c.id] ?? null;
       const was = diff.settingsWas[c.id] ?? null;
-      const label = diff.status === "ADDED" ? `${shortName(c)} ${now ?? "blank"} · new step`
-        : `${shortName(c)} ${now ?? "blank"} · was ${was ?? "blank"}`;
+      const label = diff.status === "ADDED" ? `${shortName(c)} ${now ?? "held"}` : `${shortName(c)} ${was ?? "held"} → ${now ?? "held"}`;
       return [{ c: at.c, controlId: c.id, value, label, focus }];
     });
-    if (marks.length > 0) return marks;
-    // A step that only moved, or was added with nothing typed yet, gets one dot on the first control.
     const first = controls[0];
-    const value = first ? at.settings[first.id] : null;
-    if (!first || value == null || !(diff.status === "ADDED" || diff.timeWas)) return [];
-    const label = diff.status === "ADDED" ? `New step${at.c === null ? "" : ` at ${at.c} °C`}`
-      : `Moved${at.c === null ? "" : ` to ${at.c} °C`} · was ${formatSheetTime(diff.timeWas!)}`;
-    return [{ c: at.c, controlId: first.id, value, label, focus }];
+    if (!first || !(diff.status === "ADDED" || diff.timeWas)) return marks;
+    const was = diff.timeWas;
+    const label = diff.status === "ADDED" ? `New step${at.c === null ? "" : ` ${at.c} °C`}`
+      : was?.kind === "BT" && at.c !== null ? `Moved ${was.c} → ${at.c} °C`
+      : `Moved from ${formatSheetTime(was!)}`;
+    return [...marks, { c: at.c, controlId: first.id, value: 0, label, focus, step: true }];
   });
 
 const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 16 16" aria-hidden="true"><path d={d} /></svg>;
@@ -180,7 +183,8 @@ export function PlanBtChart({ rows, sourceRows, sourceName, roast, expected, con
     <div className="plan-chart-legend">
       <span><svg width="22" height="6" aria-hidden="true"><path d="M0 3H22" stroke="#17160F" strokeWidth="2.5" /></svg>This plan</span>
       {source && sourceName && <span><svg width="22" height="6" aria-hidden="true"><path d="M0 3H22" stroke="#17160F" strokeOpacity=".5" strokeWidth="2" strokeDasharray="5 4" /></svg>Started from {sourceName}</span>}
-      {count > 0 && !compact && <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="var(--neon)" stroke="#161512" strokeWidth="1.5" /></svg>{changes}</span>}
+      {count > 0 && !compact && <span><svg width="26" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="#257de0" stroke="#161512" strokeWidth="1.5" />
+        <circle cx="19" cy="6" r="5" fill="#f47230" stroke="#161512" strokeWidth="1.5" /></svg>{changes}</span>}
     </div>
   );
   // + zooms in on the selected step when one is drawn, else on the middle of the view.

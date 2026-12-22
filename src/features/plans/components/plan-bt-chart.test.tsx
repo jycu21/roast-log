@@ -22,9 +22,9 @@ describe("the plan's chart by BT", () => {
   it("marks each changed setting with what it was, and a new step as new", () => {
     const diff = diffRunSheet(source, plan, columnsOf(controls));
     const marks = chartMarks(diff.rows, plotSteps(plan, ["heat", "air"], places)!.steps, controls, "n");
-    expect(marks.map((m) => [m.c, m.label, m.focus])).toEqual([
-      [150, "Heat 55 · was 60", false],
-      [160, "New step at 160 °C", true],
+    expect(marks.map((m) => [m.c, m.label, m.focus, !!m.step])).toEqual([
+      [150, "Heat 60 → 55", false, false],
+      [160, "New step 160 °C", true, true],
     ]);
   });
 

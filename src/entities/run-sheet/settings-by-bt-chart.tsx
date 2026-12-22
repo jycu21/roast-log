@@ -38,13 +38,19 @@ export interface BtMoment {
   c: number | null;
 }
 
-/** A change to point out: a dot on a control's line at a step, with its label. */
+/**
+ * A change to point out: a dot on a control's line at a step, in that line's
+ * colour, with its label. A step that was added or moved, with no setting to
+ * point at, is a diamond on the BT axis instead.
+ */
 export interface ChartMark {
   /** The step's BT; null for charge. */
   c: number | null;
   controlId: string;
   value: number;
   label: string;
+  /** The step itself changed (added or moved), not one of its settings. */
+  step?: boolean;
   /** Placed first, and on a compact chart the only ones labelled: the selected step's. */
   focus: boolean;
 }
@@ -134,36 +140,45 @@ export function SettingsByBtChart({
     return d;
   };
 
-  // Each label takes the first free spot near its dot: beside it, then further up or down on a leader line.
-  // The selected step's are placed first. One with no free spot is left as the dot's tooltip.
+  // Each label is a pill in its line's colour, in the first free spot near its dot: beside it, then further up or
+  // down, joined to it by a short line. No pill covers a dot, another pill or a line's own step. The selected
+  // step's are placed first. One with no free spot is left as the dot's tooltip.
+  const floor = bands.at(-1)?.bottom ?? height;
   const dots = marks.flatMap((m) => {
+    if (m.step) {
+      const cx = m.c === null ? LEFT + 4 + S.dot : x(m.c);
+      return inView(cx) ? [{ ...m, x: cx, y: floor, first: false, color: "#161512" }] : [];
+    }
     const b = bands.find((bd) => bd.control.id === m.controlId);
     if (!b) return [];
     const cx = m.c === null ? LEFT + 4 + S.dot : x(m.c);
-    return inView(cx) ? [{ ...m, x: cx, y: y(b, m.value), first: bands.indexOf(b) === 0 }] : [];
+    const index = bands.indexOf(b);
+    return inView(cx) ? [{ ...m, x: cx, y: y(b, m.value), first: index === 0, color: COLOURS[index % COLOURS.length]! }] : [];
   });
   const pad = S.dot + 2;
   const boxes = dots.map((d) => [d.x - pad, d.y - pad, d.x + pad, d.y + pad] as const);
   const hits = (b: readonly number[]) => boxes.some((o) => b[0]! < o[2] && b[2]! > o[0] && b[1]! < o[3] && b[3]! > o[1]);
-  const labels: { x: number; y: number; align: "start" | "end"; text: string }[] = [];
-  const leads: { x1: number; y1: number; x2: number; y2: number }[] = [];
-  const unit = S.mark + 2;
-  const floor = bands.at(-1)?.bottom ?? height;
+  const pillH = S.mark + 7, swatch = S.mark * 0.32;
+  const pills: { x: number; y: number; w: number; text: string; color: string }[] = [];
+  const leads: { x1: number; y1: number; x2: number; y2: number; color: string }[] = [];
+  const unit = pillH + 3;
   [...dots].sort((a, b) => Number(b.focus) - Number(a.focus) || a.x - b.x).forEach((d) => {
     if (compact && !d.focus) return;
-    const w = d.label.length * S.mark * 0.58 + 4;
-    const below = [unit * 2, unit * 3.4, unit * 4.8, unit * 6.2], above = [-unit, -unit * 2.4, -unit * 3.8, -unit * 5.2];
-    const tries = d.first ? below.flatMap((v, i) => [v, above[i]!]) : above.flatMap((v, i) => [v, below[i]!]);
-    for (const [k, dy] of tries.entries()) {
-      const ty = d.y + dy;
-      const spot = ([-1, 1] as const).map((side) => {
-        const tx = d.x + side * (S.dot + 4);
-        return { side, tx, box: side < 0 ? [tx - w, ty - S.mark, tx, ty + 3] : [tx, ty - S.mark, tx + w, ty + 3] };
+    const w = d.label.length * S.mark * 0.58 + swatch * 2 + 14;
+    const below = [unit, unit * 2, unit * 3, unit * 4], above = [-unit, -unit * 2, -unit * 3, -unit * 4];
+    const tries = d.step ? above : d.first ? below.flatMap((v, i) => [v, above[i]!]) : above.flatMap((v, i) => [v, below[i]!]);
+    for (const dy of tries) {
+      const top = d.y + dy - pillH / 2;
+      const spot = ([1, -1] as const).map((side) => {
+        const left = side < 0 ? d.x - S.dot - 4 - w : d.x + S.dot + 4;
+        return { left, box: [left - 2, top - 2, left + w + 2, top + pillH + 2] };
       }).find(({ box }) => box[0]! >= clipLeft && box[2]! <= S.width && box[1]! >= TOP - 6 && box[3]! <= floor + 2 && !hits(box));
       if (!spot) continue;
       boxes.push(spot.box as unknown as readonly [number, number, number, number]);
-      labels.push({ x: spot.tx, y: ty, align: spot.side < 0 ? "end" : "start", text: d.label });
-      if (k > 1) leads.push({ x1: d.x, y1: d.y, x2: spot.tx, y2: dy < 0 ? ty + 3 : ty - S.mark });
+      pills.push({ x: spot.left, y: top, w, text: d.label, color: d.color });
+      // The line runs from the dot to the pill's nearer end.
+      const end = spot.left > d.x ? spot.left : spot.left + w;
+      leads.push({ x1: d.x, y1: d.y, x2: end, y2: Math.min(Math.max(d.y, top + 2), top + pillH - 2), color: d.color });
       return;
     }
   });
@@ -232,14 +247,22 @@ export function SettingsByBtChart({
       {bands.map((b, index) => (
         <path key={b.control.id} d={path(steps, b.control.id, b)} fill="none" stroke={COLOURS[index % COLOURS.length]} strokeWidth={compact ? 2 : 2.5} strokeLinejoin="round" />
       ))}
-      {leads.map((l, i) => <path key={`lead-${i}`} d={`M${l.x1} ${l.y1}L${l.x2} ${l.y2}`} stroke="#5E5C55" strokeWidth="1" />)}
-      {dots.map((d, i) => (
-        <circle key={`dot-${i}`} cx={d.x} cy={d.y} r={S.dot} fill="var(--neon)" stroke="#161512" strokeWidth="1.5"><title>{d.label}</title></circle>
+      {leads.map((l, i) => <path key={`lead-${i}`} d={`M${l.x1} ${l.y1}L${l.x2} ${l.y2}`} stroke={l.color} strokeWidth="1.5" />)}
+      {dots.map((d, i) => d.step ? (
+        <path key={`dot-${i}`} d={`M${d.x} ${d.y - S.dot - 1}L${d.x + S.dot + 1} ${d.y}L${d.x} ${d.y + S.dot + 1}L${d.x - S.dot - 1} ${d.y}Z`}
+          fill="#fff" stroke="#161512" strokeWidth="1.5"><title>{d.label}</title></path>
+      ) : (
+        <circle key={`dot-${i}`} cx={d.x} cy={d.y} r={S.dot} fill={d.color} stroke="#161512" strokeWidth="1.5"><title>{d.label}</title></circle>
       ))}
       </g>
-      <g fontFamily="Geist,sans-serif" fontSize={S.mark} fontWeight="600" fill="#17160F" stroke="#f6f6f2" strokeWidth={compact ? 3 : 4}
-        strokeLinejoin="round" paintOrder="stroke">
-        {labels.map((l, i) => <text key={`label-${i}`} x={l.x} y={l.y} textAnchor={l.align}>{l.text}</text>)}
+      <g fontFamily="Geist,sans-serif" fontSize={S.mark} fontWeight="600" fill="#17160F">
+        {pills.map((l, i) => (
+          <g key={`label-${i}`}>
+            <rect x={l.x} y={l.y} width={l.w} height={pillH} rx={pillH / 2} fill="#fff" stroke={l.color} strokeWidth="1.25" />
+            <circle cx={l.x + 6 + swatch} cy={l.y + pillH / 2} r={swatch} fill={l.color} />
+            <text x={l.x + 10 + swatch * 2} y={l.y + pillH / 2 + S.mark * 0.36}>{l.text}</text>
+          </g>
+        ))}
       </g>
     </svg>
   );
