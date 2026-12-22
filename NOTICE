@@ -1,0 +1,8 @@
+The MITNC-1.0 license in LICENSE applies to the original work of
+Jun Yu Choo (jycu21) in this repository. Third-party code, dependencies,
+and other third-party materials retain their own license terms.
+
+The SCA/WCR Coffee Taster's Flavor Wheel material in
+src/features/cupping/lib/flavour-wheel.ts retains its CC BY-NC-ND 4.0
+terms as noted in that file. The generated Mock Service Worker script
+in public/mockServiceWorker.js remains subject to its upstream license.
