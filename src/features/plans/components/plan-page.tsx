@@ -242,10 +242,10 @@ function PlanEditor({
   const badRows = new Set([...drafts.keys()].map(cellRow).filter((id) => projection.rows.some((r) => r.id === id)));
   // A row with a setting that is not a number stays in view, so it is never hidden while it blocks saving.
   const hidden = actionsOnly ? new Set([...projection.passiveIds].filter((id) => !badRows.has(id))) : new Set<string>();
-  const preFC = preCrackSteps(projection.rows);
   const currentPreset = presetKey(presets, checkpoints);
   // A plan whose steps start at a BT draws along BT, over the sheet it started from. One that runs on time keeps the step chart.
   const byBt = drawsByBt(rows, roaster.controls, sourceRoast, expected);
+  const preFC = preCrackSteps(projection.rows, byBt ? expected.firstCrack : null);
   const customPending = custom.open && (checkpoints === undefined || custom.pattern !== checkpoints.pattern
     || wholeC(custom.startC) !== checkpoints.startC || wholeC(custom.endC) !== checkpoints.endC);
   const dirty = snapshotOf() !== loaded;
@@ -432,7 +432,7 @@ function PlanEditor({
       sheet: typed ? sheetContext() : undefined,
       lotId: lot.id, roasterId: roaster.id, grams, plannedFor: day ?? null, sourceKind: start.kind,
       sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: chargeC ?? null, rows: byBt ? withPhaseStages(rows, expected) : rows,
-      targets: parseTargets(targetText).targets, milestones: milestonesOf(expected),
+      targets: parseTargets(targetText).targets, milestones: byBt ? milestonesOf(expected) : undefined,
     };
     setSaving(true);
     try {
@@ -449,7 +449,7 @@ function PlanEditor({
     ...(plan ?? { id: "draft", roastId: null, updatedAt: "" }),
     lotId: lot.id, roasterId: roaster.id, grams: grams ?? 0, plannedFor: day ?? null, sourceKind: start.kind,
     sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: parseCharge(charge) ?? null, rows: byBt ? withPhaseStages(rows, expected) : rows,
-    milestones: milestonesOf(expected),
+    milestones: byBt ? milestonesOf(expected) : undefined,
     sheet: { ...sheetContext(), machine: snapshotMachine(roaster) },
     revision: plan?.revision,
   };

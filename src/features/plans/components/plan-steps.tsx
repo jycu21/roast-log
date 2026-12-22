@@ -172,7 +172,7 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
   );
   const crack = firstCrackIndex(rows);
   // Only BT ↑ steps above first crack are skipped when it comes early. Drop and later steps never are.
-  const preFC = preCrackSteps(rows);
+  const preFC = preCrackSteps(rows, expected?.firstCrack ?? null);
   const save = (next: RunSheetRow[]) => change?.(authoredSteps(projection, next));
   // The stage of the nearest step above with one: a guide typed into, or a new step, takes it.
   const stageAbove = (i: number) => {

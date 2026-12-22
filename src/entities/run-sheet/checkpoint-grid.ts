@@ -125,14 +125,20 @@ export function authoredSteps<T extends RunSheetRow>(projection: Projection<T>, 
   return edited.filter(row => !guides.has(row));
 }
 
-/** Only explicit FC cues establish a boundary. A BT target alone never does. */
-export function preCrackSteps(rows: readonly RunSheetRow[]) {
+/**
+ * Only explicit FC cues establish a boundary. A BT target alone never does.
+ * A plan that expects first crack at `firstCrackC` also leaves out steps at or
+ * past it: they belong to development and still apply after crack. A recorded
+ * roast is judged without it, against the first crack it actually had.
+ */
+export function preCrackSteps(rows: readonly RunSheetRow[], firstCrackC: number | null = null) {
   const boundary = rows.findIndex(r => r.time.kind === "FC" ||
     (r.time.kind === "EVENT" && r.time.event === "FIRST_CRACK") || milestoneOf(r) === "FIRST_CRACK");
   const ids = new Set<string>();
   for (let i = 0; i < boundary; i++) {
     const row = rows[i]!;
-    if ((row.time.kind === "BT" || row.time.kind === "WINDOW") && milestoneOf(row) !== "DROP") ids.add(row.id);
+    const low = row.time.kind === "BT" ? row.time.c : row.time.kind === "WINDOW" ? row.time.low : null;
+    if (low !== null && milestoneOf(row) !== "DROP" && (firstCrackC === null || low < firstCrackC)) ids.add(row.id);
   }
   return ids;
 }

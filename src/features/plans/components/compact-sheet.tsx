@@ -46,7 +46,7 @@ export function CompactSheet({ plan, lot, roaster, close, unsaved = false, check
   const all = projection?.rows ?? plan.rows;
   // Only the read-only copy is simplified. Events, cues, limits and targets
   // stay, and so does a repeat that could reset a setting after FC.
-  const preFC = preCrackSteps(all);
+  const preFC = preCrackSteps(all, plan.milestones?.firstCrackC ?? null);
   const hidden = new Set<string>();
   all.forEach((row, i) => {
     if (!actionsOnly || i === 0 || row.time.kind !== "BT" || milestoneOf(row) ||

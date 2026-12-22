@@ -133,7 +133,12 @@ describe("plans", () => {
     expect((await call<Plan>("PUT", `/api/plans/${plan.id}`, { ...planOf(lot, roaster), milestones: { dryEndC: 160 } })).body.milestones)
       .toEqual({ dryEndC: 160 });
     expect((await call("PUT", `/api/plans/${plan.id}`, { ...planOf(lot, roaster), milestones: { dryEndC: 205, firstCrackC: 201 } })).status).toBe(400);
-    expect((await call<Plan>("PUT", `/api/plans/${plan.id}`, planOf(lot, roaster))).body.milestones).toBeUndefined();
+    expect((await call<Plan>("PUT", `/api/plans/${plan.id}`, { ...planOf(lot, roaster), milestones: { dryEndC: 160, firstCrackC: 199 } })).body.milestones)
+      .toEqual({ dryEndC: 160, firstCrackC: 199 });
+    // A roast keeps what its plan expected apart from its own dry end and first crack.
+    const roast = await record(lot, roaster, (await call<Plan>("GET", `/api/plans/${plan.id}`)).body);
+    expect(roast.planMilestones).toEqual({ dryEndC: 160, firstCrackC: 199 });
+    expect((await record(lot, roaster, null)).planMilestones).toBeNull();
   });
 
   it("keeps the plan as it was when the roast differed from it", async () => {

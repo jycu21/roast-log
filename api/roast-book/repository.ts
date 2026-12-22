@@ -223,6 +223,7 @@ interface RoastRow {
   profile_name: string | null;
   plan_name: string | null;
   plan_targets_json: string | null;
+  plan_milestones_json: string | null;
   plan_id: string | null;
   sheet_source_kind: SheetSourceKind | null;
   sheet_source_rows_json: string | null;
@@ -260,6 +261,7 @@ const SELECT_ROAST = `
     (SELECT p.name FROM lot_profiles p WHERE p.roast_id = rc.roast_id LIMIT 1) AS profile_name,
     COALESCE(rc.profile_name, (SELECT pl.name FROM roast_plans pl WHERE pl.id = rc.plan_id)) AS plan_name,
     (SELECT pl.targets_json FROM roast_plans pl WHERE pl.id = rc.plan_id) AS plan_targets_json,
+    (SELECT pl.milestones_json FROM roast_plans pl WHERE pl.id = rc.plan_id) AS plan_milestones_json,
     rc.plan_id, rc.sheet_source_kind, rc.sheet_source_rows_json, rc.as_roasted_rows_json
   FROM roast_core rc
   JOIN roasts r ON r.id = rc.roast_id
@@ -329,6 +331,7 @@ const toSummary = (row: RoastRow): RoastSummary => {
     profileName: row.saved === 1 ? row.profile_name ?? roastNumber(row.batch) : null,
     planName: row.plan_name ?? null,
     planTargets: targetsOf(row.plan_targets_json),
+    planMilestones: milestonesOf(row.plan_milestones_json),
   };
 };
 

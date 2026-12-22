@@ -78,6 +78,9 @@ describe("planning checkpoints", () => {
     expect([...preCrackSteps([charge, bt(160), window, fc, after, dropAtBT])]).toEqual(["b160", "window"]);
     // A drop by BT before any first crack step is never skipped.
     expect([...preCrackSteps([charge, bt(160), dropAtBT, fc])]).toEqual(["b160"]);
+    // A plan that expects first crack at 190 keeps a 195 step in development: it is not skipped.
+    expect([...preCrackSteps([charge, bt(160), window, bt(195), fc], 190)]).toEqual(["b160", "window"]);
+    expect([...preCrackSteps([charge, bt(160), window, bt(195), fc])]).toEqual(["b160", "window", "b195"]);
   });
 
   it("never crosses a window, hard limit, drop or a mixed cue with unknown order", () => {

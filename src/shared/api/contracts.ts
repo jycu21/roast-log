@@ -2485,6 +2485,8 @@ export const RoastSummarySchema = z.object({
   planName: z.string().nullable().optional(),
   /** The targets of the plan the roast was recorded from; null when it had none. */
   planTargets: PlanTargetsSchema.nullable().optional(),
+  /** Where its plan expected dry end and first crack; the roast's own dry end and first crack BTs are what happened. */
+  planMilestones: PlanMilestonesSchema.nullable().optional(),
 });
 export type RoastSummary = z.infer<typeof RoastSummarySchema>;
 
