@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { RoasterControl, RunSheetRow } from "../../../shared/api/contracts";
 import { diffRunSheet } from "../../../entities/run-sheet/run-sheet";
@@ -34,5 +35,32 @@ describe("the plan's chart by BT", () => {
     expect(screen.getByText("Started from the profile")).toBeInTheDocument();
     expect(screen.getByText("2 changes marked")).toBeInTheDocument();
     expect(screen.getByLabelText("Show the profile")).toBeChecked();
+  });
+
+  it("zooms in on the selected step, moves along BT, and shows it all again", async () => {
+    const user = userEvent.setup();
+    const diff = diffRunSheet(source, plan, columnsOf(controls));
+    const { container } = render(<PlanBtChart rows={plan} sourceRows={source} sourceName="the profile" roast={null} controls={controls}
+      diffs={diff.rows} selected="n" compact={false} />);
+    const bar = within(screen.getByRole("group", { name: "Zoom the chart along BT" }));
+    const ticks = () => [...container.querySelectorAll("svg text")].map((t) => t.textContent).filter((t) => /^\d+$/.test(t ?? ""));
+    expect(bar.getByText("all of BT")).toBeInTheDocument();
+    expect(bar.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+    expect(screen.getByText("CHARGE")).toBeInTheDocument();
+
+    // The chart runs 145–175 °C. The selected step covers 160–170, so zooming in centres on 165, down to the 12 °C least.
+    await user.click(bar.getByRole("button", { name: "Zoom in on the selected step" }));
+    await user.click(bar.getByRole("button", { name: "Zoom in on the selected step" }));
+    expect(bar.getByText("159–171 °C")).toBeInTheDocument();
+    expect(bar.getByRole("button", { name: "Zoom in on the selected step" })).toBeDisabled();
+    expect(screen.queryByText("CHARGE")).not.toBeInTheDocument();
+    expect(ticks().length).toBeGreaterThan(2);
+    expect(ticks().every((t) => Number(t) >= 159 && Number(t) <= 171)).toBe(true);
+
+    await user.click(bar.getByRole("button", { name: "Move to lower BT" }));
+    expect(bar.getByText("155–167 °C")).toBeInTheDocument();
+    await user.click(bar.getByRole("button", { name: "Show all" }));
+    expect(bar.getByText("all of BT")).toBeInTheDocument();
+    expect(screen.getByText("CHARGE")).toBeInTheDocument();
   });
 });

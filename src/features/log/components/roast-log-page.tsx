@@ -151,8 +151,8 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
           <label style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, height: 36, padding: "0 12px", borderRadius: 999, background: "var(--card)", minWidth: 180 }}>
             <SearchIcon size={16} stroke="#5E5C55" weight={1.8} />
             <span className="vh">Search roasts</span>
-            <input ref={searchBox} type="search" placeholder="Lot, note or roast no." value={filters.search} onChange={(event) => filter({ search: event.target.value })}
-              style={{ border: 0, background: "transparent", fontSize: 13, outline: "none", width: "100%", fontFamily: "inherit", color: "var(--ink)" }} />
+            <input ref={searchBox} type="search" className="log-search" placeholder="Lot, note or roast no." value={filters.search} onChange={(event) => filter({ search: event.target.value })}
+              style={{ border: 0, background: "transparent", outline: "none", width: "100%", fontFamily: "inherit", color: "var(--ink)" }} />
           </label>
         </div>
 

@@ -12,8 +12,9 @@ export function ChipSelect({ label, value, options, onChange, picked = value !==
   return (
     <span className="chip" style={{ ...chipBox, position: "relative", ...(picked ? pickedChip : {}) }}>
       {label} · {text}
+      {/* The select is invisible, over the chip. Its 16px stops a phone zooming in when it is tapped. */}
       <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}
-        style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%" }}>
+        style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%", fontSize: 16 }}>
         {options.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
       </select>
     </span>

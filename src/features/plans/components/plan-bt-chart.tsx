@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { RoastRecord, RoasterControl, RunSheetRow } from "../../../shared/api/contracts";
 import { formatSheetTime, type RowDiff } from "../../../entities/run-sheet/run-sheet";
 import { phases, plotSteps, type BtPlaces, type PlottedStep } from "../../../entities/run-sheet/bt-plot";
-import { SettingsByBtChart, type ChartMark } from "../../../entities/run-sheet/settings-by-bt-chart";
+import { btDomain, plotArea, SettingsByBtChart, type ChartMark } from "../../../entities/run-sheet/settings-by-bt-chart";
+import { MIN_SPAN, panBy, pinch, shownOf, viewText, zoomAround, type BtDomain, type BtView } from "../../../entities/run-sheet/bt-zoom";
 
 const shortName = (control: RoasterControl) => control.name.replace(/\s*%$/, "");
 
@@ -45,6 +46,67 @@ export const chartMarks = (diffs: readonly RowDiff[], plotted: readonly PlottedS
     return [{ c: at.c, controlId: first.id, value, label, focus }];
   });
 
+const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 16 16" aria-hidden="true"><path d={d} /></svg>;
+
+/** One gesture on the chart: the view and the fingers (or the mouse) when it started. */
+interface Gesture {
+  view: BtView;
+  points: Map<number, number>;
+}
+
+/**
+ * Zooming the chart along BT. A wide screen has buttons; a mouse drags the
+ * chart sideways to move once it is zoomed in. On a phone two fingers pinch
+ * to zoom and one drags sideways to move; an up or down swipe still scrolls
+ * the page, as the chart lets the browser keep vertical pans.
+ */
+function useBtZoom(domain: BtDomain | null, compact: boolean) {
+  const [view, setView] = useState<BtView | null>(null);
+  const points = useRef(new Map<number, number>());
+  const gesture = useRef<Gesture | null>(null);
+  const area = plotArea(compact);
+  // Where a pointer is along the plot, from 0 at its left edge to 1 at its right.
+  const fractionAt = (clientX: number, box: DOMRect) =>
+    ((clientX - box.left) / box.width * area.width - area.from) / (area.to - area.from);
+  const restart = (shown: BtView) => { gesture.current = points.current.size ? { view: shown, points: new Map(points.current) } : null; };
+
+  if (!domain) return { view: null, handlers: {}, zoomed: false, shown: null, domain: null, setView };
+  const shown = shownOf(view, domain);
+  const zoomed = view !== null && (shown.lo > domain.low + 0.01 || shown.hi < domain.high - 0.01);
+  const handlers = {
+    onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === "mouse" && (event.button !== 0 || !zoomed)) return;
+      // Keeps a drag going when the pointer leaves the chart. A pointer the browser no longer knows refuses it.
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* the gesture still works inside the chart */ }
+      points.current.set(event.pointerId, event.clientX);
+      restart(shown);
+    },
+    onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => {
+      const start = gesture.current;
+      if (!start || !points.current.has(event.pointerId)) return;
+      points.current.set(event.pointerId, event.clientX);
+      const box = event.currentTarget.getBoundingClientRect();
+      const ids = [...points.current.keys()].filter((id) => start.points.has(id));
+      const span = start.view.hi - start.view.lo;
+      if (ids.length === 1) {
+        // One finger or the mouse: drag along BT, only once zoomed in.
+        const id = ids[0]!;
+        const moved = (points.current.get(id)! - start.points.get(id)!) / box.width * area.width / (area.to - area.from);
+        if (start.view.lo > domain.low + 0.01 || start.view.hi < domain.high - 0.01) setView(panBy(start.view, domain, -moved * span));
+      } else if (ids.length >= 2) {
+        const [a, b] = ids as [number, number];
+        const apart0 = Math.abs(start.points.get(a)! - start.points.get(b)!), apart1 = Math.abs(points.current.get(a)! - points.current.get(b)!);
+        if (apart0 < 8 || apart1 < 8) return;
+        const at = start.view.lo + fractionAt((start.points.get(a)! + start.points.get(b)!) / 2, box) * span;
+        setView(pinch(start.view, domain, at, apart0, apart1, fractionAt((points.current.get(a)! + points.current.get(b)!) / 2, box)));
+      }
+    },
+    onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => { points.current.delete(event.pointerId); restart(shown); },
+    onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => { points.current.delete(event.pointerId); restart(shown); },
+  };
+  return { view: zoomed ? shown : null, handlers, zoomed, shown, domain, setView };
+}
+
 /**
  * Machine settings by BT for the plan: the plan as solid lines over the sheet
  * it started from, dashed, with a dot at each change. Phases, TP, dry end,
@@ -82,17 +144,20 @@ export function PlanBtChart({ rows, sourceRows, sourceName, roast, controls, dif
   const places = placesOf(roast);
   const plan = plotSteps(rows, ids, places);
   const source = sourceRows ? plotSteps(sourceRows, ids, places) : null;
-  if (!plan || plan.steps.length < 2 || controls.length === 0) return null;
-
-  const parts = roast ? phases(roast.dryEndSeconds, roast.firstCrackSeconds, roast.dropSeconds) : [];
-  const btPhases = !!roast && parts.length === 3 && roast.dryEndTempC != null && roast.firstCrackTempC != null && roast.dropTempC != null
-    && roast.dryEndTempC < roast.firstCrackTempC && roast.firstCrackTempC < roast.dropTempC;
+  const drawn = !!plan && plan.steps.length >= 2 && controls.length > 0;
   const moments = roast ? [
     { label: "TP", seconds: roast.turningPointSeconds ?? null, c: roast.turningPointTempC ?? null },
     { label: "DRY END", seconds: roast.dryEndSeconds, c: roast.dryEndTempC ?? null },
     { label: "FC", seconds: roast.firstCrackSeconds, c: roast.firstCrackTempC ?? null },
     { label: "DROP", seconds: roast.dropSeconds, c: roast.dropTempC ?? null },
   ] : [];
+  const compare = showSource && source ? source.steps : undefined;
+  const zoom = useBtZoom(drawn ? btDomain(plan!.steps, compare, moments) : null, compact);
+  if (!plan || !drawn) return null;
+
+  const parts = roast ? phases(roast.dryEndSeconds, roast.firstCrackSeconds, roast.dropSeconds) : [];
+  const btPhases = !!roast && parts.length === 3 && roast.dryEndTempC != null && roast.firstCrackTempC != null && roast.dropTempC != null
+    && roast.dryEndTempC < roast.firstCrackTempC && roast.firstCrackTempC < roast.dropTempC;
   const marks = chartMarks(diffs, plan.steps, controls, selected);
   const at = plan.steps.findIndex((s) => s.id === selected);
   const shade = at < 0 ? null : { from: plan.steps[at]!.c, to: plan.steps[at + 1]?.c ?? null };
@@ -106,10 +171,31 @@ export function PlanBtChart({ rows, sourceRows, sourceName, roast, controls, dif
       {count > 0 && !compact && <span><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="var(--neon)" stroke="#161512" strokeWidth="1.5" /></svg>{changes}</span>}
     </div>
   );
+  // + zooms in on the selected step when one is drawn, else on the middle of the view.
+  const shown = zoom.shown!;
+  const centre = shade?.from != null ? (shade.to == null ? shade.from : (shade.from + shade.to) / 2) : (shown.lo + shown.hi) / 2;
+  const domain = zoom.domain!;
+  const span = shown.hi - shown.lo;
+  const zoomBar = !compact && (
+    <div className="plan-zoom" role="group" aria-label="Zoom the chart along BT">
+      <span className="plan-note" aria-live="polite">Showing <strong>{zoom.zoomed ? viewText(shown) : "all of BT"}</strong></span>
+      <button type="button" className="btn2" aria-label="Move to lower BT" disabled={!zoom.zoomed || shown.lo <= domain.low + 0.01}
+        onClick={() => zoom.setView(panBy(zoom.view, domain, -span / 3))}><Icon d="M10 3L5 8l5 5" /></button>
+      <button type="button" className="btn2" aria-label="Move to higher BT" disabled={!zoom.zoomed || shown.hi >= domain.high - 0.01}
+        onClick={() => zoom.setView(panBy(zoom.view, domain, span / 3))}><Icon d="M6 3l5 5-5 5" /></button>
+      <button type="button" className="btn2" aria-label="Zoom out" disabled={!zoom.zoomed}
+        onClick={() => zoom.setView(zoomAround(zoom.view, domain, 1.6, (shown.lo + shown.hi) / 2))}><Icon d="M3 8h10" /></button>
+      <button type="button" className="btn2" aria-label={shade?.from != null ? "Zoom in on the selected step" : "Zoom in"} disabled={span <= MIN_SPAN + 0.01}
+        onClick={() => zoom.setView(zoomAround(zoom.view, domain, 1 / 1.6, centre))}><Icon d="M3 8h10M8 3v10" /></button>
+      <button type="button" className="btn2" disabled={!zoom.zoomed} onClick={() => zoom.setView(null)}>Show all</button>
+    </div>
+  );
   const toggles = (
     <>
       {source && sourceName && <label className="plan-chart-check"><input type="checkbox" checked={showSource} onChange={(event) => setShowSource(event.target.checked)} /> Show {sourceName}</label>}
-      {compact && count > 0 && <span className="plan-note">{changes}</span>}
+      {compact && zoom.zoomed && <span className="plan-note"><strong>{viewText(shown)}</strong></span>}
+      {compact && zoom.zoomed && <button type="button" className="plan-link" onClick={() => zoom.setView(null)}>Show all</button>}
+      {compact && !zoom.zoomed && count > 0 && <span className="plan-note">{changes}</span>}
       {compact && <button type="button" className="plan-link" onClick={() => setOpen(false)}>Hide chart</button>}
     </>
   );
@@ -130,9 +216,12 @@ export function PlanBtChart({ rows, sourceRows, sourceName, roast, controls, dif
         <div className="plan-chart-hd">
           {!compact && <h3>Machine settings by BT</h3>}
           {legend}
+          {zoomBar}
         </div>
-        <SettingsByBtChart controls={controls} steps={plan.steps} chargeC={null} phases={btPhases ? parts : []} moments={moments}
-          compare={showSource && source ? source.steps : undefined} marks={marks} selected={shade} compact={compact} />
+        <div className={zoom.zoomed ? "plan-chart-zoom zoomed" : "plan-chart-zoom"} {...zoom.handlers}>
+          <SettingsByBtChart controls={controls} steps={plan.steps} chargeC={null} phases={btPhases ? parts : []} moments={moments}
+            compare={compare} marks={marks} selected={shade} compact={compact} view={zoom.view} />
+        </div>
         <div className="plan-chart-ft">
           {!compact && <span className="plan-note">{note}</span>}
           {toggles}

@@ -46,6 +46,8 @@ small.te-more { line-height: 1.4; padding-bottom: 6px; }
 .te-p { flex: 0 0 auto; }
 .te .te-p input.in { width: 4rem; }
 .te .in { box-sizing: border-box; height: 44px; padding: 0 6px; font-size: 15px; width: 100%; min-width: 0; }
+/* No field under 16px on a touch screen: it zooms in when tapped. */
+@media (max-width: 767px), (pointer: coarse) { .te .in { font-size: 16px; } }
 .te input[type="number"] { appearance: textfield; -moz-appearance: textfield; text-align: center; }
 .te input[type="number"]::-webkit-inner-spin-button, .te input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 /* A blank setting shows what it holds: grey italic, readable, never mistaken for a typed value. */
