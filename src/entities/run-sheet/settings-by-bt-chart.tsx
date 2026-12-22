@@ -2,7 +2,7 @@ import { useId } from "react";
 import type { RoasterControl } from "../../shared/api/contracts";
 import { formatClock } from "./run-sheet";
 import { bandLabel, bandsOf, bandY as y } from "./setting-bands";
-import { phaseLabel, type BtStep, type Phase } from "./bt-plot";
+import { phaseLabel, type BandPhase, type BtStep } from "./bt-plot";
 import { shownOf, type BtDomain, type BtView } from "./bt-zoom";
 
 const PHASE_COLOUR = { Drying: "var(--phase-drying)", Maillard: "var(--phase-maillard)", Dev: "var(--phase-development)" } as const;
@@ -74,8 +74,8 @@ export function SettingsByBtChart({
   steps: readonly BtStep[];
   chargeC: number | null;
   moments: readonly BtMoment[];
-  /** Drying, Maillard and development; drawn along BT when dry end, first crack and drop each have a BT. */
-  phases?: readonly Phase[];
+  /** Drying, Maillard and development; drawn along BT when dry end and first crack have a BT, up to drop or the last step. */
+  phases?: readonly BandPhase[];
   /** The sheet the plan started from, drawn dashed under it. */
   compare?: readonly BtStep[];
   marks?: readonly ChartMark[];
@@ -104,7 +104,7 @@ export function SettingsByBtChart({
   const end = x(drop ?? Math.max(...rising, low) + 3);
   // Each phase spans the BT it ran across, so its edges meet the dry end, first crack and drop lines below.
   const at = (label: string) => moments.find((m) => m.label === label)?.c ?? null;
-  const edges = [at("DRY END"), at("FC"), drop];
+  const edges = [at("DRY END"), at("FC"), drop ?? Math.max(...rising, low) + 3];
   const band = phases.length === 3 && edges.every((c) => c !== null) && edges[0]! < edges[1]! && edges[1]! < edges[2]!
     ? phases.map((phase, i) => ({ phase, from: i === 0 ? LEFT : x(edges[i - 1]!), to: x(edges[i]!) })) : null;
   const TOP = band ? BAND + (compact ? 22 : 40) : compact ? 14 : 20;

@@ -2190,8 +2190,21 @@ export const PlanTargetsSchema = z.object({
 });
 export type PlanTargets = z.infer<typeof PlanTargetsSchema>;
 
+/**
+ * The rising BT where the plan expects dry end (colour change) and the start
+ * of first crack, like Artisan's phase limits. They divide the run sheet into
+ * drying, Maillard and development. A missing one is not set.
+ */
+export const PlanMilestonesSchema = z.object({
+  dryEndC: z.number().int().min(1).max(299).optional(),
+  firstCrackC: z.number().int().min(1).max(299).optional(),
+}).refine((m) => m.dryEndC === undefined || m.firstCrackC === undefined || m.dryEndC < m.firstCrackC,
+  { message: "Dry end comes before first crack.", path: ["firstCrackC"] });
+export type PlanMilestones = z.infer<typeof PlanMilestonesSchema>;
+
 const PlanFieldsObjectSchema = z.object({
   targets: PlanTargetsSchema.optional(),
+  milestones: PlanMilestonesSchema.optional(),
   sheet: SheetContextSchema.optional(),
   revision: Revision.optional(),
   lotId: z.string().min(1),

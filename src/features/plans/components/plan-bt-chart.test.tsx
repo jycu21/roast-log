@@ -37,6 +37,15 @@ describe("the plan's chart by BT", () => {
     expect(screen.getByLabelText("Show the profile")).toBeChecked();
   });
 
+  it("divides the phases where the plan expects dry end and first crack", () => {
+    const diff = diffRunSheet(source, plan, columnsOf(controls));
+    const { container } = render(<PlanBtChart rows={plan} sourceRows={source} sourceName="the profile" roast={null} expected={{ dryEnd: 155, firstCrack: 165 }}
+      controls={controls} diffs={diff.rows} selected={null} compact={false} />);
+    const words = [...container.querySelectorAll("text")].map((t) => t.textContent);
+    expect(words).toEqual(expect.arrayContaining(["DRY END", "FC", "Drying", "Maillard"]));
+    expect(screen.getByText(/Dry end and first crack are where you expect them\./)).toBeInTheDocument();
+  });
+
   it("zooms in on the selected step, moves along BT, and shows it all again", async () => {
     const user = userEvent.setup();
     const diff = diffRunSheet(source, plan, columnsOf(controls));

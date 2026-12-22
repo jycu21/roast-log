@@ -1065,3 +1065,54 @@ it("moves a step by typing its BT, adds one halfway with +, and refuses a BT alr
   await user.click(screen.getByRole("button", { name: "Edit Rising BT 168 °C" }));
   expect(within(screen.getByRole("dialog")).queryByLabelText("Watch for")).toBeNull();
 });
+
+it("divides a BT sheet at the expected dry end and first crack, and saves them with the steps' phases", async () => {
+  const user = userEvent.setup();
+  const { lot } = await setUp();
+  const { router } = renderApp(`/plans/new?lotId=${lot.id}`);
+  await user.click(await screen.findByRole("radio", { name: /Blank sheet/ }));
+  await user.type(screen.getByLabelText("Charge BT · °C"), "201");
+  await user.selectOptions(screen.getByLabelText("Temperature guides"), "none");
+  await user.click(screen.getByRole("button", { name: "Add charge settings" }));
+  let dialog = within(screen.getByRole("dialog"));
+  await user.type(dialog.getByLabelText("Heat %"), "70");
+  await user.type(dialog.getByLabelText("Air %"), "40");
+  await user.type(dialog.getByLabelText("Drum rpm"), "60");
+  await user.click(dialog.getByRole("button", { name: "Add step" }));
+  for (const [c, stage] of [["150", "Drying"], ["160", "Drying"], ["170", "Maillard"], ["205", ""]] as const) {
+    await user.click(screen.getByRole("button", { name: "+ Add step" }));
+    dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText("Rising BT · °C"), c);
+    if (stage) await user.type(dialog.getByLabelText("Stage"), stage);
+    await user.click(dialog.getByRole("button", { name: "Add step" }));
+  }
+  const names = () => within(screen.getByRole("list", { name: "Run sheet" })).getAllByRole("listitem")
+    .map((li) => li.getAttribute("aria-label")).filter((n) => n && !n.startsWith("Guide"));
+  // Nothing is expected yet: dry end sits where the Maillard stage starts.
+  expect(names()).toEqual(["Step 1 · Charge", "Step 2 · Rising BT 150 °C", "Step 3 · Rising BT 160 °C",
+    "Maillard starts at dry end", "Step 4 · Rising BT 170 °C", "Step 5 · Rising BT 205 °C", "Development starts at first crack"]);
+  expect(screen.getAllByText("Type the BT where you expect it")).toHaveLength(2);
+
+  const dry = screen.getByRole("textbox", { name: "Expected dry end BT, °C" });
+  await user.type(dry, "158{Enter}");
+  const crack = screen.getByRole("textbox", { name: "Expected first crack BT, °C" });
+  await user.type(crack, "201{Enter}");
+  expect(names()).toEqual(["Step 1 · Charge", "Step 2 · Rising BT 150 °C", "Maillard starts at dry end", "Step 3 · Rising BT 160 °C",
+    "Step 4 · Rising BT 170 °C", "Development starts at first crack", "Step 5 · Rising BT 205 °C"]);
+  // First crack cannot come before dry end.
+  await user.clear(crack);
+  await user.type(crack, "150{Enter}");
+  expect(screen.getByText("First crack comes after dry end, at 158 °C.")).toBeInTheDocument();
+  expect(crack).toHaveValue("201");
+
+  await user.click(screen.getByRole("button", { name: "Save plan" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/green-lots/${lot.id}`));
+  const link = await screen.findByRole("link", { name: "Edit plan" });
+  const saved = await call<Plan>("GET", "/api" + link.getAttribute("href"));
+  expect(saved.milestones).toEqual({ dryEndC: 158, firstCrackC: 201 });
+  // The 160 step was typed as Drying; it now sits in Maillard, and is saved so.
+  expect(saved.rows.map((r) => r.stage)).toEqual(["", "Drying", "Maillard", "Maillard", ""]);
+
+  await user.click(link);
+  expect(await screen.findByRole("textbox", { name: "Expected dry end BT, °C" })).toHaveValue("158");
+});

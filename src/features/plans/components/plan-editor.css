@@ -154,6 +154,20 @@
 .plan-stage.opens { display: flex; grid-column: 1 / -1; align-items: center; gap: 8px; padding-top: 4px; font-family: "Geist Mono", ui-monospace, monospace;
   font-size: 11px; font-weight: 500; text-transform: uppercase; color: var(--muted); }
 .plan-stage.opens::before { content: ""; width: 10px; height: 10px; background: var(--stage); }
+/* Dry end and first crack divide the sheet into its phases: a band holding the BT where each is expected, in line with the steps' BTs. */
+.plan-div { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 2px 6px; align-items: center; margin: 8px -8px 0; padding: 8px 8px 10px;
+  background: color-mix(in srgb, var(--stage) 20%, var(--card)); border-top: 2px solid var(--ink); }
+.plan-div-hd { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding-bottom: 4px; font-size: 13px; }
+.plan-div-hd::before { content: ""; flex: none; width: 10px; height: 10px; background: var(--stage); }
+.plan-div-phase { font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; font-weight: 500; text-transform: uppercase; }
+.plan-div-bt { grid-row: 2 / span 2; display: flex; align-items: center; gap: 3px; font-size: 15px; font-weight: 600; }
+.plan-div-in { border: 2px solid var(--ink); }
+.plan-div-ro { min-width: 44px; text-align: center; }
+.plan-div-what { display: flex; flex-direction: column; gap: 1px; padding-left: 6px; font-size: 14px; line-height: 1.25; }
+.plan-div-what strong { font-weight: 600; }
+.plan-div-what > span { font-size: 12px; color: var(--muted); }
+.plan-div-note { grid-column: 2; padding-left: 6px; font-size: 12px; line-height: 1.3; color: var(--muted); }
+.plan-div-note:empty { display: none; }
 .plan-empty { display: grid; gap: 10px; justify-items: start; padding: 20px 16px; border: 1px dashed var(--line); }
 .plan-empty p { margin: 0; max-width: 56ch; }
 .plan-empty-title { font-size: 20px; font-weight: 500; }
@@ -224,6 +238,13 @@ body:has(.plan-dialog-back) { overflow: hidden; }
   .plan-step.tp { border-top: 0; border-left: 1px solid var(--ink); }
   .plan-step.fc { border-top: 0; border-left: 2px solid var(--ink); }
   .plan-step.drop { border-top: 0; border-bottom: 0; border-left: 2px solid var(--ink); }
+  .plan-div { display: flex; flex-direction: column; align-items: stretch; flex: 0 0 132px; gap: 0; margin: 0; padding: 0 0 4px; border-top: 0; border-left: 2px solid var(--ink); }
+  .plan-div-hd { height: 22px; padding: 3px 12px 0; border-top: 4px solid var(--stage); }
+  .plan-div-hd::before, .plan-div-at, .plan-div-here { display: none; }
+  .plan-div-phase { font-size: 10px; }
+  .plan-div-bt { justify-content: center; height: 46px; margin: 3px 8px; font-size: 13px; }
+  .plan-div-what, .plan-div-note { height: 52px; margin: 3px 12px; padding: 0; justify-content: center; font-size: 12px; line-height: 1.3; }
+  .plan-div-note, .plan-div-note:empty { display: flex; align-items: center; }
   .plan-gap { display: flex; align-items: center; justify-content: center; flex: none; padding: 26px 6px 0; border-bottom: 0;
     border-left: 1px dashed var(--line); border-right: 1px dashed var(--line); writing-mode: vertical-rl; white-space: nowrap; }
 }
@@ -259,6 +280,7 @@ body:has(.plan-dialog-back) { overflow: hidden; }
 }
 @media (max-width: 365px) {
   .plan-steps-head, .plan-step { grid-template-columns: 70px repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
+  .plan-div { grid-template-columns: 70px minmax(0, 1fr); gap: 2px 4px; }
   .plan-bt { width: 46px; }
   .plan-edit { width: 26px; }
   .plan-dialog-back { padding: 8px; }

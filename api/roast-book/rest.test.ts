@@ -126,6 +126,16 @@ describe("plans", () => {
     expect((await record(lot, roaster, null)).planTargets).toBeNull();
   });
 
+  it("keeps where the plan expects dry end and first crack", async () => {
+    const { lot, roaster } = await setUp();
+    const plan = (await call<Plan>("POST", "/api/plans", { ...planOf(lot, roaster), milestones: { dryEndC: 165, firstCrackC: 201 } })).body;
+    expect(plan.milestones).toEqual({ dryEndC: 165, firstCrackC: 201 });
+    expect((await call<Plan>("PUT", `/api/plans/${plan.id}`, { ...planOf(lot, roaster), milestones: { dryEndC: 160 } })).body.milestones)
+      .toEqual({ dryEndC: 160 });
+    expect((await call("PUT", `/api/plans/${plan.id}`, { ...planOf(lot, roaster), milestones: { dryEndC: 205, firstCrackC: 201 } })).status).toBe(400);
+    expect((await call<Plan>("PUT", `/api/plans/${plan.id}`, planOf(lot, roaster))).body.milestones).toBeUndefined();
+  });
+
   it("keeps the plan as it was when the roast differed from it", async () => {
     const { lot, roaster } = await setUp();
     const plan = (await call<Plan>("POST", "/api/plans", planOf(lot, roaster))).body;

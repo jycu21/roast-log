@@ -1,21 +1,25 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { RoastRecord, RoasterControl, RunSheetRow } from "../../../shared/api/contracts";
 import { formatSheetTime, type RowDiff } from "../../../entities/run-sheet/run-sheet";
-import { phases, plotSteps, type BtPlaces, type PlottedStep } from "../../../entities/run-sheet/bt-plot";
+import { phases, plotSteps, type BandPhase, type BtPlaces, type PlottedStep } from "../../../entities/run-sheet/bt-plot";
+import type { Expected } from "../lib/milestones";
 import { btDomain, plotArea, SettingsByBtChart, type ChartMark } from "../../../entities/run-sheet/settings-by-bt-chart";
 import { MIN_SPAN, panBy, pinch, shownOf, viewText, zoomAround, type BtDomain, type BtView } from "../../../entities/run-sheet/bt-zoom";
 
 const shortName = (control: RoasterControl) => control.name.replace(/\s*%$/, "");
 
-/** Where TP, dry end, first crack and drop sit along BT, from the roast the plan started from. */
-export const placesOf = (roast: RoastRecord | null): BtPlaces => ({
-  turn: roast?.turningPointTempC ?? null, dryEnd: roast?.dryEndTempC ?? null,
-  firstCrack: roast?.firstCrackTempC ?? null, drop: roast?.dropTempC ?? null,
+/**
+ * Where TP, dry end, first crack and drop sit along BT: dry end and first
+ * crack where the plan expects them, the rest from the roast it started from.
+ */
+export const placesOf = (roast: RoastRecord | null, expected?: Expected): BtPlaces => ({
+  turn: roast?.turningPointTempC ?? null, dryEnd: expected ? expected.dryEnd : roast?.dryEndTempC ?? null,
+  firstCrack: expected ? expected.firstCrack : roast?.firstCrackTempC ?? null, drop: roast?.dropTempC ?? null,
 });
 
 /** Whether the plan can be drawn along BT: at least one step past charge on the line, and at most two left off. */
-export const drawsByBt = (rows: readonly RunSheetRow[], controls: readonly RoasterControl[], roast: RoastRecord | null): boolean => {
-  const plot = plotSteps(rows, controls.map((c) => c.id), placesOf(roast));
+export const drawsByBt = (rows: readonly RunSheetRow[], controls: readonly RoasterControl[], roast: RoastRecord | null, expected?: Expected): boolean => {
+  const plot = plotSteps(rows, controls.map((c) => c.id), placesOf(roast, expected));
   return !!plot && plot.steps.length >= 2 && plot.skipped <= 2;
 };
 
@@ -114,12 +118,14 @@ function useBtZoom(domain: BtDomain | null, compact: boolean) {
  * profile, the roast it was saved from). On a phone the chart is compact and
  * pinned above the steps while they scroll, and can be hidden.
  */
-export function PlanBtChart({ rows, sourceRows, sourceName, roast, controls, diffs, selected, compact }: {
+export function PlanBtChart({ rows, sourceRows, sourceName, roast, expected, controls, diffs, selected, compact }: {
   rows: readonly RunSheetRow[];
   /** The starting sheet; null for a blank start, which draws only the plan. */
   sourceRows: readonly RunSheetRow[] | null;
   sourceName: string | null;
   roast: RoastRecord | null;
+  /** Where the plan expects dry end and first crack; the phases divide there. */
+  expected?: Expected;
   controls: readonly RoasterControl[];
   diffs: readonly RowDiff[];
   selected: string | null;
@@ -141,23 +147,29 @@ export function PlanBtChart({ rows, sourceRows, sourceName, roast, controls, dif
   }, [compact]);
 
   const ids = controls.map((c) => c.id);
-  const places = placesOf(roast);
+  const places = placesOf(roast, expected);
+  // A marker keeps the roast's time only where the plan expects it at the BT the roast reached it.
+  const same = (c: number | null, was: number | null | undefined) => c !== null && was != null && Math.round(was) === c;
+  const dry = expected ? expected.dryEnd : roast?.dryEndTempC ?? null;
+  const crack = expected ? expected.firstCrack : roast?.firstCrackTempC ?? null;
+  const asRoasted = same(dry, roast?.dryEndTempC) && same(crack, roast?.firstCrackTempC);
   const plan = plotSteps(rows, ids, places);
   const source = sourceRows ? plotSteps(sourceRows, ids, places) : null;
   const drawn = !!plan && plan.steps.length >= 2 && controls.length > 0;
   const moments = roast ? [
     { label: "TP", seconds: roast.turningPointSeconds ?? null, c: roast.turningPointTempC ?? null },
-    { label: "DRY END", seconds: roast.dryEndSeconds, c: roast.dryEndTempC ?? null },
-    { label: "FC", seconds: roast.firstCrackSeconds, c: roast.firstCrackTempC ?? null },
+    { label: "DRY END", seconds: same(dry, roast.dryEndTempC) ? roast.dryEndSeconds : null, c: dry },
+    { label: "FC", seconds: same(crack, roast.firstCrackTempC) ? roast.firstCrackSeconds : null, c: crack },
     { label: "DROP", seconds: roast.dropSeconds, c: roast.dropTempC ?? null },
-  ] : [];
+  ] : [{ label: "DRY END", seconds: null, c: dry }, { label: "FC", seconds: null, c: crack }];
   const compare = showSource && source ? source.steps : undefined;
   const zoom = useBtZoom(drawn ? btDomain(plan!.steps, compare, moments) : null, compact);
   if (!plan || !drawn) return null;
 
-  const parts = roast ? phases(roast.dryEndSeconds, roast.firstCrackSeconds, roast.dropSeconds) : [];
-  const btPhases = !!roast && parts.length === 3 && roast.dryEndTempC != null && roast.firstCrackTempC != null && roast.dropTempC != null
-    && roast.dryEndTempC < roast.firstCrackTempC && roast.firstCrackTempC < roast.dropTempC;
+  // The phases divide where dry end and first crack are expected. They carry the roast's times while those are where it reached them.
+  const timed = roast && asRoasted ? phases(roast.dryEndSeconds, roast.firstCrackSeconds, roast.dropSeconds) : [];
+  const parts: BandPhase[] = dry === null || crack === null ? []
+    : timed.length === 3 ? timed : [{ name: "Drying", seconds: null }, { name: "Maillard", seconds: null }, { name: "Dev", seconds: null }];
   const marks = chartMarks(diffs, plan.steps, controls, selected);
   const at = plan.steps.findIndex((s) => s.id === selected);
   const shade = at < 0 ? null : { from: plan.steps[at]!.c, to: plan.steps[at + 1]?.c ?? null };
@@ -201,7 +213,8 @@ export function PlanBtChart({ rows, sourceRows, sourceName, roast, controls, dif
   );
   const note = [
     "Along BT, not time.",
-    roast ? `Phases and markers come from ${roast.number}.` : "",
+    dry !== null || crack !== null ? "Dry end and first crack are where you expect them." : "",
+    roast ? `${dry !== null || crack !== null ? "TP and drop" : "Phases and markers"} come from ${roast.number}.` : "",
     plan.skipped > 0 ? `${plan.skipped} ${plan.skipped === 1 ? "step starts" : "steps start"} at a time, not a BT, so ${plan.skipped === 1 ? "it isn't" : "they aren't"} drawn.` : "",
   ].filter(Boolean).join(" ");
 
@@ -219,7 +232,7 @@ export function PlanBtChart({ rows, sourceRows, sourceName, roast, controls, dif
           {zoomBar}
         </div>
         <div className={zoom.zoomed ? "plan-chart-zoom zoomed" : "plan-chart-zoom"} {...zoom.handlers}>
-          <SettingsByBtChart controls={controls} steps={plan.steps} chargeC={null} phases={btPhases ? parts : []} moments={moments}
+          <SettingsByBtChart controls={controls} steps={plan.steps} chargeC={null} phases={parts} moments={moments}
             compare={compare} marks={marks} selected={shade} compact={compact} view={zoom.view} />
         </div>
         <div className="plan-chart-ft">

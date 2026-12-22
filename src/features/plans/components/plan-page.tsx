@@ -27,6 +27,7 @@ import { PHONE, useMediaQuery } from "../../../shared/ui/use-media-query";
 import { PlanSteps } from "./plan-steps";
 import { StepDialog, type StepTarget } from "./step-dialog";
 import { AdjustRange, TargetsCard, parseTargets, targetTextOf } from "./plan-targets";
+import { expectedIssue, milestonesOf, withPhaseStages, type Expected } from "../lib/milestones";
 
 export type PlanTarget =
   | { kind: "new"; lotId: string; grams?: number; roasterId?: string }
@@ -153,6 +154,9 @@ function PlanEditor({
   const [label, setLabel] = useState(plan?.sheet?.objective?.label ?? "");
   const [limit, setLimit] = useState(plan?.sheet?.maxDropC?.toString() ?? "");
   const [targetText, setTargetText] = useState(() => targetTextOf(plan?.targets));
+  // Expected dry end and first crack BTs as set on this plan. One not set here follows the roast the sheet starts from.
+  const [expectedSet, setExpectedSet] = useState<Partial<Expected>>(() => plan?.milestones
+    ? { dryEnd: plan.milestones.dryEndC ?? null, firstCrack: plan.milestones.firstCrackC ?? null } : {});
   const [reviewed, setReviewed] = useState(false);
   const [checkpoints, setCheckpoints] = useState<CheckpointGrid | undefined>(() => plan ? plan.sheet?.checkpoints : defaultGrid(initialRoaster));
   const [gridChosen, setGridChosen] = useState(!!plan?.sheet?.checkpoints);
@@ -180,7 +184,7 @@ function PlanEditor({
   }), []);
   // Everything a save would send, as loaded. Unsaved means it differs from this, not from the starting sheet.
   const snapshotOf = () => JSON.stringify([roasterId, weight.trim(), slot, limit.trim(), objectiveKey, label, notes, experimental, dayText.trim(),
-    checkpoints ?? null, gridChosen, start.kind, start.roastId, start.rows, charge.trim(), rows, targetText]);
+    checkpoints ?? null, gridChosen, start.kind, start.roastId, start.rows, charge.trim(), rows, targetText, expectedSet]);
   const [loaded] = useState(snapshotOf);
   // The sheet as it is now, for a roast fetched while the user keeps editing.
   const latest = useRef({ rows, charge });
@@ -200,6 +204,17 @@ function PlanEditor({
     api.roastRecord(sourceRoastId).then((record) => { if (live) setSourceRoast(record); }, () => { if (live) setSourceRoast(null); });
     return () => { live = false; };
   }, [sourceRoastId]);
+  const reachedC = (c: number | null | undefined) => (c == null ? null : Math.round(c));
+  const reached: Expected = { dryEnd: reachedC(sourceRoast?.dryEndTempC), firstCrack: reachedC(sourceRoast?.firstCrackTempC) };
+  const expected: Expected = {
+    dryEnd: expectedSet.dryEnd !== undefined ? expectedSet.dryEnd : reached.dryEnd,
+    firstCrack: expectedSet.firstCrack !== undefined ? expectedSet.firstCrack : reached.firstCrack,
+  };
+  const setExpected = (which: keyof Expected, c: number | null) => {
+    const issue = c === null ? null : expectedIssue(which, c, expected);
+    if (issue === null) setExpectedSet((was) => ({ ...was, [which]: c }));
+    return issue;
+  };
   const differentMachine = !!selectedRoast && selectedRoast.roasterId !== roasterId;
   const selectedSlot = roaster.sizes.find(s => s.slotId === slot);
   const stale = plan?.sheet && plan.sheet.configRevision !== roaster.configRevision;
@@ -230,7 +245,7 @@ function PlanEditor({
   const preFC = preCrackSteps(projection.rows);
   const currentPreset = presetKey(presets, checkpoints);
   // A plan whose steps start at a BT draws along BT, over the sheet it started from. One that runs on time keeps the step chart.
-  const byBt = drawsByBt(rows, roaster.controls, sourceRoast);
+  const byBt = drawsByBt(rows, roaster.controls, sourceRoast, expected);
   const customPending = custom.open && (checkpoints === undefined || custom.pattern !== checkpoints.pattern
     || wholeC(custom.startC) !== checkpoints.startC || wholeC(custom.endC) !== checkpoints.endC);
   const dirty = snapshotOf() !== loaded;
@@ -416,8 +431,8 @@ function PlanEditor({
     const fields: PlanFields = {
       sheet: typed ? sheetContext() : undefined,
       lotId: lot.id, roasterId: roaster.id, grams, plannedFor: day ?? null, sourceKind: start.kind,
-      sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: chargeC ?? null, rows,
-      targets: parseTargets(targetText).targets,
+      sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: chargeC ?? null, rows: byBt ? withPhaseStages(rows, expected) : rows,
+      targets: parseTargets(targetText).targets, milestones: milestonesOf(expected),
     };
     setSaving(true);
     try {
@@ -433,7 +448,8 @@ function PlanEditor({
   const draft: Plan = {
     ...(plan ?? { id: "draft", roastId: null, updatedAt: "" }),
     lotId: lot.id, roasterId: roaster.id, grams: grams ?? 0, plannedFor: day ?? null, sourceKind: start.kind,
-    sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: parseCharge(charge) ?? null, rows,
+    sourceRoastId: start.roastId, sourceRows: start.rows, chargeC: parseCharge(charge) ?? null, rows: byBt ? withPhaseStages(rows, expected) : rows,
+    milestones: milestonesOf(expected),
     sheet: { ...sheetContext(), machine: snapshotMachine(roaster) },
     revision: plan?.revision,
   };
@@ -497,7 +513,7 @@ function PlanEditor({
         ? <CompactSheet plan={plan} lot={lotTitle(lot)} roaster={roasters.find((r) => r.id === plan.roasterId) ?? roaster} close={() => setView(false)} />
         : <CompactSheet plan={draft} lot={lotTitle(lot)} roaster={roaster} unsaved checks={checks} close={() => setView(false)} />)}
       {confirm && <ConfirmDialog confirm={confirm} close={() => setConfirm(null)} />}
-      {stepTarget && <StepDialog target={stepTarget} rows={rows} controls={roaster.controls} probe={probe} maxDropC={maxDropC} machine={roaster.name}
+      {stepTarget && <StepDialog target={stepTarget} rows={rows} controls={roaster.controls} probe={probe} maxDropC={maxDropC} dryEndC={expected.dryEnd} machine={roaster.name}
         close={() => setStepTarget(null)}
         apply={(next, id) => { setRows(next); setSelected(id || null); setStepTarget(null); }} />}
       {error ? <p role="alert" className="plan-msg bad">{error}</p> : null}
@@ -689,7 +705,7 @@ function PlanEditor({
             </div>
           )}
           {byBt && guidesCustom}
-          {byBt && <PlanBtChart rows={rows} sourceRows={start.kind === "BLANK" ? null : start.rows} sourceName={word} roast={sourceRoast}
+          {byBt && <PlanBtChart rows={rows} sourceRows={start.kind === "BLANK" ? null : start.rows} sourceName={word} roast={sourceRoast} expected={expected}
             controls={roaster.controls} diffs={diff?.rows ?? []} selected={selected} compact={phone} />}
           {!locked && rows.some((r) => r.time.kind === "BT") && (
             <AdjustRange rows={rows} controls={roaster.controls} apply={(next) => { freshSheet(); setRows([...next]); setError(null); }} />
@@ -715,6 +731,7 @@ function PlanEditor({
             {!phone && <p className="plan-note">Type a step's BT to move it; ✎ opens its stage and targets. Hover a step for its × and the + before it. TP is the turning point. FC+ counts from first crack. Grey values are kept from the step before.</p>}
             <PlanSteps key={sheetKey} projection={projection} controls={roaster.controls} roasterId={roaster.id} probe={probe} diffs={diff?.rows} hidden={hidden}
               upper={maxDropC ?? sourceRoast?.dropTempC ?? null} notify={setStepMsg}
+              expected={byBt ? expected : undefined} reached={reached} from={sourceRoast?.number ?? null} setExpected={locked ? undefined : setExpected}
               selected={selected} select={setSelected} drafts={drafts} draft={draftCell}
               edit={locked ? undefined : editRow} change={locked ? undefined : (next) => { setRows(next); setError(null); }} />
             {stepMsg && <p role="alert" className="plan-error">{stepMsg}</p>}

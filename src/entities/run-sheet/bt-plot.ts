@@ -17,7 +17,10 @@ export const phases = (dryEnd: number | null, firstCrack: number | null, drop: n
   ].map((phase) => ({ ...phase, share: phase.seconds / drop }));
 };
 
-export const phaseLabel = (phase: Phase): string => `${phase.name} ${formatClock(phase.seconds)}`;
+/** A phase along BT on the plan: its time, when the roast it starts from ran it, or only its name. */
+export type BandPhase = Pick<Phase, "name"> & { seconds: number | null };
+
+export const phaseLabel = (phase: BandPhase): string => (phase.seconds === null ? phase.name : `${phase.name} ${formatClock(phase.seconds)}`);
 
 export interface BtStep {
   /** Null for charge, which comes before BT starts rising. */

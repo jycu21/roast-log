@@ -101,9 +101,10 @@ const range = (t: SheetTrigger): [number, number] | null =>
 /**
  * Puts a step where its trigger belongs: Charge first, TP straight after it,
  * BT ↑ in rising order before first crack, FC before the FC+ steps, FC+ and
- * times in order, Drop last. Other steps go just before Drop.
+ * times in order, Drop last. Dry end goes among the BT steps where the plan
+ * expects it, given `dryEndC`. Other steps go just before Drop.
  */
-export const placeStep = (rows: readonly RunSheetRow[], row: RunSheetRow): RunSheetRow[] => {
+export const placeStep = (rows: readonly RunSheetRow[], row: RunSheetRow, dryEndC: number | null = null): RunSheetRow[] => {
   const insert = (at: number) => [...rows.slice(0, at), row, ...rows.slice(at)];
   const drop = rows.findIndex((r) => milestoneOf(r) === "DROP");
   const end = drop === -1 ? rows.length : drop;
@@ -136,6 +137,11 @@ export const placeStep = (rows: readonly RunSheetRow[], row: RunSheetRow): RunSh
       const last = rows.slice(0, end).findLastIndex((r) => afterCrack(r.time) !== null);
       const floor = t.kind === "FC" && crack !== -1 && crack < end ? crack + 1 : 0;
       return insert(Math.max(last === -1 ? end : last + 1, floor));
+    }
+    case "DRY_END": {
+      if (dryEndC === null) return insert(end);
+      const above = rows.slice(0, beforeCrack).findIndex((r, i) => i > 0 && (range(r.time)?.[0] ?? -Infinity) >= dryEndC);
+      return insert(above === -1 ? beforeCrack : above);
     }
     case "CLOCK": {
       const seconds = secondsOf(t) ?? 0;

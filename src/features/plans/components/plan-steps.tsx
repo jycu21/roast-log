@@ -6,6 +6,7 @@ import { blankRow, columnsOf } from "../../../entities/run-sheet/run-sheet-table
 import { stageColour } from "../../../entities/run-sheet/steps-across";
 import { panelName } from "../../../entities/run-sheet/setting-bands";
 import { btOfStep, cellKey, firstCrackIndex, halfway, kindOf, moveToBt, stepLabel, stepName } from "../lib/steps";
+import { dividers, phaseOfStage, withPhaseStages, type Expected } from "../lib/milestones";
 
 const isBad = (text: string) => text.trim() !== "" && !Number.isFinite(Number(text));
 
@@ -71,6 +72,57 @@ const shortLabel = (row: RunSheetRow) => {
   return row.time.kind === "BT" && label === `BT ↑ ${row.time.c} °C` ? `↑ ${row.time.c} °C` : label;
 };
 
+/** Two stage names for one phase, such as Dev and Development, count as the same stage. */
+const sameStage = (a: string, b: string) => a === b || (phaseOfStage(a) !== null && phaseOfStage(a) === phaseOfStage(b));
+
+/** An expected BT, typed in a divider. Blank clears it. It is checked on Enter or on leaving the field. */
+function MilestoneField({ c, label, commit }: { c: number | null; label: string; commit: (c: number | null) => boolean }) {
+  const shown = c === null ? "" : String(c);
+  const [text, setText] = useState(shown);
+  const [seen, setSeen] = useState(c);
+  if (seen !== c) { setSeen(c); setText(shown); }
+  const done = () => {
+    const typed = text.trim();
+    if (typed === shown) return;
+    const next = typed === "" ? null : Number(typed);
+    if ((next !== null && !Number.isFinite(next)) || !commit(next)) setText(shown);
+  };
+  return <input className="plan-bt plan-div-in" aria-label={label} inputMode="numeric" autoComplete="off" value={text} placeholder="?"
+    onChange={(event) => setText(event.target.value)} onBlur={done}
+    onKeyDown={(event) => {
+      if (event.key === "Enter") event.currentTarget.blur();
+      if (event.key === "Escape") { setText(shown); event.currentTarget.blur(); }
+    }} />;
+}
+
+const DIVIDERS = {
+  dryEnd: { phase: "Maillard", event: "dry end", aka: "Colour change" },
+  firstCrack: { phase: "Development", event: "first crack", aka: "Start of crack" },
+} as const;
+
+/**
+ * Where a phase starts: dry end before Maillard, first crack before
+ * development. It holds the BT where the plan expects it, and what the
+ * starting roast reached it at. Steps fall into the phase their BT is in.
+ */
+function Divider({ which, c, reached, from, commit }: {
+  which: keyof Expected; c: number | null; reached: number | null; from: string | null;
+  commit?: (c: number | null) => boolean;
+}) {
+  const { phase, event, aka } = DIVIDERS[which];
+  const label = `Expected ${event} BT, °C`;
+  const note = reached !== null && from ? `${from} reached it at ${reached} °C` : c === null ? "Type the BT where you expect it" : "";
+  return (
+    <li className="plan-div" style={{ "--stage": stageColour(phase) } as CSSProperties} aria-label={`${phase} starts at ${event}`}>
+      <span className="plan-div-hd"><span className="plan-div-phase">{phase}</span><span className="plan-div-at"> starts at {event}</span></span>
+      <span className="plan-div-bt"><span aria-hidden="true">↑</span>
+        {commit ? <MilestoneField c={c} label={label} commit={commit} /> : <span className="plan-div-ro" aria-label={label}>{c ?? "?"}</span>}</span>
+      <span className="plan-div-what"><strong>Expect {event}<span className="plan-div-here"> here</span></strong><span>{aka}</span></span>
+      <small className="plan-div-note">{note}</small>
+    </li>
+  );
+}
+
 const Pencil = () => <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l1-4L14 3l3 3L7 16z M12 5l3 3" /></svg>;
 
 /**
@@ -82,7 +134,8 @@ const Pencil = () => <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l
  * Guides from the grid are dotted and only become steps once a setting is
  * typed into one.
  */
-export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidden, selected, select, edit, change, drafts, draft, upper, notify }: {
+export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidden, selected, select, edit, change, drafts, draft, upper, notify,
+  expected, reached, from, setExpected }: {
   projection: Projection<RunSheetRow>;
   controls: readonly RoasterControl[];
   roasterId: string;
@@ -101,8 +154,22 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
   /** The highest BT a step can be added at after the last BT step: the drop limit, or the starting roast's drop. */
   upper?: number | null;
   notify?: (message: string | null) => void;
+  /** Where the plan expects dry end and first crack. Given, the sheet is divided into its phases there. */
+  expected?: Expected;
+  /** What the starting roast reached them at, and its name. */
+  reached?: Expected;
+  from?: string | null;
+  /** Sets an expected BT, or says why it cannot be. Absent when the plan is locked. */
+  setExpected?: (which: keyof Expected, c: number | null) => string | null;
 }) {
   const rows = projection.rows;
+  // Each step shows the phase it sits in, as saving will store it.
+  const staged = expected ? withPhaseStages(rows, expected) : rows;
+  const at = expected ? dividers(rows, expected) : null;
+  const divider = (which: keyof Expected) => (
+    <Divider key={`div-${which}`} which={which} c={expected![which]} reached={reached?.[which] ?? null} from={from ?? null}
+      commit={setExpected ? (c) => { const issue = setExpected(which, c); notify?.(issue); return issue === null; } : undefined} />
+  );
   const crack = firstCrackIndex(rows);
   // Only BT ↑ steps above first crack are skipped when it comes early. Drop and later steps never are.
   const preFC = preCrackSteps(rows);
@@ -144,12 +211,22 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
   let skipped = 0;
   let lastStage = "";
   const items: ReactNode[] = [];
+  // Hidden steps show as one gap where they were, ended by the next step or divider shown.
+  const gap = (key: string) => {
+    if (skipped) items.push(<li key={`gap-${key}`} className="plan-gap" aria-hidden="true">⋯ {skipped} hidden</li>);
+    skipped = 0;
+  };
+  const divide = (i: number) => {
+    if (!at) return;
+    if (i === at.dryEnd) { gap("dry"); items.push(divider("dryEnd")); lastStage = DIVIDERS.dryEnd.phase; }
+    if (i === at.firstCrack) { gap("fc"); items.push(divider("firstCrack")); lastStage = DIVIDERS.firstCrack.phase; }
+  };
   rows.forEach((row, i) => {
+    divide(i);
     const guide = projection.virtualIds.has(row.id);
     if (!guide) number += 1;
     if (hidden.has(row.id)) { skipped += 1; return; }
-    if (skipped) items.push(<li key={`gap-${row.id}`} className="plan-gap" aria-hidden="true">⋯ {skipped} hidden</li>);
-    skipped = 0;
+    gap(row.id);
     const prior = heldSettings(rows, i);
     const diff = diffs?.find((d) => d.row.id === row.id);
     const kind = kindOf(row);
@@ -163,8 +240,8 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
     // The stage is named once, where it starts; each step carries its colour.
     // A step with no stage (a guide, or one saved before steps took the stage above) sits in the stage above,
     // so the next step does not name that stage again.
-    const stage = row.stage.trim() || lastStage;
-    const opens = stage !== "" && stage !== lastStage;
+    const stage = staged[i]!.stage.trim() || lastStage;
+    const opens = stage !== "" && !sameStage(stage, lastStage);
     lastStage = stage;
     const on = row.id === selected;
     const cls = ["plan-step", guide && "guide", kind === "DROP" && "drop", kind === "TP" && "tp", i === crack && "fc",
@@ -221,7 +298,8 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
       </li>,
     );
   });
-  if (skipped) items.push(<li key="gap-end" className="plan-gap" aria-hidden="true">⋯ {skipped} hidden</li>);
+  divide(rows.length);
+  gap("end");
 
   return (
     <div className="plan-steps" style={{ "--n": controls.length } as CSSProperties}>

@@ -45,13 +45,15 @@ export interface StepTarget {
  * Adds or edits one step. The step goes where its trigger puts it, and a
  * step that would land on another one is refused with a reason.
  */
-export function StepDialog({ target, rows, controls, probe, maxDropC, machine, apply, close }: {
+export function StepDialog({ target, rows, controls, probe, maxDropC, dryEndC = null, machine, apply, close }: {
   target: StepTarget;
   /** The saved steps only, without guides. */
   rows: readonly RunSheetRow[];
   controls: readonly RoasterControl[];
   probe: string;
   maxDropC: number | null;
+  /** Where the plan expects dry end: a Dry end step goes there among the BT steps. */
+  dryEndC?: number | null;
   machine: string;
   apply: (rows: RunSheetRow[], id: string) => void;
   close: () => void;
@@ -79,7 +81,7 @@ export function StepDialog({ target, rows, controls, probe, maxDropC, machine, a
   const index = rows.findIndex((r) => r.id === row?.id);
   // Held values come from the steps above where this step would go.
   const draft = timeOf(form, probe);
-  const where = "time" in draft ? placeStep(others, { ...(row ?? blankRow(columnsOf(controls), draft.time)), time: draft.time, milestone: draft.drop ? "DROP" : null }) : null;
+  const where = "time" in draft ? placeStep(others, { ...(row ?? blankRow(columnsOf(controls), draft.time)), time: draft.time, milestone: draft.drop ? "DROP" : null }, dryEndC) : null;
   const held = where === null ? {} : heldSettings(where, where.findIndex((r) => !others.includes(r)));
 
   const submit = () => {
@@ -105,7 +107,7 @@ export function StepDialog({ target, rows, controls, probe, maxDropC, machine, a
     const clash = stepClash(rows, next, row?.id ?? null) ?? limitIssue(next.time, parsed.drop, maxDropC);
     if (clash) return setProblem(clash);
     const moved = row === null || !sameSheetTime(row.time, next.time) || kindOf(row) !== kindOf(next);
-    let result = moved ? placeStep(others, next) : rows.map((r) => (r.id === next.id ? next : r));
+    let result = moved ? placeStep(others, next, dryEndC) : rows.map((r) => (r.id === next.id ? next : r));
     // A new mark moves off any other step, and every step keeps its mark explicitly from then on.
     if ((row ? milestoneOf(row) : null) !== next.milestone)
       result = result.map((r) => r.id === next.id ? r
