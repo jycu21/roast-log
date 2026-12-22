@@ -718,6 +718,7 @@ it("turns a guide into a saved BT instruction without saving the other guides", 
   await user.type(dialog.getByLabelText("Heat %"), "70");
   await user.type(dialog.getByLabelText("Air %"), "40");
   await user.type(dialog.getByLabelText("Drum rpm"), "60");
+  await user.type(dialog.getByLabelText("Stage"), "Drying");
   await user.click(dialog.getByRole("button", { name: "Add step" }));
   const guide = within(screen.getByRole("listitem", { name: "Guide Rising BT 178 °C" }));
   await user.type(guide.getByRole("textbox", { name: "Heat % · Guide Rising BT 178 °C" }), "55");
@@ -735,6 +736,8 @@ it("turns a guide into a saved BT instruction without saving the other guides", 
   const saved = await call<Plan>("GET", "/api" + link.getAttribute("href"));
   expect(saved.rows).toHaveLength(3);
   expect(saved.rows[1]!.time).toMatchObject({ kind: "BT", c: 178 });
+  // A guide typed into joins the stage of the step above it.
+  expect(saved.rows[1]!.stage).toBe("Drying");
   expect(saved.sheet?.checkpoints).toEqual({ pattern: "5-058", startC: 165, endC: 198 });
 });
 

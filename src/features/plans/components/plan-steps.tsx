@@ -107,14 +107,22 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
   // Only BT ↑ steps above first crack are skipped when it comes early. Drop and later steps never are.
   const preFC = preCrackSteps(rows);
   const save = (next: RunSheetRow[]) => change?.(authoredSteps(projection, next));
-  const patch = (row: RunSheetRow, controlId: string, value: number | null) =>
-    save(rows.map((r) => (r === row ? { ...r, settings: { ...r.settings, [controlId]: value } } : r)));
+  // The stage of the nearest step above with one: a guide typed into, or a new step, takes it.
+  const stageAbove = (i: number) => {
+    for (let j = i - 1; j >= 0; j--) if (rows[j]!.stage.trim()) return rows[j]!.stage;
+    return "";
+  };
+  const patch = (row: RunSheetRow, controlId: string, value: number | null) => {
+    const i = rows.indexOf(row);
+    const stage = (row.stage.trim() || !projection.virtualIds.has(row.id)) ? row.stage : stageAbove(i);
+    save(rows.map((r) => (r === row ? { ...r, stage, settings: { ...r.settings, [controlId]: value } } : r)));
+  };
   // A new step goes halfway between its neighbours, at a BT the cook can then change. One already there is selected instead.
   const insert = (at: number, c: number) => {
     const there = rows.find((r) => r.time.kind === "BT" && r.time.c === c);
     // A guide there becomes a step once a setting is typed into it.
     if (there) { select(there.id); return notify?.(projection.virtualIds.has(there.id) ? null : `There is already a step at ${c} °C.`); }
-    const row = { ...blankRow(columnsOf(controls), { kind: "BT", probe, c }), stage: rows[at - 1]?.stage ?? "" };
+    const row = { ...blankRow(columnsOf(controls), { kind: "BT", probe, c }), stage: stageAbove(at) };
     save([...rows.slice(0, at), row, ...rows.slice(at)]);
     select(row.id);
     notify?.(null);
@@ -153,8 +161,9 @@ export function PlanSteps({ projection, controls, roasterId, probe, diffs, hidde
     const targets = [row.targetSeconds == null ? "" : `Target ${formatClock(row.targetSeconds)}`,
       row.targetC == null ? "" : `Target ${row.targetC} °C`].filter(Boolean).join(" · ");
     // The stage is named once, where it starts; each step carries its colour.
-    // A guide has no stage of its own: it sits in the stage above, so the next step does not name it again.
-    const stage = row.stage.trim() || (guide ? lastStage : "");
+    // A step with no stage (a guide, or one saved before steps took the stage above) sits in the stage above,
+    // so the next step does not name that stage again.
+    const stage = row.stage.trim() || lastStage;
     const opens = stage !== "" && stage !== lastStage;
     lastStage = stage;
     const on = row.id === selected;
