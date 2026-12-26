@@ -9,7 +9,7 @@ import {
   type SheetTime,
 } from "../../../entities/run-sheet/run-sheet";
 import { shortDay } from "../../../entities/roast-log/display";
-import { familyColor } from "../../../entities/roast-log/flavour-wheel";
+import { familyColor, noteColor } from "../../../entities/roast-log/flavour-wheel";
 import type { BtStep } from "../../../entities/run-sheet/bt-plot";
 
 export { phases, phaseLabel, type BtStep, type Phase } from "../../../entities/run-sheet/bt-plot";
@@ -101,6 +101,33 @@ export const tastingNoteChips = (cupping: Pick<Cupping, "mainTastes" | "aroma" |
   }
   return chips;
 };
+
+export interface TastingNoteChip {
+  word: string;
+  color: string;
+}
+
+export interface TastingNoteGroup {
+  label: string;
+  notes: TastingNoteChip[];
+}
+
+const CUSTOM_NOTE_COLOR = "#5E5C55";
+
+/** Fragrance & aroma and Flavor & aftertaste rows, each pill coloured by its exact SCA wheel colour. */
+export const tastingNoteGroups = (cupping: Pick<Cupping, "aroma" | "flavour">): TastingNoteGroup[] =>
+  ([
+    ["Fragrance & aroma", cupping.aroma],
+    ["Flavor & aftertaste", cupping.flavour],
+  ] as const)
+    .filter(([, list]) => list.length > 0)
+    .map(([label, list]) => ({
+      label,
+      notes: list.map((note) => ({ word: note.word, color: noteColor(note) ?? CUSTOM_NOTE_COLOR })),
+    }));
+
+export const mainTasteLabels = (cupping: Pick<Cupping, "mainTastes">): string[] =>
+  cupping.mainTastes.map((taste) => TASTES[taste]);
 
 /** The cupping's picks as chips: main tastes, flavour wheel families, and the roast verdict. */
 export const tastingChips = (cupping: Pick<Cupping, "mainTastes" | "aroma" | "flavour" | "verdict">): string[] => [

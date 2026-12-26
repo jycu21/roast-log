@@ -576,6 +576,16 @@ export const FLAVOUR_WHEEL: readonly WheelFamily[] = [
 export const familyColor = (family: string): string | null =>
   FLAVOUR_WHEEL.find((f) => f.name === family)?.color ?? null;
 
+const WHEEL_WORDS = FLAVOUR_WHEEL.flatMap((family) =>
+  family.groups.flatMap((group) => group.words.map((word) => ({ word: word.name, family: family.name, group: group.name, color: word.color }))),
+);
+
+/** Exact SCA wheel hex colour for a tasting note (word → group → family). */
+export const noteColor = (note: { word: string; family: string | null; group: string | null }): string | null =>
+  WHEEL_WORDS.find((w) => w.word.toLowerCase() === note.word.toLowerCase() && w.family === note.family)?.color
+  ?? FLAVOUR_WHEEL.find((f) => f.name === note.family)?.groups.find((g) => g.name === note.group)?.color
+  ?? (note.family === null ? null : familyColor(note.family));
+
 /** Relative luminance, 0 for black to 1 for white. */
 export const luminance = (hex: string): number => {
   const n = parseInt(hex.slice(1), 16);

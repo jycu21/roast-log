@@ -12,7 +12,7 @@ import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-
 import { dtrFraction, restDays } from "../../../entities/roast-log/maths";
 import { BLANK, agtronDeltaText, clockText, formatDay, percentText, scoreText, weightLossText } from "../../../entities/roast-log/display";
 import { textOn } from "../../../entities/roast-log/flavour-wheel";
-import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingNoteChips, verdictLabel } from "../lib/roast";
+import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, mainTasteLabels, phaseLabel, phases, tastingNoteGroups, verdictLabel } from "../lib/roast";
 import { SettingsByBtChart } from "../../../entities/run-sheet/settings-by-bt-chart";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
@@ -229,25 +229,47 @@ function RoastView({
                 {cupping.overallImpression.trim() === "" ? null : (
                   <p style={{ margin: 0, fontSize: 16, lineHeight: 1.45, fontWeight: 500 }}>{cupping.overallImpression}</p>
                 )}
-                {tastingNoteChips(cupping).length === 0 ? null : (
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {tastingNoteChips(cupping).map((chip) => (
-                      <span
-                        key={chip.label}
-                        style={chip.color === null
-                          ? { padding: "6px 12px", border: "1px solid rgba(22,21,18,.45)", borderRadius: 999, fontSize: 12, fontWeight: 500 }
-                          : { padding: "6px 12px", borderRadius: 999, fontSize: 12, fontWeight: 500, background: chip.color, color: textOn(chip.color), boxShadow: "inset 0 0 0 1px rgba(22,21,18,.12)" }}
-                      >
-                        {chip.label}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {cupping.verdict === null ? null : (
-                  <div style={{ borderTop: "1px solid rgba(22,21,18,.2)", paddingTop: 10, fontSize: 12, fontWeight: 500 }}>
-                    Roast: {verdictLabel(cupping.verdict).toLowerCase()}
-                  </div>
-                )}
+                {(() => {
+                  const groups = tastingNoteGroups(cupping);
+                  const tastes = mainTasteLabels(cupping);
+                  const meta = [
+                    ...(cupping.verdict === null ? [] : [`Roast: ${verdictLabel(cupping.verdict).toLowerCase()}`]),
+                    ...(tastes.length === 0 ? [] : [`Main ${tastes.length === 1 ? "taste" : "tastes"}: ${tastes.join(", ")}`]),
+                  ];
+                  return (
+                    <>
+                      {groups.length === 0 ? null : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                          {groups.map((group) => (
+                            <div key={group.label} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                              <span className="lbl" style={{ color: "rgba(22,21,18,.72)", fontSize: 10.5 }}>{group.label}</span>
+                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                {group.notes.map((note) => (
+                                  <span
+                                    key={`${group.label}-${note.word}`}
+                                    style={{ padding: "5px 12px", borderRadius: 999, fontSize: 12.5, fontWeight: 500, background: note.color, color: textOn(note.color), boxShadow: "inset 0 0 0 1px rgba(22,21,18,.14)" }}
+                                  >
+                                    {note.word}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {meta.length === 0 ? null : (
+                        <div style={{ borderTop: "1px solid rgba(22,21,18,.2)", paddingTop: 10, fontSize: 12.5, fontWeight: 500, display: "flex", flexWrap: "wrap", gap: "6px 14px" }}>
+                          {meta.map((item, i) => (
+                            <span key={item} style={{ display: "inline-flex", gap: 14 }}>
+                              {i > 0 ? <span aria-hidden="true">·</span> : null}
+                              <span>{item}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </>
             )}
           </div>

@@ -365,7 +365,8 @@ describe("cupping", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/roasts/${first.id}`));
     expect(await screen.findByText("CUPPED 10 DEC · 5 DAYS REST")).toBeInTheDocument();
-    for (const chip of ["Sweet", "Floral", "Roast: light"]) expect(screen.getByText(chip)).toBeInTheDocument();
+    for (const text of ["Fragrance & aroma", "jasmine", "Roast: light", "Main taste: Sweet"])
+      expect(screen.getByText(text)).toBeInTheDocument();
   });
 
   it("keeps a tasting-note wheel and its selection in each section", async () => {

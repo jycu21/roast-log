@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AsRoastedRow, RunSheetRow } from "../../../shared/api/contracts";
-import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, settingAt, settingSteps, tastingChips, tastingNoteChips } from "./roast";
+import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, mainTasteLabels, phaseLabel, phases, settingAt, settingSteps, tastingChips, tastingNoteChips, tastingNoteGroups } from "./roast";
 
 const row = (id: string, time: RunSheetRow["time"], stage: string, heat: number | null, air: number | null): RunSheetRow =>
   ({ id, time, stage, watchFor: "", settings: { heat, air } });
@@ -55,6 +55,14 @@ describe("roast page", () => {
       { label: "Sour", color: null },
       { label: "Spices", color: "#B81141" },
     ]);
+    expect(tastingNoteGroups({
+      aroma: [{ word: "cherry", family: "Fruity", group: "Other fruit" }],
+      flavour: [{ word: "dark chocolate", family: "Nutty/Cocoa", group: "Cocoa" }, { word: "oolong", family: null, group: null }],
+    })).toEqual([
+      { label: "Fragrance & aroma", notes: [{ word: "cherry", color: "#E61457" }] },
+      { label: "Flavor & aftertaste", notes: [{ word: "dark chocolate", color: "#4A271E" }, { word: "oolong", color: "#5E5C55" }] },
+    ]);
+    expect(mainTasteLabels({ mainTastes: ["SWEET", "SOUR"] })).toEqual(["Sweet", "Sour"]);
   });
 
   it("writes the fixed lines", () => {
