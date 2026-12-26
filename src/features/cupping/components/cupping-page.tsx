@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import {
@@ -901,25 +901,116 @@ function FormSection({ title, hint, children }: { title: string; hint: string; c
     <section aria-label={title} style={{ display: "flex", flexDirection: "column", gap: 12, borderTop: "1px solid var(--ink-text)", paddingTop: 14 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
         <h3 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>{title} <span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>· {hint}</span></h3>
-        <span className="lbl">Intensity 0 to 15 · tap the scale</span>
+        <span className="lbl">Intensity 0 to 15 · tap or drag</span>
       </div>
       {children}
     </section>
   );
 }
 
-/** One section's total intensity, 0 to 15 (SCA-103 6.2). */
+/** One section's total intensity, 0 to 15 (SCA-103 6.2). Supports tap/click and pointer drag on mouse and touch. */
 function Scale({ name, label = name, value, onPick }: { name: string; label?: string; value: number | null; onPick: (n: number) => void }) {
+  const track = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
+  const pointerHandledRef = useRef(false);
+  const lastPickedRef = useRef<number | null>(value);
+  lastPickedRef.current = value;
+  const [dragging, setDragging] = useState(false);
+
+  const pickAt = (clientX: number) => {
+    const rect = track.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const next = Math.max(0, Math.min(15, Math.floor(((clientX - rect.left) / rect.width) * 16)));
+    if (next !== lastPickedRef.current) {
+      lastPickedRef.current = next;
+      onPick(next);
+    }
+  };
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const rect = track.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    event.preventDefault();
+    draggingRef.current = true;
+    pointerHandledRef.current = true;
+    setDragging(true);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    pickAt(event.clientX);
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    pickAt(event.clientX);
+  };
+
+  const stopDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    setTimeout(() => { pointerHandledRef.current = false; }, 0);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const current = value ?? 0;
+    const moves: Record<string, number> = {
+      Home: 0, End: 15,
+      ArrowRight: Math.min(15, value === null ? 0 : current + 1),
+      ArrowUp: Math.min(15, value === null ? 0 : current + 1),
+      ArrowLeft: Math.max(0, current - 1),
+      ArrowDown: Math.max(0, current - 1),
+    };
+    const next = moves[event.key];
+    if (typeof next === "number") {
+      event.preventDefault();
+      onPick(next);
+    }
+  };
+
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
       <span style={{ flex: "0 0 84px", fontSize: 14, fontWeight: 500 }}>{label}</span>
       <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-        <div role="radiogroup" aria-label={`${name} intensity`} style={{ display: "grid", gridTemplateColumns: "repeat(16,minmax(0,1fr))", height: 32, borderLeft: "1.5px solid var(--ink)", borderBottom: "1.5px solid var(--ink)" }}>
-          {Array.from({ length: 16 }, (_, n) => (
-            <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${name} ${n}`} onClick={() => onPick(n)}
-              style={{ border: 0, borderRight: `1px solid ${n % 5 === 4 ? "var(--ink)" : "var(--line)"}`, cursor: "pointer", padding: 0,
-                background: value === null || n > value ? "transparent" : n === value ? "var(--green)" : "var(--green-light)" }} />
-          ))}
+        <div
+          ref={track}
+          role="radiogroup"
+          aria-label={`${name} intensity`}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={stopDrag}
+          onPointerCancel={stopDrag}
+          onKeyDown={onKeyDown}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(16,minmax(0,1fr))",
+            height: 36,
+            borderLeft: "1.5px solid var(--ink)",
+            borderBottom: "1.5px solid var(--ink)",
+            touchAction: "none",
+            userSelect: "none",
+            WebkitUserSelect: "none",
+            cursor: dragging ? "grabbing" : "pointer",
+          }}
+        >
+          {Array.from({ length: 16 }, (_, n) => {
+            const filled = value !== null && n <= value;
+            const notch = n % 5 === 4 ? "var(--ink)" : filled ? "rgba(22, 21, 18, 0.38)" : "var(--line)";
+            return (
+              <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${name} ${n}`}
+                onClick={() => {
+                  if (pointerHandledRef.current) {
+                    pointerHandledRef.current = false;
+                    return;
+                  }
+                  onPick(n);
+                }}
+                style={{ border: 0, borderRight: `1px solid ${notch}`, cursor: dragging ? "grabbing" : "pointer", padding: 0,
+                  background: !filled ? "transparent" : n === value ? "var(--green)" : "var(--green-light)" }} />
+            );
+          })}
         </div>
         <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: "repeat(16,minmax(0,1fr))", fontFamily: "'Geist Mono',monospace", fontSize: 10, color: "var(--muted)" }}>
           {Array.from({ length: 16 }, (_, n) => <span key={n}>{n % 5 === 0 ? n : ""}</span>)}

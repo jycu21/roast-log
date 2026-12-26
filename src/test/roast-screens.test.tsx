@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { TrialComparison } from "../features/roast/components/trial-comparison";
@@ -390,6 +390,17 @@ describe("cupping", () => {
     expect(flavor.getByRole("tab", { name: "Fruity" })).toHaveFocus();
     for (const name of ["Fragrance intensity", "Aroma intensity", "Flavor intensity", "Aftertaste intensity", "Mouthfeel intensity"])
       expect(screen.getByRole("radiogroup", { name })).toBeInTheDocument();
+    const acidityScale = screen.getByRole("radiogroup", { name: "Acidity intensity" });
+    vi.spyOn(acidityScale, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, width: 320, height: 36, right: 320, bottom: 36, x: 0, y: 0, toJSON: () => ({}),
+    });
+    fireEvent.pointerDown(acidityScale, { clientX: 65, button: 0, pointerId: 1, pointerType: "touch" });
+    expect(within(acidityScale).getByRole("radio", { name: "Acidity 3" })).toBeChecked();
+    fireEvent.pointerMove(acidityScale, { clientX: 250, pointerId: 1, pointerType: "touch" });
+    expect(within(acidityScale).getByRole("radio", { name: "Acidity 12" })).toBeChecked();
+    fireEvent.pointerUp(acidityScale, { clientX: 250, pointerId: 1, pointerType: "touch" });
+    fireEvent.pointerMove(acidityScale, { clientX: 40, pointerId: 1, pointerType: "touch" });
+    expect(within(acidityScale).getByRole("radio", { name: "Acidity 12" })).toBeChecked();
     await user.click(flavor.getByRole("button", { name: /^Apple$/ }));
     expect(flavor.getByRole("tab", { name: "Fruity · 1" })).toHaveAttribute("aria-selected", "true");
     expect(fragrance.getByRole("tab", { name: "Floral" })).toHaveAttribute("aria-selected", "true");
