@@ -2,6 +2,9 @@
 .rt-curve {
   --rt-ibts: #ac431f;
   --rt-probe: #116451;
+  --rt-power: #7c52b8;
+  --rt-fan: #3b4db0;
+  --rt-drum: #128cc9;
   width: 100%;
   min-width: 0;
   font-size: 13px;
@@ -15,6 +18,8 @@
 .rt-curve dialog::backdrop { background: rgb(14 19 17 / 80%); }
 .rt-curve svg[role="slider"] { display: block; touch-action: pan-y; cursor: crosshair; }
 .rt-curve svg text { font-size: 11px; fill: var(--muted); }
+.rt-curve svg text.ctrl-row-lbl { font-size: 9.5px; font-weight: 600; letter-spacing: .04em; fill: var(--muted); }
+.rt-curve svg text.ctrl-seg-lbl { font-size: 10.5px; font-weight: 600; fill: #ffffff; pointer-events: none; }
 .curve-readings {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end;
   padding: 12px 0; border-bottom: 1px solid var(--line); margin-bottom: 12px;
@@ -24,6 +29,8 @@
 .curve-readings b { font-weight: 500; }
 .curve-readings strong { font-size: clamp(16px, 4.5vw, 22px); font-weight: 600; letter-spacing: -.03em; }
 .curve-readings span { font-size: 12px; }
+.curve-settings { display: inline-flex; flex-wrap: wrap; gap: 4px; font-weight: 500; }
+.curve-settings .sep { color: var(--muted); font-weight: 400; }
 .curve-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; min-height: 36px; }
 .curve-actions:last-child { border-top: 1px solid var(--line); }
 .curve-actions button, .curve-actions a {

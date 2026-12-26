@@ -134,7 +134,7 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
         </section>
       </div>
 
-      <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <section className="log-browser" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <h2 style={{ margin: 0, fontSize: 28, fontWeight: 500, letterSpacing: "-.02em" }}>
           All roasts <sup style={{ fontSize: 13, fontWeight: 500 }}>{shown.length === roasts.length ? roasts.length : `${shown.length} of ${roasts.length}`}</sup>
         </h2>
@@ -157,8 +157,8 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
         </div>
 
         <div className="log-panes">
-          <div style={{ flex: "1 1 0", minWidth: 360, display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ overflowX: "auto" }}>
+          <div className="log-list-pane" style={{ flex: "1 1 0", minWidth: 360, display: "flex", flexDirection: "column", gap: 16 }}>
+            <div className="log-table-scroll" style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", minWidth: 580, borderCollapse: "collapse" }}>
                 <thead>
                   <tr>
@@ -265,7 +265,7 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
   const agtronDelta = agtronDeltaText(roast.colour);
   const roaster = roast.roasterName ?? "Roaster";
   return (
-    <aside aria-label="Selected roast" style={{ flex: `0 1 ${width}px`, maxWidth: "100%", position: "sticky", top: 24, boxSizing: "border-box", background: "var(--card)", padding: "20px 22px 22px", display: "flex", flexDirection: "column", gap: 22 }}>
+    <aside className="log-detail-pane" aria-label="Selected roast" style={{ flex: `0 1 ${width}px`, maxWidth: "100%", boxSizing: "border-box", background: "var(--card)", padding: "20px 22px 22px", display: "flex", flexDirection: "column", gap: 22 }}>
       <RoastCurve roast={roast}>
         {roast.photoId === null ? (
           <div role="img" aria-label={`${roaster} screen at drop`} style={{ aspectRatio: "4 / 3", background: "var(--line-soft)" }} />
@@ -306,12 +306,14 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
         <Fact label="DTR">{percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds))}</Fact>
         <Fact label="Weight loss">{weightLossText(roast.chargeGrams, roast.roastedGrams, false)}</Fact>
         <Fact label="Agtron">
-          <span style={{ display: "inline-flex", flexDirection: "column", lineHeight: 1.15 }}>
-            <span>{roast.colour.bean ?? BLANK} <span style={smallMuted}>bean</span></span>
-            <span style={{ display: "flex", alignItems: "baseline", gap: "2px 8px", flexWrap: "wrap" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px 12px", flexWrap: "wrap", lineHeight: 1.15 }}>
+            <span style={{ display: "inline-flex", flexDirection: "column" }}>
+              <span>{roast.colour.bean ?? BLANK} <span style={smallMuted}>bean</span></span>
               <span>{roast.colour.ground ?? BLANK} <span style={smallMuted}>ground</span></span>
-              {agtronDelta === null ? null : <span style={{ ...smallMuted, fontWeight: 500, whiteSpace: "nowrap" }}>{agtronDelta}</span>}
             </span>
+            {agtronDelta === null ? null : (
+              <span style={{ fontSize: 17, fontWeight: 500, color: "var(--ink-text)", whiteSpace: "nowrap" }}>{agtronDelta}</span>
+            )}
           </span>
         </Fact>
       </div>

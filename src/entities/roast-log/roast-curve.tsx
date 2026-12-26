@@ -57,6 +57,45 @@ const sensors = [
   { label: "Bean probe", temp: "probe", rate: "probeRor", color: "var(--rt-probe)" },
 ] as const;
 
+const controls = [
+  { key: "power", short: "P", label: "POWER", color: "var(--rt-power)", hue: 272, sat: 46, max: 9, lightLow: 60, lightHigh: 42 },
+  { key: "fan", short: "F", label: "FAN", color: "var(--rt-fan)", hue: 232, sat: 52, max: 12, lightLow: 58, lightHigh: 38 },
+  { key: "drum", short: "D", label: "DRUM", color: "var(--rt-drum)", hue: 199, sat: 82, max: 9, lightLow: 54, lightHigh: 40 },
+] as const;
+
+type ControlSpec = (typeof controls)[number];
+type ControlKey = ControlSpec["key"];
+
+interface ControlSegment {
+  start: number;
+  end: number;
+  value: number;
+}
+
+/** Contiguous time spans where a setting stayed constant, as in RoasTime's control bars. */
+function controlSegments(samples: readonly CurveSample[], key: ControlKey, endSeconds: number): ControlSegment[] {
+  if (samples.length === 0) return [];
+  const segments: ControlSegment[] = [];
+  let start = samples[0]!.seconds;
+  let value = samples[0]![key];
+  for (let i = 1; i < samples.length; i += 1) {
+    const s = samples[i]!;
+    if (s[key] !== value) {
+      segments.push({ start, end: s.seconds, value });
+      start = s.seconds;
+      value = s[key];
+    }
+  }
+  segments.push({ start, end: endSeconds, value });
+  return segments;
+}
+
+function segmentFill(spec: ControlSpec, value: number): string {
+  const ratio = Math.max(0, Math.min(1, value / spec.max));
+  const lightness = spec.lightLow - ratio * (spec.lightLow - spec.lightHigh);
+  return `hsl(${spec.hue} ${spec.sat}% ${lightness.toFixed(1)}%)`;
+}
+
 interface ChartProps {
   samples: CurveSample[];
   roast: CurveProps["roast"];
@@ -65,6 +104,10 @@ interface ChartProps {
   full: boolean;
   setFull: (full: boolean) => void;
 }
+
+const CTRL_ROW_H = 18;
+const CTRL_ROW_GAP = 3;
+const CTRL_BLOCK_H = controls.length * CTRL_ROW_H + (controls.length - 1) * CTRL_ROW_GAP;
 
 function Chart({ samples, roast, index, setIndex, full, setFull }: ChartProps) {
   const id = useId();
@@ -81,7 +124,7 @@ function Chart({ samples, roast, index, setIndex, full, setFull }: ChartProps) {
     return () => observer.disconnect();
   }, []);
 
-  const left = 36, right = Math.max(width, 120) - 9, height = Math.min(600, Math.max(270, width * .57));
+  const left = 44, right = Math.max(width, 120) - 9, height = Math.min(700, Math.max(380, Math.round(width * .74)));
   const end = roast.dropSeconds === last + 1 ? last + 1 : last;
   const x = useCallback((seconds: number) => left + (right - left) * seconds / end, [right, end]);
   const step = Math.max(1, Math.ceil(end * 47 / (right - left) / 60)) * 60;
@@ -89,14 +132,18 @@ function Chart({ samples, roast, index, setIndex, full, setFull }: ChartProps) {
   const marks = [
     { at: roast.dryEndSeconds, label: "Yellow" }, { at: roast.firstCrackSeconds, label: "FC" },
   ];
-  const bands = useMemo(() => {
+  const { bands, controlBand } = useMemo(() => {
     const rates = samples.flatMap(s => [s.ibtsRor, s.probeRor]);
     const low = full ? Math.floor(Math.min(-10, ...rates) / 10) * 10 : -10;
     const high = full ? Math.ceil(Math.max(40, ...rates) / 10) * 10 : 40;
     const topTemp = Math.ceil(Math.max(220, ...samples.map(s => Math.max(s.ibts, s.probe))) / 50) * 50;
-    return [
-      { key: "temp", title: "°C", top: 25, bottom: height * .57, low: 0, high: topTemp, unit: 50 },
-      { key: "rate", title: "RoR", top: height * .57 + 32, bottom: height - 24, low, high,
+    const ctrlBottom = height - 24;
+    const ctrlTop = ctrlBottom - CTRL_BLOCK_H;
+    const rorBottom = ctrlTop - 16;
+    const tempBottom = Math.round(25 + (rorBottom - 53) * 0.62);
+    const metricBands = [
+      { key: "temp", title: "°C", top: 25, bottom: tempBottom, low: 0, high: topTemp, unit: 50 },
+      { key: "rate", title: "RoR", top: tempBottom + 28, bottom: rorBottom, low, high,
         unit: Math.ceil((high - low) / 50) * 10 },
     ].map(band => {
       const y = (v: number) => band.bottom - (v - band.low) / (band.high - band.low) * (band.bottom - band.top);
@@ -109,7 +156,18 @@ function Chart({ samples, roast, index, setIndex, full, setFull }: ChartProps) {
       });
       return { ...band, y, lines, paths };
     });
-  }, [samples, full, x, height]);
+
+    const rows = controls.map((spec, rowIndex) => ({
+      spec,
+      y: ctrlTop + rowIndex * (CTRL_ROW_H + CTRL_ROW_GAP),
+      segments: controlSegments(samples, spec.key, end),
+    }));
+
+    return {
+      bands: metricBands,
+      controlBand: { top: ctrlTop, bottom: ctrlBottom, rows },
+    };
+  }, [samples, full, x, height, end]);
 
   function inspect(event: PointerEvent<SVGSVGElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -121,7 +179,17 @@ function Chart({ samples, roast, index, setIndex, full, setFull }: ChartProps) {
   return (
     <div ref={box}>
       <div className="curve-readings">
-        <div><strong>{clockText(index)}</strong><span>P{sample.power} · F{sample.fan} · D{sample.drum}</span></div>
+        <div>
+          <strong>{clockText(index)}</strong>
+          <span className="curve-settings">
+            {controls.map((c, i) => (
+              <span key={c.key} style={{ color: c.color }}>
+                {i > 0 && <span className="sep">· </span>}
+                {c.short}{sample[c.key]}
+              </span>
+            ))}
+          </span>
+        </div>
         {sensors.map(sensor => (
           <div key={sensor.temp} style={{ color: sensor.color }}>
             <b>{sensor.label}</b><strong>{sample[sensor.temp].toFixed(2)}°C</strong>
@@ -131,7 +199,7 @@ function Chart({ samples, roast, index, setIndex, full, setFull }: ChartProps) {
       </div>
       <svg width="100%" viewBox={`0 0 ${width} ${height}`} role="slider" tabIndex={0}
         aria-label="Roast curve time" aria-valuemin={0} aria-valuemax={last} aria-valuenow={index}
-        aria-valuetext={`${clockText(index)}, IBTS ${sample.ibts} °C, bean probe ${sample.probe} °C, rates ${sample.ibtsRor} and ${sample.probeRor} °C per minute`}
+        aria-valuetext={`${clockText(index)}, IBTS ${sample.ibts} °C, bean probe ${sample.probe} °C, rates ${sample.ibtsRor} and ${sample.probeRor} °C per minute, power ${sample.power}, fan ${sample.fan}, drum ${sample.drum}`}
         onPointerDown={inspect} onPointerMove={inspect}
         onKeyDown={event => {
           const moves: Record<string, number> = { Home: 0, End: last, ArrowRight: index + 1, ArrowUp: index + 1, ArrowLeft: index - 1, ArrowDown: index - 1 };
@@ -163,6 +231,31 @@ function Chart({ samples, roast, index, setIndex, full, setFull }: ChartProps) {
               <circle key={p.key} cx={x(index)} cy={y(sample[p.key])} r={4} fill={p.color} stroke="var(--card)" />)}
           </g>
         ))}
+        <g data-band="controls">
+          {controlBand.rows.map(({ spec, y, segments }) => (
+            <g key={spec.key} data-control={spec.key}>
+              <text x={left - 8} y={y + CTRL_ROW_H / 2 + 3.5} textAnchor="end" className="ctrl-row-lbl">{spec.label}</text>
+              {segments.map(seg => {
+                const x1 = x(seg.start);
+                const x2 = x(seg.end);
+                const segW = Math.max(0, x2 - x1);
+                return (
+                  <g key={`${spec.key}-${seg.start}`}>
+                    <rect x={x1} y={y} width={segW} height={CTRL_ROW_H} fill={segmentFill(spec, seg.value)}
+                      stroke="var(--card)" strokeWidth={1} />
+                    {segW >= 22 && (
+                      <text x={x1 + segW / 2} y={y + CTRL_ROW_H / 2 + 3.5} textAnchor="middle" className="ctrl-seg-lbl">
+                        {spec.short}{seg.value}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          ))}
+          <path d={`M${x(index)} ${controlBand.top}V${controlBand.bottom}`} stroke="var(--card)" strokeWidth={2.4} opacity={.85} />
+          <path d={`M${x(index)} ${controlBand.top}V${controlBand.bottom}`} stroke="var(--ink)" strokeWidth={1} opacity={.75} />
+        </g>
         {ticks.map(t => <text key={t} x={x(t)} y={height - 5} textAnchor="middle">{clockText(t)}</text>)}
         <text x={right} y={height - 5} textAnchor="end">{clockText(end)}</text>
       </svg>
