@@ -10,7 +10,7 @@ import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/po
 import { diffRunSheet, formatSheetTime, milestoneOf, whyLine } from "../../../entities/run-sheet/run-sheet";
 import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { dtrFraction, restDays } from "../../../entities/roast-log/maths";
-import { BLANK, clockText, formatDay, percentText, scoreText, weightLossText } from "../../../entities/roast-log/display";
+import { BLANK, agtronDeltaText, clockText, formatDay, percentText, scoreText, weightLossText } from "../../../entities/roast-log/display";
 import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
 import { SettingsByBtChart } from "../../../entities/run-sheet/settings-by-bt-chart";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
@@ -248,7 +248,8 @@ function RoastView({
             <Result label="Weight loss" value={weightLossText(roast.chargeGrams, roast.roastedGrams, roast.draft)}
               note={roast.chargeGrams === null || roast.roastedGrams === null ? null : `${roast.chargeGrams} → ${roast.roastedGrams} g`} />
             <Result label="Drop BT" value={bt(roast.dropTempC)} note={roast.dropTempC == null ? null : readings(["dropTempC"])} />
-            <Result label="Agtron" value={`${roast.colour.bean ?? BLANK} / ${roast.colour.ground ?? BLANK}`} note="bean / ground" />
+            <Result label="Agtron" value={`${roast.colour.bean ?? BLANK} / ${roast.colour.ground ?? BLANK}`}
+              note={agtronDeltaText(roast.colour) ? `bean / ground · ${agtronDeltaText(roast.colour)}` : "bean / ground"} />
             <Result label="Turning point" value={clockText(roast.turningPointSeconds ?? null)} note={bt(roast.turningPointTempC)} />
             <Result label="Development" value={clockText(roast.dropSeconds != null && roast.firstCrackSeconds != null &&
               roast.dropSeconds > roast.firstCrackSeconds ? roast.dropSeconds - roast.firstCrackSeconds : null)}

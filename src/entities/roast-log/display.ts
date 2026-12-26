@@ -72,6 +72,13 @@ export const gramsText = (grams: number | null): string => (grams === null ? BLA
 
 export const celsiusText = (celsius: number | null): string => (celsius === null ? BLANK : `${celsius} °C`);
 
+/** Ground minus whole-bean Agtron spread. Null until both readings exist. */
+export const agtronDeltaText = (colour: { bean: number | null; ground: number | null }): string | null => {
+  if (colour.bean === null || colour.ground === null) return null;
+  const delta = Number((colour.ground - colour.bean).toFixed(2));
+  return delta < 0 ? `Δ −${Math.abs(delta)}` : `Δ ${delta}`;
+};
+
 /** A lot's display title: its name. */
 export const lotTitle = (lot: { name: string }): string => lot.name.trim();
 

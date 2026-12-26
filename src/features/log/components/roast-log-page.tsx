@@ -13,7 +13,7 @@ import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { SearchIcon } from "../../../shared/ui/poster/icons";
 import { PANEL_WIDTH_DEFAULT, PANEL_WIDTH_MAX, PANEL_WIDTH_MIN, clampPanelWidth, dtrFraction, restDays } from "../../../entities/roast-log/maths";
-import { BLANK, clockText, formatDay, lotTitle, percentText, scoreText, shortDay, weightLossText } from "../../../entities/roast-log/display";
+import { BLANK, agtronDeltaText, clockText, formatDay, lotTitle, percentText, scoreText, shortDay, weightLossText } from "../../../entities/roast-log/display";
 import { exactGaps, real } from "../../../entities/run-sheet/trial";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import {
@@ -262,6 +262,7 @@ function CupLink({ roastId, big = false }: { roastId: string; big?: boolean }) {
 function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | null; width: number }) {
   const canEdit = useCanEdit();
   const rest = restDays(roast.roastDate, roast.cuppedOn);
+  const agtronDelta = agtronDeltaText(roast.colour);
   const roaster = roast.roasterName ?? "Roaster";
   return (
     <aside aria-label="Selected roast" style={{ flex: `0 1 ${width}px`, maxWidth: "100%", position: "sticky", top: 24, boxSizing: "border-box", background: "var(--card)", padding: "20px 22px 22px", display: "flex", flexDirection: "column", gap: 22 }}>
@@ -305,9 +306,12 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
         <Fact label="DTR">{percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds))}</Fact>
         <Fact label="Weight loss">{weightLossText(roast.chargeGrams, roast.roastedGrams, false)}</Fact>
         <Fact label="Agtron">
-          <span style={{ lineHeight: 1.15 }}>
-            {roast.colour.bean ?? BLANK} <span style={smallMuted}>bean</span><br />
-            {roast.colour.ground ?? BLANK} <span style={smallMuted}>ground</span>
+          <span style={{ display: "inline-flex", flexDirection: "column", lineHeight: 1.15 }}>
+            <span>{roast.colour.bean ?? BLANK} <span style={smallMuted}>bean</span></span>
+            <span style={{ display: "flex", alignItems: "baseline", gap: "2px 8px", flexWrap: "wrap" }}>
+              <span>{roast.colour.ground ?? BLANK} <span style={smallMuted}>ground</span></span>
+              {agtronDelta === null ? null : <span style={{ ...smallMuted, fontWeight: 500, whiteSpace: "nowrap" }}>{agtronDelta}</span>}
+            </span>
           </span>
         </Fact>
       </div>

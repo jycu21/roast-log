@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  celsiusText, clockText, dayDotMonth, formatDay, gramsText, kgText, lossText, lossWorking, percentText, scoreText, shortDay, stockAfterText,
-  weightLossText,
+  agtronDeltaText, celsiusText, clockText, dayDotMonth, formatDay, gramsText, kgText, lossText, lossWorking, percentText, scoreText, shortDay,
+  stockAfterText, weightLossText,
 } from "./display";
 
 describe("roast log display", () => {
@@ -47,5 +47,15 @@ describe("weight loss text", () => {
     expect(weightLossText(1000, null, false)).toBe("Not weighed");
     expect(weightLossText(1000, null, true)).toBe("—");
     expect(weightLossText(1000, 862, false)).toBe("13.80%");
+  });
+});
+
+describe("Agtron delta text", () => {
+  it("returns ground minus bean without float noise, or null when either is missing", () => {
+    expect(agtronDeltaText({ bean: 69.5, ground: 93.6 })).toBe("Δ 24.1");
+    expect(agtronDeltaText({ bean: 68, ground: 74 })).toBe("Δ 6");
+    expect(agtronDeltaText({ bean: 70, ground: 68.5 })).toBe("Δ −1.5");
+    expect(agtronDeltaText({ bean: 69.5, ground: null })).toBeNull();
+    expect(agtronDeltaText({ bean: null, ground: 93.6 })).toBeNull();
   });
 });
