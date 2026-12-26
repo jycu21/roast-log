@@ -3,21 +3,21 @@ import { reviewedSheet } from "../../../entities/run-sheet/execution";
 import { useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { RoastRecord, RoastSummary, Roaster, RunSheetRow } from "../../../shared/api/contracts";
+import type { RoastRecord, Roaster, RunSheetRow } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/poster/page";
 import { diffRunSheet, formatSheetTime, milestoneOf, whyLine } from "../../../entities/run-sheet/run-sheet";
 import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
-import { dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
-import { BLANK, clockText, formatDay, lossText, percentText, scoreText, weightLossText } from "../../../entities/roast-log/display";
+import { dtrFraction, restDays } from "../../../entities/roast-log/maths";
+import { BLANK, clockText, formatDay, percentText, scoreText, weightLossText } from "../../../entities/roast-log/display";
 import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
 import { SettingsByBtChart } from "../../../entities/run-sheet/settings-by-bt-chart";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
 import { useCanEdit } from "../../../shared/session/can-edit";
 import { TrialComparison } from "./trial-comparison";
-import { sameBatch as inBatch, compatible } from "../../../entities/run-sheet/trial";
+import { compatible } from "../../../entities/run-sheet/trial";
 import { SettingsChart } from "./settings-chart";
 import { UseAsTable } from "./use-as-table";
 import { RelatedRoasts, TargetVsActual } from "./targets-section";
@@ -27,7 +27,7 @@ const load = (roastId: string) => async () => {
   const roast = await api.roastRecord(roastId);
   const lotRoasts = await api.roastRecords({ lotId: roast.lotId });
   const near = await Promise.all(lineRoasts(roast, lotRoasts).filter((r) => r.id !== roast.id).map((r) => api.roastRecord(r.id)));
-  return { roast, lotRoasts, near };
+  return { roast, near };
 };
 
 const PHASE_COLOUR = { Drying: "var(--phase-drying)", Maillard: "var(--phase-maillard)", Dev: "var(--phase-development)" } as const;
@@ -48,7 +48,6 @@ export function RoastPage({ roastId }: { roastId: string }) {
     <RoastView
       key={roastId}
       roast={resource.data.roast}
-      lotRoasts={resource.data.lotRoasts}
       near={resource.data.near}
       roaster={roaster}
       onSaved={(roast) => replace({ ...resource.data, roast })}
@@ -58,13 +57,11 @@ export function RoastPage({ roastId }: { roastId: string }) {
 
 function RoastView({
   roast,
-  lotRoasts,
   near,
   roaster,
   onSaved,
 }: {
   roast: RoastRecord;
-  lotRoasts: readonly RoastSummary[];
   /** The other roasts of this coffee on this roaster at this batch size, with their steps. */
   near: readonly RoastRecord[];
   roaster: Roaster | null;
@@ -74,7 +71,8 @@ function RoastView({
   const columns = columnsOf(controls);
   const [nextRoast, setNextRoast] = useState(roast.nextRoast ?? "");
   const canEdit = useCanEdit();
-  const [compared, setCompared] = useState<Record<string, RoastRecord>>({});
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const compared = near.filter((other) => selectedIds.has(other.id));
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
 
@@ -92,10 +90,13 @@ function RoastView({
     void run(() => api.saveNextRoast(roast.id, text));
   };
 
-  const toggleCompare = async (other: RoastSummary, on: boolean) => {
-    if (!on) return setCompared(({ [other.id]: _gone, ...rest }) => rest);
-    const record = await api.roastRecord(other.id);
-    setCompared((current) => ({ ...current, [other.id]: record }));
+  const toggleCompare = (id: string, on: boolean) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   };
 
   const cupping = roast.cupping;
@@ -119,7 +120,7 @@ function RoastView({
     const last = lastStepSeconds(rows, firstCrack);
     return last === null ? null : last + 30;
   };
-  const overlays = Object.values(compared).filter(r => compatible(roast, r) && reviewedSheet(r.evidence));
+  const overlays = compared.filter(r => compatible(roast, r) && reviewedSheet(r.evidence));
   const end = chartEnd([
     roast.dropSeconds, pastLast(roast.rows, roast.firstCrackSeconds), pastLast(planned ?? [], roast.firstCrackSeconds),
     ...overlays.flatMap((r) => [r.dropSeconds, pastLast(r.rows, r.firstCrackSeconds)]),
@@ -136,7 +137,6 @@ function RoastView({
     ? ` Development ${clockText(roast.dropSeconds - roast.firstCrackSeconds)} · BT rose ${bt(roast.dropTempC - roast.firstCrackTempC)} from first crack to drop.` : "";
   const sheetDiff = !complete || roast.sourceKind === null || roast.sourceKind === "BLANK"
     ? null : diffRunSheet(roast.sourceRows, roast.rows, columns, { firstCrackSeconds: roast.firstCrackSeconds });
-  const sameBatch = lotRoasts.filter(r => inBatch(roast, r));
   const planSearch = { lotId: roast.lotId, ...(roast.chargeGrams === null ? {} : { grams: roast.chargeGrams }), ...(roast.roasterId === null ? {} : { roasterId: roast.roasterId }) };
   const profileButton = (primary: boolean) => (
     <ProfileSave roast={roast} primary={primary} save={(name) => run(() => api.saveAsProfile(roast.id, name))} />
@@ -175,10 +175,17 @@ function RoastView({
           </RoastCurve>
         </div>
         <div style={{ flex: "2 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
-          <div className={cupping === null && roast.skipCupping ? "card" : "grain"}
-            style={cupping === null && roast.skipCupping
-              ? { background: "var(--card)", border: "1px solid var(--line)", color: "var(--ink)", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 18 }
-              : { background: "var(--green-light)", color: "var(--ink)", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 18 }}>
+          <div className={cupping === null && roast.skipCupping ? undefined : "grain"}
+            style={{
+              background: cupping === null && roast.skipCupping ? "var(--card)" : "var(--green-light)",
+              boxShadow: cupping === null && roast.skipCupping ? "inset 0 0 0 1px var(--line)" : undefined,
+              boxSizing: "border-box",
+              color: "var(--ink)",
+              padding: "20px 22px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 18,
+            }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontSize: 20, fontWeight: 600 }}>TASTING NOTES</span>
@@ -188,23 +195,23 @@ function RoastView({
                     : cuppedLine(cupping.cuppedOn, restDays(roast.roastDate, cupping.cuppedOn)).toUpperCase()}
                 </span>
               </div>
-              <Link to="/cupping/new" search={{ roast: roast.id }}
-                style={{ color: "var(--ink)", fontSize: 13, fontWeight: 500, borderBottom: "1px solid rgba(22,21,18,.45)" }}>
-                Open cupping
-              </Link>
+              <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <Link to="/cupping/new" search={{ roast: roast.id }}
+                  style={{ color: "var(--ink)", fontSize: 13, fontWeight: 500, borderBottom: "1px solid rgba(22,21,18,.45)" }}>
+                  Open cupping
+                </Link>
+                {cupping === null && canEdit ? (
+                  <>
+                    <span aria-hidden="true" style={{ fontSize: 13, opacity: 0.45 }}>/</span>
+                    <button type="button"
+                      onClick={() => void run(() => api.saveCuppingQueue(roast.id, !roast.skipCupping, roast.revision ?? 0))}
+                      style={{ border: 0, padding: 0, background: "transparent", color: "var(--ink)", fontFamily: "inherit", fontSize: 13, fontWeight: 500, borderBottom: "1px solid rgba(22,21,18,.45)", cursor: "pointer" }}>
+                      {roast.skipCupping ? "Unskip cupping" : "Skip cupping"}
+                    </button>
+                  </>
+                ) : null}
+              </span>
             </div>
-            {cupping === null && canEdit ? (
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                <span style={{ fontSize: 13, color: roast.skipCupping ? "var(--muted)" : "var(--ink)" }}>
-                  {roast.skipCupping ? "Hidden from the cupping queue and cupping table." : "Waiting in the cupping queue."}
-                </span>
-                <button type="button"
-                  onClick={() => void run(() => api.saveCuppingQueue(roast.id, !roast.skipCupping, roast.revision ?? 0))}
-                  style={{ height: 36, padding: "0 14px", borderRadius: 3, border: "1px solid rgba(22,21,18,.45)", background: "transparent", color: "var(--ink)", fontFamily: "inherit", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
-                  {roast.skipCupping ? "Add back to cupping queue" : "Skip cupping"}
-                </button>
-              </div>
-            ) : null}
             {roast.earlierCuppings.length === 0 ? null : (
               <ul aria-label="Earlier cuppings" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
                 {roast.earlierCuppings.map((c) => (
@@ -353,55 +360,9 @@ function RoastView({
       </section>
 
       <TargetVsActual roast={roast} />
-      <RelatedRoasts roast={roast} near={near} columns={columns} />
-
-      <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-          <h2 style={h2Style}>This lot</h2>
-          <span style={{ fontSize: 14, color: "var(--muted)" }}>
-            Showing {[roast.roasterName, roast.sheet?.slotId ? "same batch size" : roast.chargeGrams === null ? null : `${roast.chargeGrams} g`].filter(Boolean).join(" · ")} roasts. Select roasts to compare.
-          </span>
-        </div>
-        {!roast.sheet?.slotId && <small>No batch size set, so roasts of the same weight are shown to look at only. How consistent doesn't use them.</small>}
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", minWidth: 680, borderCollapse: "collapse" }}>
-            <thead>
-              <tr>
-                <th className="th" style={{ width: 44 }}><span className="vh">Compare</span></th>
-                {["Roast", "Actual g", "Actual charge BT", "FC", "Drop", "DTR", "Loss", "SCA", "Rested"].map((h) => <th key={h} className="th">{h}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {sameBatch.map((other, index) => {
-                const self = other.id === roast.id;
-                const rest = restDays(other.roastDate, other.cuppedOn);
-                return (
-                  <tr key={other.id} style={self ? { backgroundColor: "var(--green-light)", color: "var(--ink)" } : index < sameBatch.length - 1 ? { borderBottom: "1px solid var(--line)" } : undefined}>
-                    <td className="td">
-                      <input type="checkbox" aria-label={`Compare ${other.number}`} checked={self || other.id in compared} aria-disabled={self || undefined}
-                        onChange={(event) => { if (!self) void toggleCompare(other, event.target.checked); }}
-                        style={{ width: 18, height: 18, accentColor: self ? "var(--ink-text)" : "var(--green-light)" }} />
-                    </td>
-                    <td className="td" style={{ fontWeight: 600 }}>
-                      {self ? `${other.number} · this` : <Link to="/roasts/$roastId" params={{ roastId: other.id }}>{other.number}</Link>}
-                    </td>
-                    <td className="td">{other.chargeGrams ?? BLANK}</td>
-                    <td className="td">{other.chargeC ?? BLANK}</td>
-                    <td className="td">{clockText(other.firstCrackSeconds)}</td>
-                    <td className="td">{clockText(other.dropSeconds)}</td>
-                    <td className="td">{percentText(dtrFraction(other.firstCrackSeconds, other.dropSeconds))}</td>
-                    <td className="td">{lossText(weightLossFraction(other.chargeGrams, other.roastedGrams))}</td>
-                    <td className="td" style={other.score === null ? undefined : { fontWeight: 600 }}>{scoreText(other.score)}</td>
-                    <td className="td">{rest === null ? BLANK : `${rest} d`}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <TrialComparison roast={roast} others={Object.values(compared)} />
-        <p style={{ margin: 0, ...muted }}>One cupping per roast. Scores can move 1–2 points from one cupping to the next, so a gap that small may not mean anything.</p>
-      </section>
+      <RelatedRoasts roast={roast} near={near} columns={columns} selectedIds={selectedIds} onCompare={toggleCompare}>
+        <TrialComparison roast={roast} others={compared} />
+      </RelatedRoasts>
 
       {canEdit && <DeleteRoast roast={roast} lotTitle={roast.lotTitle} onDeleted={() => void navigate({ to: "/" })} />}
     </>

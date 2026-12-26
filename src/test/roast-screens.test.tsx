@@ -79,7 +79,7 @@ const btRoast = async () => {
 };
 
 describe("the roast page", () => {
-  it("shows the results, the deviations with their reasons, and this lot's roasts", async () => {
+  it("shows the results, the deviations with their reasons, and related roasts", async () => {
     const user = userEvent.setup();
     const { first } = await setUp();
     renderApp(`/roasts/${first.id}`);
@@ -91,7 +91,12 @@ describe("the roast page", () => {
     expect(screen.getByText("68 / 74")).toBeInTheDocument();
     expect(screen.getByText("Heat: 65 → 60")).toBeInTheDocument();
     expect(screen.getByText("Why: Smelled bread early")).toBeInTheDocument();
-    expect(screen.getByText("Showing Kaleido M10 · 1000 g roasts. Select roasts to compare.")).toBeInTheDocument();
+    const related = within(screen.getByRole("region", { name: "Related roasts" }));
+    expect(related.getByText("Rwanda Inzovu Peaberry · 1000 g · Kaleido M10 · 2 roasts, oldest first")).toBeInTheDocument();
+    expect(related.getByRole("row", { name: "Green weight 1000 g 1000 g" })).toBeInTheDocument();
+    expect(related.getByRole("row", { name: /Weight loss 13\.80% 13\.80%/ })).toBeInTheDocument();
+    expect(related.getByRole("rowheader", { name: "Rest days" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^This lot$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add to next roast" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit roast" })).toHaveAttribute("href", expect.stringMatching(/\/roasts\/[^/]+\/record$/));
     expect(screen.getByRole("heading", { level: 2, name: "Steps you used" })).toBeInTheDocument();
@@ -275,9 +280,10 @@ describe("the roast page", () => {
     const user = userEvent.setup();
     const { first } = await setUp();
     renderApp(`/roasts/${first.id}`);
-    const other = await screen.findByRole("checkbox", { name: "Compare R-002" });
+    const related = within(await screen.findByRole("region", { name: "Related roasts" }));
+    const other = related.getByRole("checkbox", { name: "Compare R-002" });
     await user.click(other);
-    const left = await screen.findByText("Left out · No linked plan: R-001, R-002");
+    const left = await related.findByText("Left out · No linked plan: R-001, R-002");
     expect(screen.getByText("How consistent · needs 2 matching roasts")).toBeInTheDocument();
     expect(screen.queryByText(/^How consistent · \d+ matching roasts$/)).toBeNull();
     await user.click(other);
@@ -362,6 +368,39 @@ describe("cupping", () => {
     for (const chip of ["Sweet", "Floral", "Roast: light"]) expect(screen.getByText(chip)).toBeInTheDocument();
   });
 
+  it("keeps a tasting-note wheel and its selection in each section", async () => {
+    const user = userEvent.setup();
+    const { first } = await setUp();
+    renderApp(`/roasts/${first.id}/cupping`);
+
+    const fragrance = within(await screen.findByRole("region", { name: "Fragrance & aroma" }));
+    const flavor = within(screen.getByRole("region", { name: "Flavor & aftertaste" }));
+    const fragranceWheel = fragrance.getByRole("img", { name: "Fragrance & aroma tasting-note wheel" });
+    const flavorWheel = flavor.getByRole("img", { name: "Flavor & aftertaste tasting-note wheel" });
+    const fragranceInput = fragrance.getByRole("textbox", { name: "Add a fragrance & aroma note" });
+    const flavorInput = flavor.getByRole("textbox", { name: "Add a flavor & aftertaste note" });
+
+    await user.type(fragranceInput, "jasm");
+    await user.click(flavorInput);
+    expect(fragranceInput).toHaveValue("jasm");
+    expect(fragrance.getByRole("img")).toBe(fragranceWheel);
+    expect(flavor.getByRole("img")).toBe(flavorWheel);
+
+    await user.click(flavor.getByRole("tab", { name: "Fruity" }));
+    expect(flavor.getByRole("tab", { name: "Fruity" })).toHaveFocus();
+    for (const name of ["Fragrance intensity", "Aroma intensity", "Flavor intensity", "Aftertaste intensity", "Mouthfeel intensity"])
+      expect(screen.getByRole("radiogroup", { name })).toBeInTheDocument();
+    await user.click(flavor.getByRole("button", { name: /^Apple$/ }));
+    expect(flavor.getByRole("tab", { name: "Fruity · 1" })).toHaveAttribute("aria-selected", "true");
+    expect(fragrance.getByRole("tab", { name: "Floral" })).toHaveAttribute("aria-selected", "true");
+    expect(fragrance.queryByRole("button", { name: "Remove apple" })).not.toBeInTheDocument();
+
+    await user.click(fragrance.getByRole("option", { name: /Jasmine/ }));
+    expect(fragrance.getByRole("tab", { name: "Floral · 1" })).toBeInTheDocument();
+    expect(flavor.queryByRole("button", { name: "Remove jasmine" })).not.toBeInTheDocument();
+    expect(flavor.getByRole("button", { name: "Remove apple" })).toBeInTheDocument();
+  });
+
   it("cups the table one roast after another, keeping each roast's picks", async () => {
     const user = userEvent.setup();
     const { first, second } = await setUp();
@@ -380,17 +419,6 @@ describe("cupping", () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ roast: second.id }));
     expect(within(table).getByRole("button", { name: /R-001/ })).toHaveTextContent("90.25");
     expect(screen.getByRole("button", { name: "Save cupping" })).toBeInTheDocument();
-  });
-
-  it("picks a notes box without opening the keyboard", async () => {
-    const user = userEvent.setup();
-    const { first } = await setUp();
-    renderApp(`/cupping/new?roast=${first.id}`);
-    await user.click(await screen.findByRole("button", { name: /Flavor & aftertaste/ }));
-    expect(screen.getByRole("button", { name: /Flavor & aftertaste/ })).toHaveAttribute("aria-pressed", "true");
-    expect(document.activeElement?.tagName).not.toBe("INPUT");
-    for (const name of ["Fragrance intensity", "Aroma intensity", "Flavor intensity", "Aftertaste intensity", "Mouthfeel intensity"])
-      expect(screen.getByRole("radiogroup", { name })).toBeInTheDocument();
   });
 
   it("refuses to save until every attribute has a score", async () => {
@@ -481,11 +509,11 @@ describe("cupping", () => {
     await user.click(screen.getByText("Skipped (1)"));
     expect(screen.getByRole("button", { name: "Restore to queue" })).toBeInTheDocument();
 
-    // Roast page shows SKIPPED FOR CUPPING and lets you add it back to the queue.
+    // Roast page shows SKIPPED FOR CUPPING and lets you unskip it inline.
     cleanup();
     renderApp(`/roasts/${first.id}`);
     expect(await screen.findByText("SKIPPED FOR CUPPING")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Add back to cupping queue" }));
+    await user.click(screen.getByRole("button", { name: "Unskip cupping" }));
     expect(await screen.findByText("NOT CUPPED YET")).toBeInTheDocument();
     expect(second.number).toBe("R-002");
   });

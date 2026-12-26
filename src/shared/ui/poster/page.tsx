@@ -6,6 +6,7 @@ export function PageBand({
   note,
   above,
   below,
+  status,
   actions,
   gap = 12,
 }: {
@@ -14,6 +15,8 @@ export function PageBand({
   above?: ReactNode;
   /** A label line under the title. */
   below?: ReactNode;
+  /** Quiet inline status sitting beside the actions in the band. */
+  status?: ReactNode;
   actions?: ReactNode;
   /** Space between the lines of the title block; the designs use 12, Add lot 10 and the log 8. */
   gap?: number;
@@ -39,6 +42,9 @@ export function PageBand({
         </div>
         {below === undefined ? null : <span className="lbl">{below}</span>}
       </div>
+      {status === undefined ? null : (
+        <div style={{ marginLeft: "auto", paddingBottom: 14, display: "flex", alignItems: "center" }}>{status}</div>
+      )}
       {actions === undefined ? null : (
         <div className="band-actions" style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>{actions}</div>
       )}

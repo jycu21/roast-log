@@ -1,8 +1,8 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import type { RoastRecord } from "../../../shared/api/contracts";
-import { BLANK, formatDay, percentText, scoreText } from "../../../entities/roast-log/display";
-import { dtrFraction } from "../../../entities/roast-log/maths";
+import { BLANK, formatDay, gramsText, lossText, percentText, scoreText } from "../../../entities/roast-log/display";
+import { dtrFraction, restDays, weightLossFraction } from "../../../entities/roast-log/maths";
 import { formatClock, formatSheetTime } from "../../../entities/run-sheet/run-sheet";
 import { columnHeader, type RunSheetColumn } from "../../../entities/run-sheet/run-sheet-table";
 import { TARGET_MOMENTS, againstTarget, lineRoasts, momentTimes, rangeText, settingsChanged, settingsSteps } from "../../../entities/run-sheet/targets";
@@ -62,6 +62,7 @@ interface Milestone { label: string; value: (r: RoastRecord) => number | null; t
 const celsius = (v: number) => `${v} °C`;
 const clock = (v: number) => formatClock(v);
 const MILESTONES: readonly Milestone[] = [
+  { label: "Green weight", value: (r) => r.chargeGrams, text: gramsText },
   { label: "Charge BT", value: (r) => r.chargeC, text: celsius, moved: degreesMoved },
   { label: "Turning point", value: (r) => r.turningPointSeconds ?? null, text: clock, moved: secondsMoved },
   { label: "Dry end", value: (r) => momentTimes(r).drying, text: clock, moved: secondsMoved },
@@ -71,6 +72,8 @@ const MILESTONES: readonly Milestone[] = [
   { label: "Drop BT", value: (r) => r.dropTempC, text: celsius, moved: degreesMoved },
   { label: "Development", value: (r) => momentTimes(r).development, moved: secondsMoved,
     text: (v, r) => `${formatClock(v)} · ${percentText(dtrFraction(r.firstCrackSeconds, r.dropSeconds))}` },
+  { label: "Weight loss", value: (r) => weightLossFraction(r.chargeGrams, r.roastedGrams), text: lossText },
+  { label: "Rest days", value: (r) => restDays(r.roastDate, r.cuppedOn), text: (v) => String(v) },
   { label: "Score", value: (r) => r.score, text: (v) => scoreText(v) },
 ];
 
@@ -81,9 +84,17 @@ const tableStyle: CSSProperties = { width: "100%", tableLayout: "fixed", borderC
 const rowName: CSSProperties = { position: "sticky", left: 0, zIndex: 1, background: "var(--card)" };
 
 /** Every roast of the same coffee, roaster and batch size, one column each, oldest first: what each hit, and the settings each ran. */
-export function RelatedRoasts({ roast, near, columns }: { roast: RoastRecord; near: readonly RoastRecord[]; columns: readonly RunSheetColumn[] }) {
+export function RelatedRoasts({ roast, near, columns, selectedIds, onCompare, children }: {
+  roast: RoastRecord;
+  near: readonly RoastRecord[];
+  columns: readonly RunSheetColumn[];
+  selectedIds: ReadonlySet<string>;
+  onCompare: (id: string, checked: boolean) => void;
+  children: ReactNode;
+}) {
   const run = lineRoasts(roast, [roast, ...near]);
-  if (run.length < 2) return null;
+  if (run.length < 2) return <section className="card" aria-label="Roast checkpoints">{children}</section>;
+  const canCompare = !roast.draft;
   const here = (r: RoastRecord) => r.id === roast.id;
   const steps = settingsSteps(run);
   const cells = steps.flatMap((s) => s.cells.filter((c): c is Readonly<Record<string, number>> => c !== null && c !== "none"));
@@ -116,13 +127,27 @@ export function RelatedRoasts({ roast, near, columns }: { roast: RoastRecord; ne
         <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>
           {[roast.lotTitle, roast.chargeGrams === null ? null : `${Math.round(roast.chargeGrams)} g`, roast.roasterName].filter(Boolean).join(" · ")} · {run.length} roasts, oldest first
         </p>
+        {canCompare && <p style={{ margin: 0, fontSize: 14, color: "var(--muted)" }}>Tick a roast to compare it with this one.</p>}
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>Milestones</h3>
+        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>Milestones and results</h3>
         <div style={{ overflowX: "auto" }}>
           <table aria-label="Milestones of related roasts" style={{ ...tableStyle, minWidth: 136 + run.length * 150 }}>
             {head("Milestone")}
             <tbody>
+              {canCompare && (
+                <tr>
+                  <th scope="row" style={{ ...relCell, ...rowName, fontWeight: 500 }}>Compare</th>
+                  {run.map((r) => (
+                    <td key={r.id} style={{ ...relCell, background: here(r) ? HERE : undefined }}>
+                      {here(r) ? BLANK : (
+                        <input type="checkbox" aria-label={`Compare ${r.number}`} checked={selectedIds.has(r.id)}
+                          onChange={(event) => onCompare(r.id, event.target.checked)} style={{ width: 18, height: 18 }} />
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              )}
               {MILESTONES.map((m) => (
                 <tr key={m.label}>
                   <th scope="row" style={{ ...relCell, ...rowName, fontWeight: 500, whiteSpace: "normal" }}>{m.label}</th>
@@ -181,6 +206,7 @@ export function RelatedRoasts({ roast, near, columns }: { roast: RoastRecord; ne
           </div>
         </div>
       )}
+      {children}
     </section>
   );
 }
