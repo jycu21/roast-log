@@ -70,8 +70,7 @@ export const filterRoasts = (roasts: readonly RoastSummary[], filters: Filters, 
   const needle = filters.search.trim().toLowerCase();
   const lotName = new Map(lots.map((lot) => [lot.id, lot.name]));
   return roasts.filter((roast) =>
-    // A roast logged without a roaster shows under every roaster rather than none.
-    (filters.roasterId === null || roast.roasterId === null || roast.roasterId === filters.roasterId)
+    (filters.roasterId === null || roast.roasterId === filters.roasterId)
     && (filters.lotId === null || roast.lotId === filters.lotId)
     && (filters.grams === null || roast.chargeGrams === filters.grams)
     && scoreMatches(roast.score, filters.score)

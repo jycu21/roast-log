@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { RoastSummary } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
-import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { useCanEdit } from "../../../shared/session/can-edit";
 import { EmptyBox } from "../../../shared/ui/poster/list-parts";
 import { LoadFailed, PageBand, helperStyle } from "../../../shared/ui/poster/page";
@@ -14,11 +13,9 @@ export const pendingResource = { key: "pending", load: api.draftRoasts } satisfi
 
 export function PendingPage() {
   const { resource, reload } = useResource(pendingResource.load, pendingResource.key);
-  const { current } = useCurrentRoaster();
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
-  const drafts = resource.data.filter((r) => current === null || r.roasterId === current.id);
-  return <Pending drafts={drafts} reload={reload} />;
+  return <Pending drafts={resource.data} reload={reload} />;
 }
 
 function Pending({ drafts, reload }: { drafts: RoastSummary[]; reload: () => Promise<void> }) {
@@ -82,7 +79,7 @@ function PendingRoast({ roast, canEdit, reload }: { roast: RoastSummary; canEdit
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <span style={{ fontSize: 20, fontWeight: 600 }}>{roast.number}</span>
-          <span style={{ fontSize: 13 }}>{roast.lotTitle} · {green ?? BLANK} g green · {localTime(roast.roastedAt)}</span>
+          <span style={{ fontSize: 13 }}>{roast.lotTitle} · {roast.roasterName && `${roast.roasterName} · `}{green ?? BLANK} g green · {localTime(roast.roastedAt)}</span>
         </div>
         <span className="lbl" style={{ color: "var(--ink)", border: "1px solid var(--ink)", padding: "3px 6px", whiteSpace: "nowrap" }}>
           {state === "NEEDS_WEIGHT" ? "Needs weight" : "Needs details"}

@@ -29,6 +29,22 @@ const setUp = async () => {
 };
 
 describe("Roasts to finish", () => {
+  it("includes drafts from both machines in the log count and the linked list", async () => {
+    const user = userEvent.setup();
+    const { weighed } = await setUp();
+    const bullet = await call<Roaster>("POST", "/api/roasters", { name: "Aillio Bullet" });
+    const extra = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: weighed.lotId, roasterId: bullet.id, chargeGrams: 833,
+      roastDate: "2026-12-12", roastedAt: "2026-12-12T15:00:00+08:00",
+    });
+    localStorage.setItem("roast-log.roaster", bullet.id);
+    renderApp("/");
+    await user.click(await screen.findByRole("link", { name: /^3 roasts to finish/ }));
+    expect(await screen.findAllByRole("article")).toHaveLength(3);
+    expect(screen.getByRole("article", { name: extra.number })).toHaveTextContent("Aillio Bullet");
+    expect(screen.getByRole("article", { name: weighed.number })).toHaveTextContent("Kaleido M10");
+  });
+
   it("takes each roasted weight in place, and says what is left on each roast", async () => {
     const user = userEvent.setup();
     const { weighed, cooling } = await setUp();

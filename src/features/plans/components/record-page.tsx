@@ -199,7 +199,7 @@ function RecordEditor({
   /** After a save from Finish details, the next draft in roast order; else back to the list. */
   const moveOn = (finished: boolean, savedId: string) => {
     if (pending) {
-      const next = drafts.filter((d) => d.id !== roast.id && d.roastedAt >= roast.roastedAt && d.roasterId === roast.roasterId)
+      const next = drafts.filter((d) => d.id !== roast.id && d.roastedAt >= roast.roastedAt)
         .sort((a, b) => a.roastedAt.localeCompare(b.roastedAt))[0];
       if (next !== undefined) return void navigate({ to: "/roasts/$roastId/record", params: { roastId: next.id }, search: { pending: true } });
       return void navigate({ to: "/pending" });

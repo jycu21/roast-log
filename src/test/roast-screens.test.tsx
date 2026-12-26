@@ -493,7 +493,7 @@ describe("the roast log", () => {
     expect(router.state.location.search).toMatchObject({ roast: first.id });
   });
 
-  it("lists the roaster's roasts with totals and fills the panel from the picked row", async () => {
+  it("lists roasts with totals and fills the panel from the picked row", async () => {
     const user = userEvent.setup();
     const { first } = await setUp();
     await call("PUT", `/api/roast-records/${first.id}/cupping`, cupping());
@@ -501,7 +501,7 @@ describe("the roast log", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
 
     expect(await screen.findByRole("heading", { level: 1, name: "Roast log" })).toBeInTheDocument();
-    expect(screen.getByText("Kaleido M10 · logging since 5 Dec 2026")).toBeInTheDocument();
+    expect(screen.getByText("All roasters · logging since 5 Dec 2026")).toBeInTheDocument();
     const totals = within(screen.getByRole("region", { name: "Totals" }));
     expect(totals.getByText("Total 2 roasts")).toBeInTheDocument();
     expect(totals.getAllByText("· 50%")).toHaveLength(2);
@@ -527,13 +527,45 @@ describe("the roast log", () => {
     expect(screen.getByText("1–1 of 1 · 100 per page")).toBeInTheDocument();
   });
 
+  it("shows all machines on arrival and lets the table narrow to either one and back", async () => {
+    const user = userEvent.setup();
+    const { lot, roaster, first } = await setUp();
+    const bullet = await call<Roaster>("POST", "/api/roasters", { name: "Aillio Bullet" });
+    const draft = await call<RoastRecord>("POST", "/api/roast-records", {
+      planId: null, lotId: lot.id, roasterId: bullet.id, chargeGrams: 833,
+      roastDate: "2026-12-24", roastedAt: "2026-12-24T10:00:00Z",
+    });
+    const third = await call<RoastRecord>("PUT", `/api/roast-records/${draft.id}`, {
+      chargeGrams: 833, roastedGrams: 730, chargeC: 300, dropTempC: 201, dryEndSeconds: null,
+      firstCrackSeconds: 460, dropSeconds: 500, colour: { bean: null, ground: null },
+      sourceKind: "BLANK", sourceRows: [], rows: [], notes: "", finish: true,
+    });
+    localStorage.setItem("roast-log.roaster", bullet.id);
+    renderApp("/");
+    const picker = await screen.findByRole("combobox", { name: "Roaster" });
+    const table = within(screen.getByRole("table"));
+    expect(picker).toHaveDisplayValue("All");
+    expect(table.getAllByText(roaster.name)).toHaveLength(2);
+    expect(table.getByText(bullet.name)).toBeVisible();
+    expect(screen.getByText("Total 3 roasts")).toBeVisible();
+    await user.selectOptions(picker, roaster.id);
+    expect(table.queryByText(third.number)).toBeNull();
+    expect(table.getByText(first.number)).toBeVisible();
+    expect(screen.getByText("2 of 3")).toBeVisible();
+    await user.selectOptions(picker, bullet.id);
+    expect(table.getByText(third.number)).toBeVisible();
+    expect(table.queryByText(first.number)).toBeNull();
+    await user.selectOptions(picker, "");
+    expect(table.getAllByRole("button", { name: /^R-/ })).toHaveLength(3);
+  });
+
   it("keeps a deleted roaster's roasts in the log and on their own pages", async () => {
     const { roaster, first } = await setUp();
     await call("POST", "/api/roasters", { name: "Bullet R2" });
     await call("DELETE", `/api/roasters/${roaster.id}`);
     renderApp("/");
     expect(await screen.findByText("1–2 of 2 · 100 per page")).toBeInTheDocument();
-    expect(screen.getByText("Bullet R2 · logging since 5 Dec 2026")).toBeInTheDocument();
+    expect(screen.getByText("All roasters · logging since 5 Dec 2026")).toBeInTheDocument();
     const roast = await call<RoastRecord>("GET", `/api/roast-records/${first.id}`);
     expect(roast).toMatchObject({ roasterId: roaster.id, roasterName: "Kaleido M10" });
   });

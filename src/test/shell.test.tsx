@@ -29,19 +29,20 @@ describe("the shell", () => {
     expect(nav.getByRole("link", { name: "Roast log" })).not.toHaveAttribute("aria-current");
   });
 
-  it("picks the roaster on the screen it changes, not in the header", async () => {
+  it("opens the log on all machines and keeps its filter separate from the recording machine", async () => {
     const user = userEvent.setup();
     const added = await app().handle(new Request("http://local/api/roasters", {
       method: "POST", body: JSON.stringify({ name: "Bullet R2" }), headers: { "content-type": "application/json" },
     }));
     const { id } = (await added.json()) as { id: string };
+    localStorage.setItem("roast-log.roaster", "machine-kaleido-m10");
     renderApp("/");
     const chip = await screen.findByRole("combobox", { name: "Roaster" });
     expect(screen.queryByRole("button", { name: "KALEIDO M10" })).not.toBeInTheDocument();
-    expect(chip).toHaveValue("machine-kaleido-m10");
+    expect(chip).toHaveDisplayValue("All");
     await user.selectOptions(chip, id);
     expect(chip).toHaveValue(id);
-    expect(localStorage.getItem("roast-log.roaster")).toBe(id);
+    expect(localStorage.getItem("roast-log.roaster")).toBe("machine-kaleido-m10");
   });
 
   it("sends Plan a roast to Add green lot while there is no lot to plan", async () => {

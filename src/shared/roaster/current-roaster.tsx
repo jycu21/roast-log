@@ -10,13 +10,7 @@ interface CurrentRoaster {
   roasters: Resource<Roaster[]>;
   /** Any roaster by id, deleted ones too, for the roasts and plans that name it. */
   byId: (roasterId: string | null) => Roaster | undefined;
-  /**
-   * Whether a roast on this roaster shows with the current one. A roast with
-   * no roaster, or on a deleted one, shows with every roaster so it is never
-   * out of sight.
-   */
-  showsWith: (roasterId: string | null) => boolean;
-  /** The roaster the header has selected: the log, plans and roasts follow it. */
+  /** Default machine for planning and recording. */
   current: Roaster | null;
   select: (roasterId: string) => void;
   /** Takes a roaster the server just returned in place of the listed one. */
@@ -69,9 +63,7 @@ export function CurrentRoasterProvider({ children }: { children: ReactNode }) {
     const current = list.find((r) => r.id === selectedId) ?? mostRecentlyUsed(list);
     const roasters: Resource<Roaster[]> = resource.state === "ready" ? { ...resource, data: list } : resource;
     const byId = (roasterId: string | null) => every.find((r) => r.id === roasterId);
-    const showsWith = (roasterId: string | null) =>
-      current === null || roasterId === null || roasterId === current.id || byId(roasterId)?.retired === true;
-    return { roasters, byId, showsWith, current, select, put, reload };
+    return { roasters, byId, current, select, put, reload };
   }, [resource, selectedId, select, put, reload]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

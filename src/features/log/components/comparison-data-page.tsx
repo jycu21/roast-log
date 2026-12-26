@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
 import type { RoastSummary } from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
-import { useCurrentRoaster } from "../../../shared/roaster/current-roaster";
 import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
 import { useCanEdit } from "../../../shared/session/can-edit";
 import { evidenceCounts, real } from "../../../entities/run-sheet/trial";
@@ -12,12 +11,9 @@ export const comparisonDataResource = { key: "comparison-data", load: api.roastR
 
 export function ComparisonDataPage() {
   const { resource, reload } = useResource(comparisonDataResource.load, comparisonDataResource.key);
-  const { showsWith } = useCurrentRoaster();
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
-  // A roast logged without a roaster counts under every roaster, as on the roast log.
-  const roasts = resource.data.filter((r) => showsWith(r.roasterId));
-  return <ComparisonData roasts={roasts} />;
+  return <ComparisonData roasts={resource.data} />;
 }
 
 function ComparisonData({ roasts }: { roasts: readonly RoastSummary[] }) {

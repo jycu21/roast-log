@@ -48,11 +48,11 @@ export function RoastLogPage() {
 }
 
 function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; lots: readonly Lot[]; drafts: readonly RoastSummary[] }) {
-  const { current, showsWith } = useCurrentRoaster();
+  const { current } = useCurrentRoaster();
   const canEdit = useCanEdit();
   const location = useLocation();
   const searchBox = useRef<HTMLInputElement>(null);
-  const [filters, setFilters] = useState<Omit<Filters, "roasterId">>({ lotId: null, grams: null, score: "Any", search: "", exact: "Any" });
+  const [filters, setFilters] = useState<Filters>({ roasterId: null, lotId: null, grams: null, score: "Any", search: "", exact: "Any" });
   const [sort, setSort] = useState<Sort>(null);
   const [page, setPage] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
@@ -72,17 +72,16 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
   }, [width]);
 
   const roasterId = current?.id ?? null;
-  const mine = roasts.filter((r) => showsWith(r.roasterId));
-  const shown = sortRoasts(filterRoasts(mine, { ...filters, roasterId: null }, lots), sort);
+  const shown = sortRoasts(filterRoasts(roasts, filters, lots), sort);
   const onPage = pageOf(shown, Math.min(page, lastPage(shown.length)));
   const selected = onPage.find((r) => r.id === picked) ?? onPage[0] ?? null;
-  const first = mine.reduce<string | null>((day, r) => (day === null || r.roastDate < day ? r.roastDate : day), null);
-  const lotsUsed = lots.filter((lot) => mine.some((r) => r.lotId === lot.id));
-  const sizes = [...new Set(mine.flatMap((r) => (r.chargeGrams === null ? [] : [r.chargeGrams])))].sort((a, b) => b - a);
+  const first = roasts.reduce<string | null>((day, r) => (day === null || r.roastDate < day ? r.roastDate : day), null);
+  const lotsUsed = lots.filter((lot) => roasts.some((r) => r.lotId === lot.id));
+  const sizes = [...new Set(roasts.flatMap((r) => (r.chargeGrams === null ? [] : [r.chargeGrams])))].sort((a, b) => b - a);
   const newestLot = lots[0] ?? null;
-  const pending = drafts.filter((r) => showsWith(r.roasterId)).length;
+  const pending = drafts.length;
 
-  const filter = (next: Partial<Omit<Filters, "roasterId">>) => {
+  const filter = (next: Partial<Filters>) => {
     setFilters((now) => ({ ...now, ...next }));
     setPage(0);
   };
@@ -94,7 +93,7 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
       <PageBand
         title="Roast log"
         gap={8}
-        below={[current?.name, first === null ? null : `logging since ${formatDay(first).replace(/^0/, "")}`].filter(Boolean).join(" · ") || undefined}
+        below={first === null ? "All roasters" : `All roasters · logging since ${formatDay(first).replace(/^0/, "")}`}
         actions={
           <div style={{ display: "flex", gap: 8 }}>
             <Link to="/compare" search={{}} style={planButton}>Compare roasts</Link>
@@ -118,10 +117,10 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
           </span>
           <span aria-hidden="true" style={{ fontSize: 22 }}>→</span>
         </Link>
-        <ExactCard roasts={mine} />
+        <ExactCard roasts={roasts} />
         <section aria-label="Totals" style={{ border: "1.5px solid var(--ink)", padding: "14px 18px", display: "flex", flexDirection: "column", gap: 7, minWidth: 0 }}>
-          <span className="lbl" style={{ color: "var(--ink)" }}>Total {mine.length} {mine.length === 1 ? "roast" : "roasts"}</span>
-          {totals(mine).map((total) => (
+          <span className="lbl" style={{ color: "var(--ink)" }}>Total {roasts.length} {roasts.length === 1 ? "roast" : "roasts"}</span>
+          {totals(roasts).map((total) => (
             <div key={total.label} style={{ display: "grid", gridTemplateColumns: "minmax(0, 124px) minmax(40px, 1fr) auto", alignItems: "center", gap: 12 }}>
               <span style={{ fontSize: 13, fontWeight: 500 }}>{total.label}</span>
               <div aria-hidden="true" style={{ height: 10, background: "var(--line-soft)" }}>
@@ -137,10 +136,10 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
 
       <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <h2 style={{ margin: 0, fontSize: 28, fontWeight: 500, letterSpacing: "-.02em" }}>
-          All roasts <sup style={{ fontSize: 13, fontWeight: 500 }}>{mine.length}</sup>
+          All roasts <sup style={{ fontSize: 13, fontWeight: 500 }}>{shown.length === roasts.length ? roasts.length : `${shown.length} of ${roasts.length}`}</sup>
         </h2>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-          <RoasterChip />
+          <RoasterChip value={filters.roasterId} onPick={(roasterId) => filter({ roasterId })} />
           <ChipSelect label="Lot" value={filters.lotId ?? ""} onChange={(v) => filter({ lotId: v === "" ? null : v })}
             options={[["", "Any"], ...lotsUsed.map((lot): [string, string] => [lot.id, lotTitle(lot)])]} />
           <ChipSelect label="Batch" value={filters.grams === null ? "" : String(filters.grams)} onChange={(v) => filter({ grams: v === "" ? null : Number(v) })}
@@ -184,7 +183,10 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
                         <td className="td">{shortDay(roast.roastDate)}</td>
                         <td className="td" style={{ fontWeight: 500 }}>
                           {roast.lotTitle}
-                          {roast.planName && <span style={{ fontWeight: 400, color: "var(--muted)" }}> · <span>{roast.planName}</span></span>}
+                          <div style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)" }}>
+                            {roast.roasterName ?? NOT_RECORDED}
+                            {roast.planName && <> · <span>{roast.planName}</span></>}
+                          </div>
                         </td>
                         <td className="td">{roast.chargeGrams === null ? BLANK : `${roast.chargeGrams} g`}</td>
                         <td className="td">{clockText(roast.firstCrackSeconds)}</td>
