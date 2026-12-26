@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { TrialComparison } from "../features/roast/components/trial-comparison";
@@ -461,6 +461,70 @@ describe("cupping", () => {
     const { router } = renderApp(`/roasts/${first.id}/cupping`);
     await waitFor(() => expect(router.state.location.pathname).toBe("/cupping/new"));
     expect(router.state.location.search).toEqual({ roast: first.id });
+  });
+
+  it("skips a roast from the cupping queue with undo, restores it, and toggles on the roast page", async () => {
+    const user = userEvent.setup();
+    const { first, second } = await setUp();
+    renderApp("/cupping");
+
+    // Skip R-001 from the cupping list, then undo it.
+    await user.click(await screen.findByRole("button", { name: `Skip cupping for ${first.number}` }));
+    expect(await screen.findByRole("status")).toHaveTextContent(`Skipped ${first.number}`);
+    expect(screen.getByText("No cuppings yet · 1 skipped")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: `Skip cupping for ${first.number}` })).toBeInTheDocument());
+
+    // Skip R-001 again: it moves into Skipped (1) and leaves only R-002 on the log's Cup links.
+    await user.click(screen.getByRole("button", { name: `Skip cupping for ${first.number}` }));
+    expect(await screen.findByText("Skipped (1)")).toBeInTheDocument();
+    await user.click(screen.getByText("Skipped (1)"));
+    expect(screen.getByRole("button", { name: "Restore to queue" })).toBeInTheDocument();
+
+    // Roast page shows SKIPPED FOR CUPPING and lets you add it back to the queue.
+    cleanup();
+    renderApp(`/roasts/${first.id}`);
+    expect(await screen.findByText("SKIPPED FOR CUPPING")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add back to cupping queue" }));
+    expect(await screen.findByText("NOT CUPPED YET")).toBeInTheDocument();
+    expect(second.number).toBe("R-002");
+  });
+
+  it("auto-saves cupping drafts to the server across coffee switches and reloads, and supports discard", async () => {
+    const user = userEvent.setup();
+    const { first, second } = await setUp();
+    renderApp(`/cupping/new?roast=${first.id}`);
+    const table = await screen.findByRole("region", { name: "Roasts on the cupping table" });
+
+    // Score one attribute on R-001, then switch to R-002 (flushes R-001's draft to the server).
+    await user.click(within(screen.getByRole("radiogroup", { name: "Fragrance" })).getByRole("radio", { name: "8" }));
+    await user.click(within(table).getByRole("button", { name: /R-002/ }));
+    expect(within(table).getByRole("button", { name: /R-001/ })).toHaveTextContent("Draft · 1/8");
+
+    // Score one attribute on R-002 and wait for its draft to sync to the server.
+    const r2Frag = screen.getAllByRole("radiogroup", { name: "Fragrance" }).at(-1)!;
+    await user.click(within(r2Frag).getByRole("radio", { name: "7" }));
+    await waitFor(async () => {
+      const r1 = await call<RoastRecord>("GET", `/api/roast-records/${first.id}`);
+      const r2 = await call<RoastRecord>("GET", `/api/roast-records/${second.id}`);
+      expect(r1.cuppingDraft?.attributes.fragrance).toBe(8);
+      expect(r2.cuppingDraft?.attributes.fragrance).toBe(7);
+    }, { timeout: 2000 });
+
+    // Simulate opening on another device (fresh render + empty localStorage): both drafts restore from server!
+    cleanup();
+    window.localStorage.clear();
+    renderApp(`/cupping/new?roast=${first.id}`);
+    const reloadedTable = await screen.findByRole("region", { name: "Roasts on the cupping table" });
+    expect(within(screen.getByRole("radiogroup", { name: "Fragrance" })).getByRole("radio", { name: "8" })).toBeChecked();
+    expect(within(reloadedTable).getByRole("button", { name: /R-002/ })).toHaveTextContent("Draft · 1/8");
+
+    // Discard draft on R-001 clears it on the server and unchecks the radio.
+    await user.click(screen.getByRole("button", { name: "Discard draft" }));
+    await waitFor(() =>
+      expect(within(screen.getByRole("radiogroup", { name: "Fragrance" })).getByRole("radio", { name: "8" })).not.toBeChecked(),
+    );
+    expect((await call<RoastRecord>("GET", `/api/roast-records/${first.id}`)).cuppingDraft).toBeNull();
   });
 });
 

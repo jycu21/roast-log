@@ -838,3 +838,72 @@ describe("roasted weight", () => {
     expect((await call<RoastRecord>("GET", `${path}/${draft.id}`)).body.draft).toBe(true);
   });
 });
+
+describe("skipping cupping and server-side cupping drafts", () => {
+  const path = "/api/roast-records";
+
+  it("sets skipCupping on create, toggles via cupping-queue with revision checks, and clears on cupping", async () => {
+    const { lot, roaster } = await setUp();
+    const created = (await call<RoastRecord>("POST", path, { ...quickOf(lot, roaster, null), skipCupping: true })).body;
+    expect(created.skipCupping).toBe(true);
+    const finished = (await call<RoastRecord>("PUT", `${path}/${created.id}`, {
+      ...fieldsOf(null), sourceKind: "BLANK", rows: [], revision: created.revision,
+    })).body;
+    expect(finished.skipCupping).toBe(true);
+
+    // Stale revision is rejected.
+    expect((await call("PUT", `${path}/${finished.id}/cupping-queue`, { skipCupping: false, revision: (finished.revision ?? 0) + 1 })).status).toBe(409);
+
+    const restored = (await call<RoastRecord>("PUT", `${path}/${finished.id}/cupping-queue`, { skipCupping: false, revision: finished.revision ?? 0 })).body;
+    expect(restored.skipCupping).toBe(false);
+
+    const skippedAgain = (await call<RoastRecord>("PUT", `${path}/${finished.id}/cupping-queue`, { skipCupping: true, revision: restored.revision ?? 0 })).body;
+    expect(skippedAgain.skipCupping).toBe(true);
+
+    // Cupping a skipped roast clears skipCupping automatically.
+    const cupped = (await call<RoastRecord>("PUT", `${path}/${finished.id}/cupping`, cuppingOf())).body;
+    expect(cupped.skipCupping).toBe(false);
+    expect(cupped.cupping?.score).toBe(87);
+  });
+
+  it("stores, lists, clears, and auto-clears server-side cupping drafts", async () => {
+    const { lot, roaster } = await setUp();
+    const pending = (await call<RoastRecord>("POST", path, quickOf(lot, roaster, null))).body;
+    const partialDraft = {
+      cuppedOn: "2026-12-17", cups: 1 as const,
+      attributes: { fragrance: 8, aroma: 7, flavour: null, aftertaste: null, acidity: null, sweetness: null, mouthfeel: null, overall: null },
+      nonUniform: 0, defective: 0, aroma: [{ word: "jasmine", family: "Floral", group: "Floral" }], flavour: [],
+      fragranceIntensity: 11, aromaIntensity: null, flavourIntensity: null, aftertasteIntensity: null, mouthfeelIntensity: null,
+      acidity: null, acidityWords: "", sweetness: null, sweetnessWords: "", mainTastes: [], mouthfeel: [],
+      verdict: "LIGHT" as const, overallImpression: "Floral dry fragrance.", nextRoast: "", agtron: { bean: "68", ground: "" },
+    };
+
+    // Unfinished roasts cannot hold cupping drafts.
+    expect((await call("PUT", `${path}/${pending.id}/cupping-draft`, partialDraft)).status).toBe(409);
+
+    const roast = (await call<RoastRecord>("PUT", `${path}/${pending.id}`, {
+      ...fieldsOf(null), sourceKind: "BLANK", rows: [], revision: pending.revision,
+    })).body;
+
+    const savedDraft = await call<RoastRecord>("PUT", `${path}/${roast.id}/cupping-draft`, partialDraft);
+    expect(savedDraft.status).toBe(200);
+    expect(savedDraft.body.cuppingDraft).toMatchObject({ ...partialDraft, updatedAt: expect.any(String) });
+    expect(savedDraft.body.cuppingDraftSummary).toMatchObject({ scoredCount: 2, updatedAt: expect.any(String) });
+
+    // Summary list exposes draft progress without needing full record fetches.
+    const listed = (await call<{ roasts: RoastRecord[] }>("GET", path)).body.roasts;
+    expect(listed.find((r) => r.id === roast.id)?.cuppingDraftSummary).toMatchObject({ scoredCount: 2 });
+
+    // Deleting the draft clears both record and summary.
+    const cleared = await call<RoastRecord>("DELETE", `${path}/${roast.id}/cupping-draft`);
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.cuppingDraft).toBeNull();
+    expect(cleared.body.cuppingDraftSummary).toBeNull();
+
+    // Saving a final cupping also clears any stored draft.
+    await call("PUT", `${path}/${roast.id}/cupping-draft`, partialDraft);
+    const cupped = (await call<RoastRecord>("PUT", `${path}/${roast.id}/cupping`, cuppingOf())).body;
+    expect(cupped.cuppingDraft).toBeNull();
+    expect(cupped.cuppingDraftSummary).toBeNull();
+  });
+});

@@ -76,6 +76,8 @@ import {
   type SaveRoastRecordRequest,
   SaveCuppingRequestSchema,
   type SaveCuppingRequest,
+  CuppingDraftSchema,
+  type CuppingDraft,
   LotProfileListSchema,
   SaveLotRequestSchema,
   type LotFields,
@@ -293,6 +295,23 @@ export const api = {
       ? new ApiRequestError(parsed.data.error.code, parsed.data.error.message, response.status)
       : new ApiRequestError("INVALID_REQUEST", `${response.status} from DELETE roast`, response.status);
   },
+
+  saveCuppingQueue: (roastId: string, skipCupping: boolean, revision: number) =>
+    request(`/roast-records/${encodeURIComponent(roastId)}/cupping-queue`, RoastRecordSchema, {
+      method: "PUT",
+      body: JSON.stringify({ skipCupping, revision }),
+    }),
+
+  saveCuppingDraft: (roastId: string, body: CuppingDraft) =>
+    request(`/roast-records/${encodeURIComponent(roastId)}/cupping-draft`, RoastRecordSchema, {
+      method: "PUT",
+      body: JSON.stringify(parseOrThrow(CuppingDraftSchema, body, "saveCuppingDraft body")),
+    }),
+
+  clearCuppingDraft: (roastId: string) =>
+    request(`/roast-records/${encodeURIComponent(roastId)}/cupping-draft`, RoastRecordSchema, {
+      method: "DELETE",
+    }),
 
   saveCupping: (roastId: string, body: SaveCuppingRequest) =>
     request(`/roast-records/${encodeURIComponent(roastId)}/cupping`, RoastRecordSchema, {

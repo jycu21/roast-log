@@ -118,6 +118,7 @@ function RecordRoast({
   const [green, setGreen] = useState(startSize ? String(startSize.grams) : "");
   const [roasted, setRoasted] = useState("");
   const [photos, setPhotos] = useState<File[]>([]);
+  const [skipCupping, setSkipCupping] = useState(false);
   const [savedId, setSavedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -172,12 +173,13 @@ function RecordRoast({
       let id = savedId;
       if (id === null) {
         const claim = source === null ? null : unsure ? { followed: "UNSURE" as const } : followedClaim(source.rows, rows);
-        const input = JSON.stringify([choice.lot.id, valid, out, slotId, plan?.id, plan?.revision, size?.revision, source?.kind, claim]);
+        const input = JSON.stringify([choice.lot.id, valid, out, slotId, plan?.id, plan?.revision, size?.revision, source?.kind, claim, skipCupping]);
         if (attempt.current?.input !== input) {
           const at = await takenAt(photos);
           attempt.current = { input, request: {
             requestId: crypto.randomUUID(), lotId: choice.lot.id, roasterId: roaster.id, chargeGrams: valid, roastedGrams: out,
             roastDate: localDay(at), roastedAt: localIso(at),
+            ...(skipCupping ? { skipCupping: true } : {}),
             ...(source?.kind === "PLAN"
               ? { planId: source.plan.id, planRevision: source.plan.revision, confirmWeightDifference: source.plan.grams !== valid }
               : source?.kind === "PROFILE"
@@ -308,6 +310,15 @@ function RecordRoast({
             <span className="lbl" style={labelStyle}>Photo of the screen</span>
             <PhotoPicker files={photos} onChange={setPhotos} camera={phone} />
           </section>
+
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "12px 14px", background: "var(--card)", border: "1px solid var(--line)", cursor: locked ? "default" : "pointer" }}>
+            <input type="checkbox" checked={skipCupping} disabled={locked} onChange={(e) => setSkipCupping(e.target.checked)}
+              style={{ width: 18, height: 18, marginTop: 2, accentColor: "var(--ink)" }} />
+            <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span style={{ fontSize: 14, fontWeight: 500 }}>Skip cupping queue</span>
+              <span style={helperStyle}>Don't show this roast under “Not cupped yet” or on the cupping table. Useful for older roasts.</span>
+            </span>
+          </label>
         </div>
 
         <section style={sectionStyle} aria-label="Table">

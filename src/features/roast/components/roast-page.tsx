@@ -175,12 +175,17 @@ function RoastView({
           </RoastCurve>
         </div>
         <div style={{ flex: "2 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
-          <div className="grain" style={{ background: "var(--green-light)", color: "var(--ink)", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 18 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+          <div className={cupping === null && roast.skipCupping ? "card" : "grain"}
+            style={cupping === null && roast.skipCupping
+              ? { background: "var(--card)", border: "1px solid var(--line)", color: "var(--ink)", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 18 }
+              : { background: "var(--green-light)", color: "var(--ink)", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 18 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span style={{ fontSize: 20, fontWeight: 600 }}>TASTING NOTES</span>
                 <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: ".05em" }}>
-                  {cupping === null ? "NOT CUPPED YET" : cuppedLine(cupping.cuppedOn, restDays(roast.roastDate, cupping.cuppedOn)).toUpperCase()}
+                  {cupping === null
+                    ? (roast.skipCupping ? "SKIPPED FOR CUPPING" : "NOT CUPPED YET")
+                    : cuppedLine(cupping.cuppedOn, restDays(roast.roastDate, cupping.cuppedOn)).toUpperCase()}
                 </span>
               </div>
               <Link to="/cupping/new" search={{ roast: roast.id }}
@@ -188,6 +193,18 @@ function RoastView({
                 Open cupping
               </Link>
             </div>
+            {cupping === null && canEdit ? (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                <span style={{ fontSize: 13, color: roast.skipCupping ? "var(--muted)" : "var(--ink)" }}>
+                  {roast.skipCupping ? "Hidden from the cupping queue and cupping table." : "Waiting in the cupping queue."}
+                </span>
+                <button type="button"
+                  onClick={() => void run(() => api.saveCuppingQueue(roast.id, !roast.skipCupping, roast.revision ?? 0))}
+                  style={{ height: 36, padding: "0 14px", borderRadius: 3, border: "1px solid rgba(22,21,18,.45)", background: "transparent", color: "var(--ink)", fontFamily: "inherit", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
+                  {roast.skipCupping ? "Add back to cupping queue" : "Skip cupping"}
+                </button>
+              </div>
+            ) : null}
             {roast.earlierCuppings.length === 0 ? null : (
               <ul aria-label="Earlier cuppings" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
                 {roast.earlierCuppings.map((c) => (

@@ -142,6 +142,7 @@ function RecordEditor({
   const [remaining, setRemaining] = useState(review.mode === "CHANGED");
   const [weightConfirmed, setWeightConfirmed] = useState(false);
   const [notWeighed, setNotWeighed] = useState(roast.weightNotTaken === true);
+  const [skipCupping, setSkipCupping] = useState(roast.skipCupping === true);
   const attempt = useRef<{ input: string; id: string } | null>(null);
   const linked = plan?.revision ?? null;
   const template = asRoasted(start.rows);
@@ -253,6 +254,7 @@ function RecordEditor({
     const reviewToSave = { ...review, mode, completeManualSheet: !plan && mode === "PARTIAL" && sentRows.length > 0 ? review.completeManualSheet : undefined };
     const fields: RoastRecordFields = {
       weightNotTaken: noWeight && notWeighed,
+      skipCupping,
       roastedGrams: read.roasted ?? null, dropTempC: read.dropTemp ?? null, dryEndSeconds: read.dryEnd ?? null,
       firstCrackSeconds: read.firstCrack ?? null, dropSeconds: read.drop ?? null, chargeGrams: read.charge ?? null,
       chargeC: read.chargeC ?? null, dryEndTempC: read.dryBT ?? null, firstCrackTempC: read.fcBT ?? null,
@@ -517,11 +519,21 @@ function RecordEditor({
           suggested={roast.evidence?.session === undefined && !!session && review.session === session}
           turn={review.states.turningPointSeconds === "CONFIRMED" ? clock("tp") : null}
           drop={review.states.dropSeconds === "CONFIRMED" ? clock("drop") : null} />
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <span style={{ fontSize: 22, fontWeight: 500 }}>Roast notes</span>
             <textarea className="in" value={notes} onChange={(event) => setNotes(event.target.value)} style={{ height: 110, padding: 12, resize: "vertical", lineHeight: 1.5 }} />
           </label>
+          {roast.cupping === null ? (
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, paddingTop: 10, borderTop: "1px solid var(--line-soft)", cursor: "pointer" }}>
+              <input type="checkbox" checked={skipCupping} onChange={(event) => setSkipCupping(event.target.checked)}
+                style={{ width: 18, height: 18, marginTop: 2, accentColor: "var(--ink)" }} />
+              <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: 14, fontWeight: 500 }}>Skip cupping queue</span>
+                <span style={{ fontSize: 13, color: "var(--muted)" }}>Don't show this roast under “Not cupped yet” or on the cupping table. You can still cup it anytime from its page.</span>
+              </span>
+            </label>
+          ) : null}
         </div>
         <DeleteRoast roast={roast} lotTitle={lotTitle(lot)} onDeleted={() => void navigate({ to: roast.draft ? "/pending" : "/" })} />
       </section>

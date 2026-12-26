@@ -10,6 +10,7 @@ import {
   type PlanTargets,
   type SheetContext,
   CuppingSchema,
+  CuppingDraftSchema,
   RunSheetRowSchema,
   AsRoastedRowSchema,
   type AsRoastedRow,
@@ -17,6 +18,8 @@ import {
   type CreateRoastRecordRequest,
   type LinkStepsRequest,
   type Cupping,
+  type CuppingDraft,
+  type CuppingDraftSummary,
   type LotProfile,
   type Plan,
   type PlanFields,
@@ -208,6 +211,7 @@ interface RoastRow {
   green_in_grams: number | null;
   roasted_out_grams: number | null;
   weight_status: "NOT_TAKEN" | null;
+  skip_cupping: number;
   charge_temp_c: number | null;
   drop_temp_c: number | null;
   dry_end_seconds: number | null;
@@ -216,6 +220,7 @@ interface RoastRow {
   bean: number | null;
   ground: number | null;
   cupping_json: string | null;
+  cupping_draft_json: string | null;
   notes: string | null;
   next_roast: string | null;
   photo_id: string | null;
@@ -255,7 +260,7 @@ const SELECT_ROAST = `
     ${milestone("DROP")} AS drop_seconds,
     ${colour("WHOLE_BEAN")} AS bean,
     ${colour("GROUND")} AS ground,
-    rc.cupping_json, rc.notes, rc.next_roast,
+    rc.cupping_json, rc.cupping_draft_json, rc.skip_cupping, rc.notes, rc.next_roast,
     (SELECT a.id FROM roast_attachments a WHERE a.roast_id = rc.roast_id AND a.kind = 'CURVE_SCREENSHOT'
       ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS photo_id,
     (SELECT a.id FROM roast_attachments a WHERE a.roast_id = rc.roast_id AND a.kind = 'OTHER'
@@ -279,6 +284,18 @@ const cuppingOf = (json: string | null): Cupping | null => {
   if (json === null) return null;
   const parsed = CuppingSchema.safeParse(JSON.parse(json));
   return parsed.success ? parsed.data : null;
+};
+
+const cuppingDraftOf = (json: string | null): CuppingDraft | null => {
+  if (json === null) return null;
+  const parsed = CuppingDraftSchema.safeParse(JSON.parse(json));
+  return parsed.success ? parsed.data : null;
+};
+
+const cuppingDraftSummaryOf = (draft: CuppingDraft | null): CuppingDraftSummary | null => {
+  if (draft === null) return null;
+  const scoredCount = Object.values(draft.attributes).filter((v) => v !== null).length;
+  return { scoredCount, updatedAt: draft.updatedAt ?? null };
 };
 
 const distinctNotes = (notes: readonly TastingNote[]): TastingNote[] => {
@@ -324,6 +341,8 @@ const toSummary = (row: RoastRow): RoastSummary => {
     colour: { bean: row.bean, ground: row.ground },
     score: cupping?.score ?? null,
     cuppedOn: cupping?.cuppedOn ?? null,
+    skipCupping: row.skip_cupping === 1,
+    cuppingDraftSummary: cuppingDraftSummaryOf(cuppingDraftOf(row.cupping_draft_json)),
     tastingNotes: cupping === null ? [] : distinctNotes([...cupping.aroma, ...cupping.flavour]),
     verdict: cupping?.verdict ?? null,
     impression: cupping?.overallImpression.trim() || null,
@@ -351,6 +370,7 @@ const toRecord = (row: RoastRow, earlier: readonly string[] = []): RoastRecord =
   sourceRows: rows(row.sheet_source_rows_json),
   rows: asRoasted(row.as_roasted_rows_json),
   cupping: cuppingOf(row.cupping_json),
+  cuppingDraft: cuppingDraftOf(row.cupping_draft_json),
 });
 
 const MILESTONES = [
@@ -490,6 +510,11 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
         was.id, revision + Number(changes.length > 0)),
     };
   };
+
+  const cuppingQueueChange = (was: RoastRecord, skip: boolean | undefined): Statement[] =>
+    skip === undefined || skip === was.skipCupping ? [] : [
+      sql("UPDATE roast_core SET skip_cupping = ? WHERE roast_id = ?", Number(skip), was.id),
+    ];
 
   const roasters = createRoasterRepository(store);
   const context = async (roasterId: string, input: SheetContext) => {
@@ -688,12 +713,13 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
           sql(
             `INSERT INTO roast_core (roast_id, batch, roast_date, roasted_at, green_lot_id, roaster_id, green_in_grams, roasted_out_grams,
               notes, sheet_source_kind, sheet_source_rows_json, as_roasted_rows_json, plan_id, execution_json, sheet_json, intended_grams,
-              source_classification, created_at)
+              source_classification, created_at, skip_cupping)
              VALUES (?, (SELECT printf('%02d', COALESCE(MAX(CAST(batch AS INTEGER)), 0)+1) FROM roast_core),
-               ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, 'MANUALLY_ATTESTED_REAL', ?)`,
+               ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, 'MANUALLY_ATTESTED_REAL', ?, ?)`,
             id, request.roastDate, request.roastedAt, request.lotId, request.roasterId, request.chargeGrams, roasted,
             from ? "PLAN" : null, from ? JSON.stringify(from.rows) : null, JSON.stringify(checked.rows), from?.id ?? null,
             JSON.stringify(evidence), sheet ? JSON.stringify(sheet) : null, from?.grams ?? sheet?.nominalGrams ?? null, at,
+            Number(request.skipCupping === true),
           ),
           sql("INSERT INTO empirical_roasts (roast_id, source_classification, execution, corrections_json) VALUES (?, 'MANUALLY_ATTESTED_REAL', NULL, '[]')", id),
           ...(generated ? [sql(
@@ -714,7 +740,7 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       const was = await roast(id);
       const at = now();
       const linked = was.planId ? await plan(was.planId) : null;
-      const { finish, review, revision, confirmWeightDifference, weightNotTaken, ...fields } = request;
+      const { finish, review, revision, confirmWeightDifference, weightNotTaken, skipCupping, ...fields } = request;
       checkWeight(fields.chargeGrams, fields.roastedGrams);
       const notTaken = fields.roastedGrams === null && (weightNotTaken ?? was.weightNotTaken === true);
       checkWeightKept(was, fields.roastedGrams, notTaken, finish);
@@ -773,6 +799,7 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
           JSON.stringify(was[key as keyof RoastRecord]) !== JSON.stringify(value));
       if (review && changed) evidence.reviewedAt = at;
       return correction(was, revision, at, [
+        ...cuppingQueueChange(was, skipCupping),
         ...(changed ? [
           sql("UPDATE roast_core SET weight_status = ? WHERE roast_id = ?", notTaken ? "NOT_TAKEN" : null, id),
           sql(`UPDATE roast_core SET green_in_grams = ?, roasted_out_grams = ?, charge_temp_c = ?, drop_temp_c = ?,
@@ -892,6 +919,26 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
       return roast(id);
     },
 
+    saveCuppingQueue: (id: string, skip: boolean, revision: number) =>
+      write(undefined, ["cupping-queue", id, skip, revision], async () => {
+        const was = await roast(id);
+        return correction(was, revision, now(), cuppingQueueChange(was, skip));
+      }),
+
+    saveCuppingDraft: async (id: string, draft: CuppingDraft): Promise<RoastRecord> => {
+      const was = await roast(id);
+      if (was.draft) throw new RoastBookError("INVALID_ACTION", "Finish this roast before cupping it.");
+      const stored: CuppingDraft = { ...draft, updatedAt: now() };
+      await store.batch([sql("UPDATE roast_core SET cupping_draft_json = ? WHERE roast_id = ?", JSON.stringify(stored), id)]);
+      return roast(id);
+    },
+
+    clearCuppingDraft: async (id: string): Promise<RoastRecord> => {
+      await roast(id);
+      await store.batch([sql("UPDATE roast_core SET cupping_draft_json = NULL WHERE roast_id = ?", id)]);
+      return roast(id);
+    },
+
     /** One cupping per roast: saving again replaces it. */
     saveCupping: async (id: string, request: SaveCuppingRequest): Promise<RoastRecord> => {
       const was = await roast(id);
@@ -926,7 +973,7 @@ export const createRoastBookRepository = (store: Store, now: () => string = () =
         ...(evidence ? [sql("UPDATE roast_core SET execution_json = ? WHERE roast_id = ?", JSON.stringify(evidence), id)] : []),
         ...(keep ? [sql("INSERT INTO cupping_history (roast_id, replaced_at, cupping_json) VALUES (?, ?, ?)",
           id, at, JSON.stringify(was.cupping))] : []),
-        sql("UPDATE roast_core SET cupping_json = ?, next_roast = ? WHERE roast_id = ?", JSON.stringify(cupping), nextRoast.trim() || null, id),
+        sql("UPDATE roast_core SET cupping_json = ?, cupping_draft_json = NULL, skip_cupping = 0, next_roast = ? WHERE roast_id = ?", JSON.stringify(cupping), nextRoast.trim() || null, id),
         sql("UPDATE roasts SET status = 'CUPPED' WHERE id = ? AND status != 'CUPPED'", id),
       ]);
       return roast(id);

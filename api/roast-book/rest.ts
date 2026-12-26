@@ -12,6 +12,8 @@ import {
   RoastRecordSchema,
   RoastSummaryListSchema,
   SaveCuppingRequestSchema,
+  CuppingDraftSchema,
+  SaveCuppingQueueRequestSchema,
   SaveNextRoastRequestSchema,
   SaveRoastRecordRequestSchema,
   SaveRoastedWeightRequestSchema,
@@ -40,7 +42,7 @@ export const guardRecordWrites = (store: Store, handler: (request: Request) => P
   };
 
 const PLANS = /^\/api\/plans(?:\/([^/]+))?$/;
-const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|next-roast|profile|profile-name|roasted-weight|link-steps))?)?$/;
+const ROASTS = /^\/api\/roast-records(?:\/([^/]+)(?:\/(cupping|cupping-draft|cupping-queue|next-roast|profile|profile-name|roasted-weight|link-steps))?)?$/;
 
 export const createRoastBookRestHandler = (book: RoastBookRepository) =>
   async (request: Request): Promise<Response> => {
@@ -95,6 +97,14 @@ export const createRoastBookRestHandler = (book: RoastBookRepository) =>
         }
         if (id !== undefined && part === "link-steps" && method === "PUT")
           return json(RoastRecordSchema.parse(await book.linkSteps(id, await body(LinkStepsRequestSchema))));
+        if (id !== undefined && part === "cupping-queue" && method === "PUT") {
+          const { skipCupping, revision } = await body(SaveCuppingQueueRequestSchema);
+          return json(RoastRecordSchema.parse(await book.saveCuppingQueue(id, skipCupping, revision)));
+        }
+        if (id !== undefined && part === "cupping-draft" && method === "PUT")
+          return json(RoastRecordSchema.parse(await book.saveCuppingDraft(id, await body(CuppingDraftSchema))));
+        if (id !== undefined && part === "cupping-draft" && method === "DELETE")
+          return json(RoastRecordSchema.parse(await book.clearCuppingDraft(id)));
         if (id !== undefined && part === "cupping" && method === "PUT")
           return json(RoastRecordSchema.parse(await book.saveCupping(id, await body(SaveCuppingRequestSchema))));
         if (id !== undefined && part === "next-roast" && method === "PUT")

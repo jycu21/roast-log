@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
-import type { CuppingForm, RoastRecord, RoastSummary, RoastVerdict, TastingNote } from "../../../shared/api/contracts";
+import {
+  CuppingDraftSchema,
+  type CuppingDraft,
+  type CuppingDraftSummary,
+  type CuppingForm,
+  type RoastRecord,
+  type RoastSummary,
+  type RoastVerdict,
+  type TastingNote,
+} from "../../../shared/api/contracts";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
 import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/poster/page";
 import { restDays } from "../../../entities/roast-log/maths";
@@ -48,13 +57,57 @@ const underlineInput: CSSProperties = {
   fontFamily: "inherit", fontSize: 15, color: "var(--ink)", outline: "none",
 };
 
+const DRAFT_DEBOUNCE_MS = 450;
+const draftKey = (roastId: string) => `roast-log:cupping-draft:${roastId}`;
+
+const readLocalDraft = (roastId: string): CuppingDraft | null => {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(draftKey(roastId));
+    if (!raw) return null;
+    const parsed = CuppingDraftSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeLocalDraft = (roastId: string, draft: CuppingDraft) => {
+  try {
+    if (typeof window !== "undefined" && window.localStorage)
+      window.localStorage.setItem(draftKey(roastId), JSON.stringify(draft));
+  } catch { /* ignore storage quota or private-mode errors */ }
+};
+
+const removeLocalDraft = (roastId: string) => {
+  try {
+    if (typeof window !== "undefined" && window.localStorage)
+      window.localStorage.removeItem(draftKey(roastId));
+  } catch { /* ignore */ }
+};
+
+const summaryOfDraft = (draft: CuppingDraft): CuppingDraftSummary => ({
+  scoredCount: Object.values(draft.attributes).filter((v) => v !== null).length,
+  updatedAt: draft.updatedAt ?? null,
+});
+
+const pickStartingDraft = (roast: RoastRecord): { draft: CuppingDraft | null; syncLocal: boolean } => {
+  const server = roast.cuppingDraft ?? null;
+  const local = readLocalDraft(roast.id);
+  if (local === null) return { draft: server, syncLocal: false };
+  if (server === null) return { draft: local, syncLocal: true };
+  if ((local.updatedAt ?? "") > (server.updatedAt ?? "")) return { draft: local, syncLocal: true };
+  return { draft: server, syncLocal: false };
+};
+
 export const cuppingResource = (roastId: string) =>
   ({ key: `cupping:${roastId}`, load: () => api.roastRecord(roastId) }) satisfies ResourceSpec<unknown>;
 
 /**
  * Cupping several roasts at one table: every roast not cupped yet sits in a row
- * across the top. Each roast's form stays open once visited, so moving between
- * them keeps what was picked; Save & next goes on to the next one not saved.
+ * across the top. Each roast's form stays open once visited and auto-saves its
+ * draft to the server, so moving between them or reloading keeps what was picked;
+ * Save & go next goes on to the next one not saved.
  */
 export function CuppingPage({ roastId }: { roastId: string }) {
   const navigate = useNavigate();
@@ -62,10 +115,22 @@ export function CuppingPage({ roastId }: { roastId: string }) {
   const [table, setTable] = useState<readonly RoastSummary[] | null>(null);
   const [visited, setVisited] = useState<readonly string[]>([roastId]);
   const [saved, setSaved] = useState<ReadonlyMap<string, number>>(new Map());
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, CuppingDraftSummary>>(new Map());
+  const flushers = useRef<Map<string, () => Promise<void>>>(new Map());
 
   if (table === null && list.resource.state === "ready") {
     const waiting = [...notCupped(list.resource.data)].reverse();
-    setTable(waiting.some((roast) => roast.id === roastId) ? waiting : []);
+    const initial = waiting.some((roast) => roast.id === roastId) ? waiting : [];
+    setTable(initial);
+    if (initial.length > 0) {
+      const next = new Map<string, CuppingDraftSummary>();
+      for (const roast of initial) {
+        const local = readLocalDraft(roast.id);
+        if (roast.cuppingDraftSummary) next.set(roast.id, roast.cuppingDraftSummary);
+        else if (local) next.set(roast.id, summaryOfDraft(local));
+      }
+      if (next.size > 0) setDrafts(next);
+    }
   }
   if (!visited.includes(roastId)) setVisited([...visited, roastId]);
 
@@ -75,20 +140,51 @@ export function CuppingPage({ roastId }: { roastId: string }) {
     return [...ids.slice(at + 1), ...ids.slice(0, Math.max(at, 0))].find((other) => !done.has(other)) ?? null;
   };
   const open = (id: string) => void navigate({ to: "/cupping/new", search: { roast: id }, replace: true });
-  const onSaved = (record: RoastRecord, goOn: boolean) => {
+  const setDraftSummary = useCallback((id: string, summary: CuppingDraftSummary | null) => {
+    setDrafts((current) => {
+      const next = new Map(current);
+      if (summary === null) next.delete(id);
+      else next.set(id, summary);
+      return next;
+    });
+  }, []);
+  const registerFlusher = useCallback((id: string, flusher: (() => Promise<void>) | null) => {
+    if (flusher === null) flushers.current.delete(id);
+    else flushers.current.set(id, flusher);
+  }, []);
+  const flushOthers = useCallback(async (exceptId?: string) => {
+    const jobs: Promise<void>[] = [];
+    for (const [id, flush] of flushers.current.entries()) {
+      if (id !== exceptId) jobs.push(flush());
+    }
+    await Promise.allSettled(jobs);
+  }, []);
+  const onSaved = async (record: RoastRecord, goOn: boolean) => {
     const done = new Map(saved).set(record.id, record.cupping?.score ?? 0);
     setSaved(done);
+    setDraftSummary(record.id, null);
     const next = goOn ? after(record.id, done) : null;
-    if (next !== null) open(next);
-    else void navigate({ to: "/roasts/$roastId", params: { roastId: record.id } });
+    if (next !== null) {
+      open(next);
+    } else {
+      await flushOthers(record.id);
+      void navigate({ to: "/roasts/$roastId", params: { roastId: record.id } });
+    }
   };
 
   return (
     <>
-      {ids.length > 1 ? <CuppingTable roasts={table ?? []} current={roastId} saved={saved} onPick={open} /> : null}
+      {ids.length > 1 ? <CuppingTable roasts={table ?? []} current={roastId} saved={saved} drafts={drafts} onPick={open} /> : null}
       {visited.map((id) => (
         <div key={id} style={{ display: id === roastId ? "contents" : "none" }}>
-          <CuppingRoast roastId={id} hasNext={after(id, saved) !== null} onSaved={onSaved} />
+          <CuppingRoast
+            roastId={id}
+            active={id === roastId}
+            hasNext={after(id, saved) !== null}
+            onSaved={onSaved}
+            onDraftChange={setDraftSummary}
+            registerFlusher={registerFlusher}
+          />
         </div>
       ))}
     </>
@@ -101,8 +197,12 @@ const smooth = (): ScrollBehavior =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 
 /** The roasts being cupped, in one row that slides: arrows on a wide screen, a swipe on a phone. */
-function CuppingTable({ roasts, current, saved, onPick }: {
-  roasts: readonly RoastSummary[]; current: string; saved: ReadonlyMap<string, number>; onPick: (id: string) => void;
+function CuppingTable({ roasts, current, saved, drafts, onPick }: {
+  roasts: readonly RoastSummary[];
+  current: string;
+  saved: ReadonlyMap<string, number>;
+  drafts: ReadonlyMap<string, CuppingDraftSummary>;
+  onPick: (id: string) => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ first: 0, last: Math.min(roasts.length, 1) - 1 });
@@ -150,9 +250,12 @@ function CuppingTable({ roasts, current, saved, onPick }: {
         {roasts.map((roast) => {
           const on = roast.id === current;
           const score = saved.get(roast.id);
+          const draft = score === undefined ? drafts.get(roast.id) : undefined;
+          const bg = on ? "var(--lime)" : score !== undefined ? "var(--green-light)" : draft !== undefined ? "var(--lime-soft)" : "var(--card)";
+          const shadow = on ? "inset 0 0 0 1.5px var(--ink)" : draft !== undefined && score === undefined ? "inset 0 0 0 1px var(--line)" : "none";
           return (
             <button key={roast.id} data-roast={roast.id} type="button" aria-pressed={on} onClick={() => onPick(roast.id)} className="grain cup-card"
-              style={{ background: on ? "var(--lime)" : score !== undefined ? "var(--green-light)" : "var(--card)", boxShadow: on ? "inset 0 0 0 1.5px var(--ink)" : "none" }}>
+              style={{ background: bg, boxShadow: shadow }}>
               <span style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <span style={{ fontSize: 20, fontWeight: 500, letterSpacing: "-.02em" }}>{roast.number}</span>
                 <RestedBadge days={restedDays(roast, today())} />
@@ -160,7 +263,9 @@ function CuppingTable({ roasts, current, saved, onPick }: {
               <span style={{ fontSize: 13, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{roast.lotTitle}</span>
               <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 13 }}>
                 <span style={{ color: "#3A403C", whiteSpace: "nowrap" }}>{roast.chargeGrams === null ? BLANK : `${Math.round(roast.chargeGrams)} g`} · {shortDay(roast.roastDate)}</span>
-                <span style={{ fontWeight: 600 }}>{score === undefined ? BLANK : scoreText(score)}</span>
+                <span style={{ fontWeight: 600 }}>
+                  {score !== undefined ? scoreText(score) : draft !== undefined ? `Draft · ${draft.scoredCount}/8` : BLANK}
+                </span>
               </span>
             </button>
           );
@@ -170,48 +275,225 @@ function CuppingTable({ roasts, current, saved, onPick }: {
   );
 }
 
-function CuppingRoast({ roastId, hasNext, onSaved }: { roastId: string; hasNext: boolean; onSaved: (record: RoastRecord, goOn: boolean) => void }) {
+function CuppingRoast({ roastId, active, hasNext, onSaved, onDraftChange, registerFlusher }: {
+  roastId: string;
+  active: boolean;
+  hasNext: boolean;
+  onSaved: (record: RoastRecord, goOn: boolean) => Promise<void>;
+  onDraftChange: (id: string, summary: CuppingDraftSummary | null) => void;
+  registerFlusher: (id: string, flusher: (() => Promise<void>) | null) => void;
+}) {
   const spec = cuppingResource(roastId);
-  const { resource, reload } = useResource(spec.load, spec.key);
-  const [again, setAgain] = useState(false);
+  const { resource, reload, replace } = useResource(spec.load, spec.key);
+  const [resetTick, setResetTick] = useState(0);
+  const [forcedAgain, setForcedAgain] = useState<boolean | null>(null);
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
-  return <CuppingEditor key={again ? "again" : "saved"} roast={resource.data} again={again} cupAgain={() => setAgain(true)} hasNext={hasNext} onSaved={onSaved} />;
+  const roast = resource.data;
+  const starting = forcedAgain === null ? pickStartingDraft(roast) : { draft: null, syncLocal: false };
+  const again = forcedAgain ?? starting.draft?.again ?? false;
+  return (
+    <CuppingEditor
+      key={`${resetTick}:${again ? "again" : "saved"}`}
+      roast={roast}
+      active={active}
+      again={again}
+      initialDraft={starting.draft}
+      syncLocalOnMount={starting.syncLocal}
+      cupAgain={() => {
+        removeLocalDraft(roast.id);
+        setForcedAgain(true);
+        setResetTick((n) => n + 1);
+      }}
+      onDiscarded={(cleared) => {
+        replace(cleared);
+        setForcedAgain(false);
+        setResetTick((n) => n + 1);
+        onDraftChange(roast.id, null);
+      }}
+      hasNext={hasNext}
+      onSaved={onSaved}
+      onDraftChange={onDraftChange}
+      registerFlusher={registerFlusher}
+    />
+  );
 }
 
-function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
-  roast: RoastRecord; again: boolean; cupAgain: () => void; hasNext: boolean; onSaved: (record: RoastRecord, goOn: boolean) => void;
+type DraftState = "none" | "saving" | "saved" | "error";
+
+function CuppingEditor({ roast, active, again, initialDraft, syncLocalOnMount, cupAgain, onDiscarded, hasNext, onSaved, onDraftChange, registerFlusher }: {
+  roast: RoastRecord;
+  active: boolean;
+  again: boolean;
+  initialDraft: CuppingDraft | null;
+  syncLocalOnMount: boolean;
+  cupAgain: () => void;
+  onDiscarded: (cleared: RoastRecord) => void;
+  hasNext: boolean;
+  onSaved: (record: RoastRecord, goOn: boolean) => Promise<void>;
+  onDraftChange: (id: string, summary: CuppingDraftSummary | null) => void;
+  registerFlusher: (id: string, flusher: (() => Promise<void>) | null) => void;
 }) {
   // Cupping again on a later day starts blank and keeps the saved cupping; otherwise this corrects it.
   const was = again ? null : roast.cupping;
+  const start = initialDraft ?? was;
   const fromEarlierDay = roast.cupping !== null && roast.cupping.cuppedOn !== today();
-  const [cuppedOn] = useState(was?.cuppedOn ?? today());
-  const [cups, setCups] = useState<1 | 5>(was?.cups ?? 1);
-  const [scores, setScores] = useState(attributesOf(was));
-  const [nonUniform, setNonUniform] = useState(was?.nonUniform ?? 0);
-  const [defective, setDefective] = useState(was?.defective ?? 0);
-  const [notes, setNotes] = useState<Record<Target, TastingNote[]>>({ aroma: was?.aroma ?? [], flavour: was?.flavour ?? [] });
+  const [cuppedOn] = useState(start?.cuppedOn ?? today());
+  const [cups, setCups] = useState<1 | 5>(start?.cups ?? 1);
+  const [scores, setScores] = useState(initialDraft ? initialDraft.attributes : attributesOf(was));
+  const [nonUniform, setNonUniform] = useState(start?.nonUniform ?? 0);
+  const [defective, setDefective] = useState(start?.defective ?? 0);
+  const [notes, setNotes] = useState<Record<Target, TastingNote[]>>({ aroma: start?.aroma ?? [], flavour: start?.flavour ?? [] });
   const [target, setTarget] = useState<Target>("aroma");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(FLAVOUR_WHEEL[0]!.name);
   const [intensity, setIntensity] = useState({
-    fragrance: was?.fragranceIntensity ?? null, aroma: was?.aromaIntensity ?? null, flavour: was?.flavourIntensity ?? null,
-    aftertaste: was?.aftertasteIntensity ?? null, mouthfeel: was?.mouthfeelIntensity ?? null,
+    fragrance: start?.fragranceIntensity ?? null, aroma: start?.aromaIntensity ?? null, flavour: start?.flavourIntensity ?? null,
+    aftertaste: start?.aftertasteIntensity ?? null, mouthfeel: start?.mouthfeelIntensity ?? null,
   });
   const rate = (key: keyof typeof intensity) => (n: number) => setIntensity((now) => ({ ...now, [key]: n }));
-  const [acidity, setAcidity] = useState(was?.acidity ?? null);
-  const [acidityWords, setAcidityWords] = useState(was?.acidityWords ?? "");
-  const [sweetness, setSweetness] = useState(was?.sweetness ?? null);
-  const [sweetnessWords, setSweetnessWords] = useState(was?.sweetnessWords ?? "");
-  const [mainTastes, setMainTastes] = useState<CuppingForm["mainTastes"]>(was?.mainTastes ?? []);
-  const [mouthfeel, setMouthfeel] = useState<CuppingForm["mouthfeel"]>(was?.mouthfeel ?? []);
-  const [verdict, setVerdict] = useState<RoastVerdict | null>(was?.verdict ?? null);
-  const [overall, setOverall] = useState(was?.overallImpression ?? "");
-  const [nextRoast, setNextRoast] = useState(roast.nextRoast ?? "");
-  const [agtron, setAgtron] = useState({ bean: roast.colour.bean?.toString() ?? "", ground: roast.colour.ground?.toString() ?? "" });
+  const [acidity, setAcidity] = useState(start?.acidity ?? null);
+  const [acidityWords, setAcidityWords] = useState(start?.acidityWords ?? "");
+  const [sweetness, setSweetness] = useState(start?.sweetness ?? null);
+  const [sweetnessWords, setSweetnessWords] = useState(start?.sweetnessWords ?? "");
+  const [mainTastes, setMainTastes] = useState<CuppingForm["mainTastes"]>(start?.mainTastes ?? []);
+  const [mouthfeel, setMouthfeel] = useState<CuppingForm["mouthfeel"]>(start?.mouthfeel ?? []);
+  const [verdict, setVerdict] = useState<RoastVerdict | null>(start?.verdict ?? null);
+  const [overall, setOverall] = useState(start?.overallImpression ?? "");
+  const [nextRoast, setNextRoast] = useState(initialDraft ? initialDraft.nextRoast : (roast.nextRoast ?? ""));
+  const [agtron, setAgtron] = useState(
+    initialDraft?.agtron ?? { bean: roast.colour.bean?.toString() ?? "", ground: roast.colour.ground?.toString() ?? "" },
+  );
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [draftState, setDraftState] = useState<DraftState>(initialDraft ? (syncLocalOnMount ? "saving" : "saved") : "none");
+
+  const draftPayload: CuppingDraft = {
+    cuppedOn,
+    cups,
+    attributes: scores,
+    nonUniform: cups === 5 ? nonUniform : 0,
+    defective: cups === 5 ? defective : 0,
+    fragranceIntensity: intensity.fragrance,
+    aromaIntensity: intensity.aroma,
+    flavourIntensity: intensity.flavour,
+    aftertasteIntensity: intensity.aftertaste,
+    mouthfeelIntensity: intensity.mouthfeel,
+    aroma: notes.aroma,
+    flavour: notes.flavour,
+    acidity,
+    acidityWords,
+    sweetness,
+    sweetnessWords,
+    mainTastes,
+    mouthfeel,
+    verdict,
+    overallImpression: overall,
+    nextRoast,
+    agtron,
+    again,
+  };
+  const serialized = JSON.stringify(draftPayload);
+  const initialSerialized = useRef(serialized);
+  const latestDraft = useRef(draftPayload);
+  latestDraft.current = draftPayload;
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seqRef = useRef(0);
+  const pendingSyncRef = useRef(syncLocalOnMount);
+  const savingFinalRef = useRef(false);
+
+  const pushDraftToServer = useCallback(async (payload: CuppingDraft) => {
+    if (savingFinalRef.current) return;
+    const seq = ++seqRef.current;
+    pendingSyncRef.current = false;
+    setDraftState("saving");
+    try {
+      const savedRecord = await api.saveCuppingDraft(roast.id, payload);
+      if (seq !== seqRef.current || savingFinalRef.current) return;
+      if (savedRecord.cuppingDraft) writeLocalDraft(roast.id, savedRecord.cuppingDraft);
+      onDraftChange(roast.id, savedRecord.cuppingDraftSummary ?? summaryOfDraft(payload));
+      setDraftState("saved");
+    } catch {
+      if (seq !== seqRef.current || savingFinalRef.current) return;
+      setDraftState("error");
+    }
+  }, [onDraftChange, roast.id]);
+
+  const flushDraft = useCallback(async () => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (!pendingSyncRef.current || savingFinalRef.current) return;
+    await pushDraftToServer(latestDraft.current);
+  }, [pushDraftToServer]);
+
+  useEffect(() => {
+    registerFlusher(roast.id, flushDraft);
+    return () => {
+      registerFlusher(roast.id, null);
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [flushDraft, registerFlusher, roast.id]);
+
+  // If a newer local fallback was found on mount, sync it to the server right away.
+  useEffect(() => {
+    if (initialDraft) onDraftChange(roast.id, summaryOfDraft(initialDraft));
+    if (syncLocalOnMount) void pushDraftToServer(latestDraft.current);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per mounted editor
+  }, []);
+
+  // Auto-save whenever any field changes: instant local fallback + debounced server PUT.
+  useEffect(() => {
+    if (serialized === initialSerialized.current || savingFinalRef.current) return;
+    const stamped: CuppingDraft = { ...latestDraft.current, updatedAt: new Date().toISOString() };
+    writeLocalDraft(roast.id, stamped);
+    onDraftChange(roast.id, summaryOfDraft(stamped));
+    pendingSyncRef.current = true;
+    setDraftState("saving");
+    if (timerRef.current !== null) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      void pushDraftToServer(latestDraft.current);
+    }, DRAFT_DEBOUNCE_MS);
+  }, [onDraftChange, pushDraftToServer, roast.id, serialized]);
+
+  // Flush immediately when switching away to another coffee on the cupping table or leaving the tab.
+  const prevActive = useRef(active);
+  useEffect(() => {
+    if (prevActive.current && !active) void flushDraft();
+    prevActive.current = active;
+  }, [active, flushDraft]);
+
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === "hidden") void flushDraft(); };
+    window.addEventListener("pagehide", onHide);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("visibilitychange", onHide);
+    };
+  }, [flushDraft]);
+
+  const discardDraft = async () => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    seqRef.current += 1;
+    pendingSyncRef.current = false;
+    removeLocalDraft(roast.id);
+    try {
+      const cleared = await api.clearCuppingDraft(roast.id);
+      onDiscarded(cleared);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
 
   const result = scoreOf(scores, cups, nonUniform, defective);
   const rest = restDays(roast.roastDate, cuppedOn);
@@ -236,6 +518,13 @@ function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
     const reading = (text: string) => { const t = text.trim(); const n = Number(t); return t === "" ? null : Number.isFinite(n) && n > 0 ? n : undefined; };
     const colour = { bean: reading(agtron.bean), ground: reading(agtron.ground) };
     if (colour.bean === undefined || colour.ground === undefined) return setError("Enter Agtron as a number above 0, or leave it blank.");
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    seqRef.current += 1;
+    pendingSyncRef.current = false;
+    savingFinalRef.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -247,9 +536,12 @@ function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
         acidity, acidityWords, sweetness, sweetnessWords, mainTastes, mouthfeel, verdict, overallImpression: overall, nextRoast,
         colour: { bean: colour.bean, ground: colour.ground },
       });
+      removeLocalDraft(roast.id);
+      setDraftState("none");
       setSaving(false);
-      onSaved(record, goOn);
+      await onSaved(record, goOn);
     } catch (reason) {
+      savingFinalRef.current = false;
       setError(reason instanceof Error ? reason.message : String(reason));
       setSaving(false);
     }
@@ -404,6 +696,27 @@ function CuppingEditor({ roast, again, cupAgain, hasNext, onSaved }: {
         }
       />
       {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
+      {draftState !== "none" ? (
+        <div role="status" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 14px", background: "var(--card)", borderLeft: `3px solid ${draftState === "error" ? "var(--error)" : "var(--green)"}`, fontSize: 13, color: "var(--muted)" }}>
+          <span>
+            {draftState === "saving" ? "Saving draft…"
+              : draftState === "error" ? "Saved on this device · couldn't sync draft to server."
+              : "Draft saved"}
+          </span>
+          <span style={{ display: "flex", gap: 14, alignItems: "center" }}>
+            {draftState === "error" ? (
+              <button type="button" onClick={() => void pushDraftToServer(latestDraft.current)}
+                style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 13, fontWeight: 500, color: "var(--ink)", borderBottom: "1px solid rgba(22,21,18,.45)", cursor: "pointer" }}>
+                Retry
+              </button>
+            ) : null}
+            <button type="button" onClick={() => void discardDraft()}
+              style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 13, fontWeight: 500, color: "var(--muted)", borderBottom: "1px solid var(--line)", cursor: "pointer" }}>
+              Discard draft
+            </button>
+          </span>
+        </div>
+      ) : null}
       {fromEarlierDay && roast.cupping ? (
         <p className="plan-callout" role="status" style={{ margin: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
           {again

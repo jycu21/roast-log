@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoastSummary } from "../../../shared/api/contracts";
-import { cupped, cuppingLabel, filterCupped, needsOutline, notCupped, restedDays, sortCupped, verdictText } from "./cupping-list";
+import { cupped, cuppingLabel, filterCupped, needsOutline, notCupped, restedDays, skippedCupping, sortCupped, verdictText } from "./cupping-list";
 
 const roast = (number: string, roastDate: string, cuppedOn: string | null, over: Partial<RoastSummary> = {}) =>
   ({ id: number, number, roastDate, cuppedOn, lotId: "inzovu", lotTitle: "Inzovu PB", score: null, verdict: null, tastingNotes: [], ...over }) as RoastSummary;
@@ -31,6 +31,14 @@ describe("the cupping list", () => {
   it("labels the title with both counts, or says there are none", () => {
     expect(cuppingLabel(roasts)).toBe("3 cupped · 2 not cupped yet");
     expect(cuppingLabel(roasts.filter((r) => r.cuppedOn === null))).toBe("No cuppings yet");
+  });
+
+  it("keeps skipped roasts out of notCupped and counts them separately", () => {
+    const withSkipped = [...roasts, roast("R-000", "2026-10-01", null, { skipCupping: true })];
+    expect(numbers(notCupped(withSkipped))).toEqual(["R-003", "R-002"]);
+    expect(numbers(skippedCupping(withSkipped))).toEqual(["R-000"]);
+    expect(cuppingLabel(withSkipped)).toBe("3 cupped · 2 not cupped yet · 1 skipped");
+    expect(cuppingLabel([roast("R-000", "2026-10-01", null, { skipCupping: true })])).toBe("No cuppings yet · 1 skipped");
   });
 
   it("sorts by the newest cupping by default, and by any column", () => {

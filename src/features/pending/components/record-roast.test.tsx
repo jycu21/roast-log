@@ -69,6 +69,20 @@ describe("Record roast", () => {
     expect(within(screen.getByRole("region", { name: "To weigh" })).getByText("R-001")).toBeInTheDocument();
   });
 
+  it("can mark an older roast as skipped for cupping while recording", async () => {
+    const user = userEvent.setup();
+    await setUp();
+    renderApp("/record");
+    const box = await screen.findByRole("checkbox", { name: /Skip cupping queue/ });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(box).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save R-001" }));
+    await savedThenNext("R-001");
+    const [saved] = await drafts();
+    expect(saved?.skipCupping).toBe(true);
+  });
+
   it("opens on the coffee's saved profile for the batch size, and can still use the table", async () => {
     const user = userEvent.setup();
     const { lot, roaster, table } = await setUp();

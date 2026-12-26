@@ -4,7 +4,8 @@ import type { RoastSummary, RoastVerdict, TastingNote } from "../../../shared/ap
 import { api } from "../../../shared/api/client";
 import { nextSort, type Sort } from "../../../shared/lib/table-sort";
 import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource";
-import { LoadFailed, PageBand } from "../../../shared/ui/poster/page";
+import { useCanEdit } from "../../../shared/session/can-edit";
+import { LoadFailed, PageBand, errorStyle } from "../../../shared/ui/poster/page";
 import { ChipSelect } from "../../../shared/ui/poster/chip-select";
 import { CountHeading, EmptyBox, RestedBadge, SearchPill } from "../../../shared/ui/poster/list-parts";
 import { SortHeader } from "../../../shared/ui/poster/sort-header";
@@ -12,7 +13,7 @@ import { scoreText, shortDay } from "../../../entities/roast-log/display";
 import { lastPage, pageLine, pageOf } from "../../../shared/lib/paging";
 import { colourOf } from "../lib/cupping-form";
 import {
-  COLUMNS, SCORE_BANDS, SORTABLE, VERDICTS, cupped, cuppingLabel, filterCupped, needsOutline, notCupped, restedDays, sortCupped, verdictText,
+  COLUMNS, SCORE_BANDS, SORTABLE, VERDICTS, cupped, cuppingLabel, filterCupped, needsOutline, notCupped, restedDays, skippedCupping, sortCupped, verdictText,
   type Column, type CuppedFilters, type ScoreBand,
 } from "../lib/cupping-list";
 
@@ -27,14 +28,44 @@ const today = () => {
 /** The Cupping section: roasts waiting to be cupped, then every cupping so far. */
 export function CuppingListPage() {
   const { resource, reload } = useResource(cuppingListResource.load, cuppingListResource.key);
+  const canEdit = useCanEdit();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [undo, setUndo] = useState<{ id: string; number: string; lotTitle: string; revision: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   if (resource.state === "loading") return null;
   if (resource.state === "failed") return <LoadFailed error={resource.error} retry={() => void reload()} />;
   const roasts = resource.data;
   const waiting = notCupped(roasts);
+  const skipped = skippedCupping(roasts);
   const done = cupped(roasts);
+
+  const setSkipped = async (roast: Pick<RoastSummary, "id" | "number" | "lotTitle" | "revision">, skip: boolean) => {
+    setBusyId(roast.id);
+    setError(null);
+    try {
+      const updated = await api.saveCuppingQueue(roast.id, skip, roast.revision ?? 0);
+      setUndo(skip ? { id: updated.id, number: updated.number, lotTitle: updated.lotTitle, revision: updated.revision ?? 0 } : null);
+      await reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="list-page" style={{ display: "contents" }}>
       <PageBand title="Cupping" below={cuppingLabel(roasts)} gap={8} />
+      {error ? <p role="alert" style={errorStyle}>{error}</p> : null}
+      {undo ? (
+        <div role="status" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "12px 16px", background: "var(--ink)", color: "var(--paper)", fontSize: 14 }}>
+          <span>Skipped <b>{undo.number}</b> ({undo.lotTitle}) — removed from cupping queue.</span>
+          <button type="button" disabled={busyId === undo.id} onClick={() => void setSkipped(undo, false)}
+            style={{ border: "1px solid rgba(236,236,231,.5)", borderRadius: 3, background: "transparent", color: "var(--paper)", padding: "6px 12px", fontFamily: "inherit", fontSize: 13, fontWeight: 500, cursor: "pointer" }}>
+            Undo
+          </button>
+        </div>
+      ) : null}
       <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <CountHeading title="Not cupped yet" count={waiting.length === 0 ? undefined : waiting.length} />
         {waiting.length === 0 ? (
@@ -42,8 +73,37 @@ export function CuppingListPage() {
             action={<Link to="/record" search={{}} className="btn" style={{ alignSelf: "flex-start" }}>Record a roast</Link>} />
         ) : (
           <div className="wait-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(340px,1fr))", gap: 16 }}>
-            {waiting.map((roast) => <WaitingCard key={roast.id} roast={roast} />)}
+            {waiting.map((roast) => (
+              <WaitingCard key={roast.id} roast={roast} canEdit={canEdit} busy={busyId === roast.id}
+                onSkip={() => void setSkipped(roast, true)} />
+            ))}
           </div>
+        )}
+        {skipped.length === 0 ? null : (
+          <details style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+            <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 500, color: "var(--muted)" }}>
+              Skipped ({skipped.length})
+            </summary>
+            <div style={{ marginTop: 10, display: "flex", flexDirection: "column", borderTop: "1px solid var(--line-soft)" }}>
+              {skipped.map((roast) => (
+                <div key={roast.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "12px 0", borderBottom: "1px solid var(--line-soft)", fontSize: 14 }}>
+                  <span>
+                    <Link to="/roasts/$roastId" params={{ roastId: roast.id }} style={{ fontWeight: 600 }}>{roast.number}</Link>
+                    {" · "}{roast.lotTitle} · <span style={{ color: "var(--muted)" }}>roasted {shortDay(roast.roastDate)}</span>
+                  </span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                    {canEdit ? (
+                      <button type="button" disabled={busyId === roast.id} onClick={() => void setSkipped(roast, false)}
+                        style={{ border: 0, background: "transparent", padding: 0, fontFamily: "inherit", fontSize: 13, fontWeight: 500, color: "var(--ink)", borderBottom: "1px solid rgba(22,21,18,.45)", cursor: "pointer" }}>
+                        Restore to queue
+                      </button>
+                    ) : null}
+                    <Link to="/cupping/new" search={{ roast: roast.id }} style={{ fontSize: 13, fontWeight: 500, color: "var(--muted)" }}>Cup anyway</Link>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </details>
         )}
       </section>
       <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -58,10 +118,11 @@ export function CuppingListPage() {
   );
 }
 
-function WaitingCard({ roast }: { roast: RoastSummary }) {
+function WaitingCard({ roast, canEdit, busy, onSkip }: { roast: RoastSummary; canEdit: boolean; busy: boolean; onSkip: () => void }) {
   const line = [roast.lotTitle, roast.chargeGrams === null ? null : `${roast.chargeGrams} g`, `roasted ${shortDay(roast.roastDate)}`]
     .filter((part) => part !== null).join(" · ");
   const next = roast.nextRoast?.trim() ?? "";
+  const draft = roast.cuppingDraftSummary;
   return (
     <div className="grain" style={{ background: "var(--lime)", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 14 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
@@ -74,13 +135,26 @@ function WaitingCard({ roast }: { roast: RoastSummary }) {
           <RestedBadge days={restedDays(roast, today())} />
         </span>
       </div>
+      {draft ? (
+        <span className="lbl" style={{ color: "var(--ink)" }}>Draft saved · {draft.scoredCount}/8 scored</span>
+      ) : null}
       {next === "" ? null : (
         <div style={{ display: "flex", flexDirection: "column", gap: 4, borderTop: "1px solid var(--ink)", paddingTop: 10 }}>
           <span className="lbl" style={{ color: "var(--ink)" }}>Next roast notes / changes</span>
           <span style={{ fontSize: 14 }}>{next}</span>
         </div>
       )}
-      <Link to="/cupping/new" search={{ roast: roast.id }} className="btn" style={{ alignSelf: "flex-start", borderRadius: 999 }}>Cup this roast</Link>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+        <Link to="/cupping/new" search={{ roast: roast.id }} className="btn" style={{ borderRadius: 999 }}>
+          {draft ? "Resume draft" : "Cup this roast"}
+        </Link>
+        {canEdit ? (
+          <button type="button" disabled={busy} onClick={onSkip} aria-label={`Skip cupping for ${roast.number}`}
+            style={{ height: 48, padding: "0 18px", borderRadius: 999, border: "1px solid rgba(22,21,18,.45)", background: "transparent", color: "var(--ink-text)", fontFamily: "inherit", fontSize: 14, fontWeight: 500, cursor: "pointer" }}>
+            Skip
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

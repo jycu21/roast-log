@@ -193,7 +193,7 @@ function RoastLog({ roasts, lots, drafts }: { roasts: readonly RoastSummary[]; l
                         <td className="td">{clockText(roast.dropSeconds)}</td>
                         <td className="td">{percentText(dtrFraction(roast.firstCrackSeconds, roast.dropSeconds))}</td>
                         <td className="td" style={{ fontWeight: 600, textAlign: "center" }}>
-                          {roast.score === null && canEdit ? <CupLink roastId={roast.id} /> : scoreText(roast.score)}
+                          {roast.score === null && !roast.skipCupping && canEdit ? <CupLink roastId={roast.id} /> : scoreText(roast.score)}
                         </td>
                         <td className="td">{rest === null ? BLANK : `${rest} d`}</td>
                       </tr>
@@ -283,8 +283,8 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
         {roast.score === null ? (
           <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8 }}>
             <span style={{ fontSize: 56, lineHeight: 1, fontWeight: 500, letterSpacing: "-.05em" }}>{BLANK}</span>
-            <span className="lbl">Not cupped yet</span>
-            {canEdit ? <span style={{ marginTop: 6 }}><CupLink roastId={roast.id} big /></span> : null}
+            <span className="lbl">{roast.skipCupping ? "Cupping skipped" : "Not cupped yet"}</span>
+            {canEdit && !roast.skipCupping ? <span style={{ marginTop: 6 }}><CupLink roastId={roast.id} big /></span> : null}
           </div>
         ) : (
           // The score opens this roast's cupping, to correct it or cup again; the arrow says so where nothing hovers.

@@ -36,6 +36,8 @@ describe("routeOwner", () => {
     ["/api/roast-records", "roastBook"],
     ["/api/roast-records/roast-1", "roastBook"],
     ["/api/roast-records/roast-1/cupping", "roastBook"],
+    ["/api/roast-records/roast-1/cupping-draft", "roastBook"],
+    ["/api/roast-records/roast-1/cupping-queue", "roastBook"],
     ["/api/roast-records/roast-1/next-roast", "roastBook"],
     ["/api/roast-records/roast-1/profile", "roastBook"],
     ["/api/lot-profiles", "roastBook"],

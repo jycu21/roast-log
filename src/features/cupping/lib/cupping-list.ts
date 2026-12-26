@@ -10,17 +10,26 @@ export const restedDays = (roast: Pick<RoastSummary, "roastDate" | "cuppedOn">, 
 const newestFirst = (a: RoastSummary, b: RoastSummary) =>
   b.roastDate.localeCompare(a.roastDate) || Number(b.number.replace(/\D/g, "")) - Number(a.number.replace(/\D/g, ""));
 
-/** Recorded roasts with no cupping, newest roast first. */
+/** Recorded roasts waiting to be cupped (excluding skipped ones), newest roast first. */
 export const notCupped = (roasts: readonly RoastSummary[]): RoastSummary[] =>
-  roasts.filter((roast) => roast.cuppedOn === null).sort(newestFirst);
+  roasts.filter((roast) => roast.cuppedOn === null && roast.skipCupping !== true).sort(newestFirst);
+
+/** Recorded roasts intentionally hidden from the cupping queue, newest roast first. */
+export const skippedCupping = (roasts: readonly RoastSummary[]): RoastSummary[] =>
+  roasts.filter((roast) => roast.cuppedOn === null && roast.skipCupping === true).sort(newestFirst);
 
 export const cupped = (roasts: readonly RoastSummary[]): RoastSummary[] =>
   roasts.filter((roast) => roast.cuppedOn !== null).sort(newestFirst);
 
-/** Template: {cupped} cupped · {waiting} not cupped yet */
+/** Template: {cupped} cupped · {waiting} not cupped yet [· {skipped} skipped] */
 export const cuppingLabel = (roasts: readonly RoastSummary[]): string => {
   const done = cupped(roasts).length;
-  return done === 0 ? "No cuppings yet" : `${done} cupped · ${roasts.length - done} not cupped yet`;
+  const waiting = notCupped(roasts).length;
+  const skipped = skippedCupping(roasts).length;
+  const tail = skipped === 0 ? "" : ` · ${skipped} skipped`;
+  return done === 0
+    ? (skipped === 0 ? "No cuppings yet" : `No cuppings yet${tail}`)
+    : `${done} cupped · ${waiting} not cupped yet${tail}`;
 };
 
 export const VERDICTS: readonly (readonly [RoastVerdict, string])[] = [

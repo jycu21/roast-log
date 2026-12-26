@@ -2305,6 +2305,33 @@ export type CuppingForm = z.infer<typeof CuppingFormSchema>;
 export const SaveCuppingRequestSchema = CuppingFormSchema.extend({ nextRoast: z.string(), colour: ColourSchema.optional() });
 export type SaveCuppingRequest = z.infer<typeof SaveCuppingRequestSchema>;
 
+/** In-progress cupping on a table: partial SCA-104 attributes and notes synced across switches and devices. */
+const DraftScore = z.number().int().min(1).max(9).nullable();
+export const CuppingDraftAttributesSchema = z.object({
+  fragrance: DraftScore,
+  aroma: DraftScore,
+  flavour: DraftScore,
+  aftertaste: DraftScore,
+  acidity: DraftScore,
+  sweetness: DraftScore,
+  mouthfeel: DraftScore,
+  overall: DraftScore,
+});
+export const CuppingDraftSchema = CuppingFormSchema.extend({
+  attributes: CuppingDraftAttributesSchema,
+  nextRoast: z.string(),
+  agtron: z.object({ bean: z.string(), ground: z.string() }).optional(),
+  again: z.boolean().optional(),
+  updatedAt: z.string().optional(),
+});
+export type CuppingDraft = z.infer<typeof CuppingDraftSchema>;
+
+export const CuppingDraftSummarySchema = z.object({
+  scoredCount: z.number().int().min(0).max(8),
+  updatedAt: z.string().nullable(),
+});
+export type CuppingDraftSummary = z.infer<typeof CuppingDraftSummarySchema>;
+
 export const CuppingSchema = CuppingFormSchema.extend({
   form: z.literal("SCA_104"),
   score: z.number(),
@@ -2375,6 +2402,7 @@ export const RoastRecordFieldsSchema = z.object({
   roastedGrams: GramsSchema.nullable(),
   /** No roasted weight was taken, said on purpose. Cleared by entering a weight. */
   weightNotTaken: z.boolean().optional(),
+  skipCupping: z.boolean().optional(),
   dropTempC: z.number().nullable(),
   dryEndSeconds: z.number().int().nonnegative().nullable(),
   firstCrackSeconds: z.number().int().nonnegative().nullable(),
@@ -2400,6 +2428,7 @@ export const CreateRoastRecordRequestSchema = z.object({
   /** Record from the coffee's saved profile, by the roast it was saved from. */
   profile: z.object({ roastId: z.string().min(1) }).optional(),
   followed: FollowedSchema.optional(),
+  skipCupping: z.boolean().optional(),
   /** The table as roasted, when followed is CHANGED. */
   rows: z.array(AsRoastedRowSchema).optional(),
   roastedGrams: GramsSchema.nullable().optional(),
@@ -2423,6 +2452,11 @@ export type CreateRoastRecordRequest = z.infer<typeof CreateRoastRecordRequestSc
 /** `finish` takes a draft off the pending list; saving without it keeps the draft open. */
 export const SaveRoastRecordRequestSchema = RoastRecordFieldsSchema.extend({ finish: z.boolean() });
 export type SaveRoastRecordRequest = z.infer<typeof SaveRoastRecordRequestSchema>;
+
+export const SaveCuppingQueueRequestSchema = z.object({
+  skipCupping: z.boolean(),
+  revision: Revision,
+});
 
 export const SaveRoastedWeightRequestSchema = z.object({
   requestId: RequestId.optional(), revision: Revision.optional(), roastedGrams: GramsSchema.nullable(),
@@ -2470,6 +2504,8 @@ export const RoastSummarySchema = z.object({
   /** SCA score, from either cupping form. */
   score: z.number().nullable(),
   cuppedOn: z.string().nullable(),
+  skipCupping: z.boolean().optional(),
+  cuppingDraftSummary: CuppingDraftSummarySchema.nullable().optional(),
   /** Aroma then flavour notes from the cupping, each word once. Empty until cupped. */
   tastingNotes: z.array(TastingNoteSchema),
   verdict: RoastVerdictSchema.nullable(),
@@ -2498,6 +2534,8 @@ export const RoastRecordSchema = RoastSummarySchema.extend({
   rows: z.array(AsRoastedRowSchema),
   /** Null for roasts not cupped, or cupped on the old form. */
   cupping: CuppingSchema.nullable(),
+  /** In-progress cupping draft synced to the server, cleared on final save. */
+  cuppingDraft: CuppingDraftSchema.nullable().optional(),
   /** Cuppings of this roast on earlier days, newest first; a same-day correction replaces instead. */
   earlierCuppings: z.array(z.object({ cuppedOn: z.string(), score: z.number(), restDays: z.number().nullable() })).default([]),
 });
