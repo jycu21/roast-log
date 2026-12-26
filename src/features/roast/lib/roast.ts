@@ -9,6 +9,7 @@ import {
   type SheetTime,
 } from "../../../entities/run-sheet/run-sheet";
 import { shortDay } from "../../../entities/roast-log/display";
+import { familyColor } from "../../../entities/roast-log/flavour-wheel";
 import type { BtStep } from "../../../entities/run-sheet/bt-plot";
 
 export { phases, phaseLabel, type BtStep, type Phase } from "../../../entities/run-sheet/bt-plot";
@@ -72,12 +73,38 @@ const VERDICTS = { ULTRA_LIGHT: "Ultra light", LIGHT: "Light", MEDIUM: "Medium",
 
 export const verdictLabel = (verdict: NonNullable<Cupping["verdict"]>): string => VERDICTS[verdict];
 
+export interface TastingChip {
+  label: string;
+  /** Official SCA wheel colour for flavour families; null for basic tastes. */
+  color: string | null;
+}
+
+/** Tasting-note chips with SCA wheel colours, kept separate from the personal roast-level verdict. */
+export const tastingNoteChips = (cupping: Pick<Cupping, "mainTastes" | "aroma" | "flavour">): TastingChip[] => {
+  const seen = new Set<string>();
+  const chips: TastingChip[] = [];
+  for (const taste of cupping.mainTastes) {
+    const label = TASTES[taste];
+    if (seen.has(label)) continue;
+    seen.add(label);
+    chips.push({ label, color: null });
+  }
+  for (const note of [...cupping.aroma, ...cupping.flavour]) {
+    if (note.family === null) continue;
+    if (seen.has(note.family)) {
+      const existing = chips.find((c) => c.label === note.family);
+      if (existing && existing.color === null) existing.color = familyColor(note.family);
+      continue;
+    }
+    seen.add(note.family);
+    chips.push({ label: note.family, color: familyColor(note.family) });
+  }
+  return chips;
+};
+
 /** The cupping's picks as chips: main tastes, flavour wheel families, and the roast verdict. */
 export const tastingChips = (cupping: Pick<Cupping, "mainTastes" | "aroma" | "flavour" | "verdict">): string[] => [
-  ...new Set([
-    ...cupping.mainTastes.map((taste) => TASTES[taste]),
-    ...[...cupping.aroma, ...cupping.flavour].flatMap((note) => (note.family === null ? [] : [note.family])),
-  ]),
+  ...tastingNoteChips(cupping).map((chip) => chip.label),
   ...(cupping.verdict === null ? [] : [`Roast: ${verdictLabel(cupping.verdict).toLowerCase()}`]),
 ];
 

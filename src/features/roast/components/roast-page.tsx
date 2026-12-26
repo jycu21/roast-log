@@ -11,7 +11,8 @@ import { diffRunSheet, formatSheetTime, milestoneOf, whyLine } from "../../../en
 import { RunSheetTable, columnsOf } from "../../../entities/run-sheet/run-sheet-table";
 import { dtrFraction, restDays } from "../../../entities/roast-log/maths";
 import { BLANK, agtronDeltaText, clockText, formatDay, percentText, scoreText, weightLossText } from "../../../entities/roast-log/display";
-import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingChips } from "../lib/roast";
+import { textOn } from "../../../entities/roast-log/flavour-wheel";
+import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, tastingNoteChips, verdictLabel } from "../lib/roast";
 import { SettingsByBtChart } from "../../../entities/run-sheet/settings-by-bt-chart";
 import { DeleteRoast } from "../../../shared/ui/poster/delete-roast";
 import { ExpandablePhoto } from "../../../shared/ui/poster/expandable-photo";
@@ -228,11 +229,25 @@ function RoastView({
                 {cupping.overallImpression.trim() === "" ? null : (
                   <p style={{ margin: 0, fontSize: 16, lineHeight: 1.45, fontWeight: 500 }}>{cupping.overallImpression}</p>
                 )}
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  {tastingChips(cupping).map((chip) => (
-                    <span key={chip} style={{ padding: "6px 12px", border: "1px solid rgba(22,21,18,.45)", borderRadius: 999, fontSize: 12 }}>{chip}</span>
-                  ))}
-                </div>
+                {tastingNoteChips(cupping).length === 0 ? null : (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {tastingNoteChips(cupping).map((chip) => (
+                      <span
+                        key={chip.label}
+                        style={chip.color === null
+                          ? { padding: "6px 12px", border: "1px solid rgba(22,21,18,.45)", borderRadius: 999, fontSize: 12, fontWeight: 500 }
+                          : { padding: "6px 12px", borderRadius: 999, fontSize: 12, fontWeight: 500, background: chip.color, color: textOn(chip.color), boxShadow: "inset 0 0 0 1px rgba(22,21,18,.12)" }}
+                      >
+                        {chip.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {cupping.verdict === null ? null : (
+                  <div style={{ borderTop: "1px solid rgba(22,21,18,.2)", paddingTop: 10, fontSize: 12, fontWeight: 500 }}>
+                    Roast: {verdictLabel(cupping.verdict).toLowerCase()}
+                  </div>
+                )}
               </>
             )}
           </div>

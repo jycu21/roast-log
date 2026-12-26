@@ -15,7 +15,7 @@ import { type ResourceSpec, useResource } from "../../../shared/lib/use-resource
 import { LoadFailed, PageBand, errorStyle, h2Style } from "../../../shared/ui/poster/page";
 import { restDays } from "../../../entities/roast-log/maths";
 import { BLANK, formatDay, scoreText, shortDay } from "../../../entities/roast-log/display";
-import { FLAVOUR_WHEEL } from "../lib/flavour-wheel";
+import { FLAVOUR_WHEEL } from "../../../entities/roast-log/flavour-wheel";
 import {
   ATTRIBUTES,
   NOTE_LIMIT,

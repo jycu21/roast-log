@@ -571,3 +571,20 @@ export const FLAVOUR_WHEEL: readonly WheelFamily[] = [
     ]
   }
 ];
+
+/** Official SCA wheel hex colour for a top-level flavour family. */
+export const familyColor = (family: string): string | null =>
+  FLAVOUR_WHEEL.find((f) => f.name === family)?.color ?? null;
+
+/** Relative luminance, 0 for black to 1 for white. */
+export const luminance = (hex: string): number => {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (c: number) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+};
+
+/** Ink or white, whichever reads on the colour. */
+export const textOn = (hex: string): string => (luminance(hex) > 0.18 ? "#161512" : "#FFFFFF");

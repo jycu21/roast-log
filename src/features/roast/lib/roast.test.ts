@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AsRoastedRow, RunSheetRow } from "../../../shared/api/contracts";
-import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, settingAt, settingSteps, tastingChips } from "./roast";
+import { btSchedule, chartEnd, cuppedLine, lastStepSeconds, unplacedSteps, deviations, phaseLabel, phases, settingAt, settingSteps, tastingChips, tastingNoteChips } from "./roast";
 
 const row = (id: string, time: RunSheetRow["time"], stage: string, heat: number | null, air: number | null): RunSheetRow =>
   ({ id, time, stage, watchFor: "", settings: { heat, air } });
@@ -39,12 +39,22 @@ describe("roast page", () => {
     expect(deviations({ ...roast, sourceKind: "BLANK" }, controls)).toEqual([]);
   });
 
-  it("turns cupping picks into chips", () => {
-    expect(tastingChips({
-      mainTastes: ["SWEET"], verdict: "LIGHT",
+  it("turns cupping picks into chips with SCA wheel colours separate from the roast verdict", () => {
+    const picks = {
+      mainTastes: ["SWEET" as const], verdict: "LIGHT" as const,
       aroma: [{ word: "jasmine", family: "Floral", group: "Floral" }],
       flavour: [{ word: "red apple", family: "Fruity", group: "Other fruit" }, { word: "rose", family: "Floral", group: "Floral" }, { word: "mine", family: null, group: null }, { word: "honey", family: "Sweet", group: "Sweet" }],
-    })).toEqual(["Sweet", "Floral", "Fruity", "Roast: light"]);
+    };
+    expect(tastingChips(picks)).toEqual(["Sweet", "Floral", "Fruity", "Roast: light"]);
+    expect(tastingNoteChips(picks)).toEqual([
+      { label: "Sweet", color: "#F16521" },
+      { label: "Floral", color: "#EC008B" },
+      { label: "Fruity", color: "#ED1C24" },
+    ]);
+    expect(tastingNoteChips({ mainTastes: ["SOUR"], aroma: [], flavour: [{ word: "clove", family: "Spices", group: "Brown spice" }] })).toEqual([
+      { label: "Sour", color: null },
+      { label: "Spices", color: "#B81141" },
+    ]);
   });
 
   it("writes the fixed lines", () => {

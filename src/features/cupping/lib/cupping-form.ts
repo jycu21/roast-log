@@ -1,6 +1,7 @@
 import type { CuppingForm, TastingNote } from "../../../shared/api/contracts";
 import { NON_UNIFORM_CUP_PENALTY, DEFECTIVE_CUP_PENALTY, sca104Score } from "../../../entities/roast-log/maths";
-import { FLAVOUR_WHEEL } from "./flavour-wheel";
+import { FLAVOUR_WHEEL, luminance, textOn } from "../../../entities/roast-log/flavour-wheel";
+export { luminance, textOn };
 
 export const ATTRIBUTES = [
   ["fragrance", "Fragrance"],
@@ -58,19 +59,6 @@ export const familyCounts = (notes: readonly TastingNote[]): Record<string, numb
     if (note.family !== null) counts[note.family] = (counts[note.family] ?? 0) + 1;
     return counts;
   }, {});
-
-/** Relative luminance, 0 for black to 1 for white. */
-export const luminance = (hex: string): number => {
-  const n = parseInt(hex.slice(1), 16);
-  const f = (c: number) => {
-    const v = c / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
-};
-
-/** Ink or white, whichever reads on the colour. */
-export const textOn = (hex: string): string => (luminance(hex) > 0.18 ? "#161512" : "#FFFFFF");
 
 /** The family colour faded towards the card, for a family with no notes yet. */
 export const faded = (hex: string, amount = 0.22): string => {
