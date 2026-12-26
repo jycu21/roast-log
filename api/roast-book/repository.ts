@@ -219,6 +219,7 @@ interface RoastRow {
   notes: string | null;
   next_roast: string | null;
   photo_id: string | null;
+  curve_csv_id: string | null;
   saved: number;
   profile_name: string | null;
   plan_name: string | null;
@@ -257,6 +258,9 @@ const SELECT_ROAST = `
     rc.cupping_json, rc.notes, rc.next_roast,
     (SELECT a.id FROM roast_attachments a WHERE a.roast_id = rc.roast_id AND a.kind = 'CURVE_SCREENSHOT'
       ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS photo_id,
+    (SELECT a.id FROM roast_attachments a WHERE a.roast_id = rc.roast_id AND a.kind = 'OTHER'
+      AND a.storage_key IS NOT NULL AND (lower(a.file_name) LIKE '%.csv' OR lower(a.media_type) LIKE 'text/csv%')
+      ORDER BY a.created_at DESC, a.id DESC LIMIT 1) AS curve_csv_id,
     EXISTS (SELECT 1 FROM lot_profiles p WHERE p.roast_id = rc.roast_id) AS saved,
     (SELECT p.name FROM lot_profiles p WHERE p.roast_id = rc.roast_id LIMIT 1) AS profile_name,
     COALESCE(rc.profile_name, (SELECT pl.name FROM roast_plans pl WHERE pl.id = rc.plan_id)) AS plan_name,
@@ -326,6 +330,7 @@ const toSummary = (row: RoastRow): RoastSummary => {
     notes: row.notes ?? "",
     nextRoast: row.next_roast,
     photoId: row.photo_id,
+    ...(row.curve_csv_id ? { curveCsvId: row.curve_csv_id } : {}),
     savedAsProfile: row.saved === 1,
     // Profiles saved before they had names go by their roast.
     profileName: row.saved === 1 ? row.profile_name ?? roastNumber(row.batch) : null,

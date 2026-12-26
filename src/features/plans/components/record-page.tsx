@@ -1,3 +1,4 @@
+import { RoastCurve } from "../../../entities/roast-log/roast-curve";
 import { useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { api } from "../../../shared/api/client";
@@ -351,7 +352,9 @@ function RecordEditor({
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "flex-start" }}>
         <aside style={{ flex: "2 1 400px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ background: "var(--card)", padding: 14, display: "flex", flexDirection: "column", gap: 14 }}>
-            <PhotoStrip photos={photos} onAdd={(files) => void addPhotos(files)} adding={adding} />
+            <RoastCurve roast={roast} allowPhotos>
+              <PhotoStrip photos={photos} onAdd={(files) => void addPhotos(files)} adding={adding} />
+            </RoastCurve>
             <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "4px 6px 6px" }}>
               <button type="button" className="btn2" disabled={saving} style={{ width: "100%", boxSizing: "border-box" }} onClick={() => void save(true)}>
                 Save &amp; finish later

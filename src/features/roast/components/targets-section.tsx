@@ -55,7 +55,7 @@ export function TargetVsActual({ roast }: { roast: RoastRecord }) {
 
 const signed = (n: number, text: string) => `${n > 0 ? "+" : "−"}${text}`;
 const secondsMoved = (d: number) => signed(d, Math.abs(d) >= 60 ? formatClock(Math.abs(d)) : `${Math.abs(d)} s`);
-const degreesMoved = (d: number) => signed(d, `${Math.abs(d)}`);
+const degreesMoved = (d: number) => signed(d, String(Number(Math.abs(d).toFixed(2))));
 
 /** A milestone row: each roast's value, and how far it moved from the roast before, which `moved` says when both are known. */
 interface Milestone { label: string; value: (r: RoastRecord) => number | null; text: (v: number, r: RoastRecord) => string; moved?: (d: number) => string }
@@ -156,7 +156,7 @@ export function RelatedRoasts({ roast, near, columns }: { roast: RoastRecord; ne
               {["Changed from the roast before", ...steady.map((s) => `${s} on every roast`)].join(" · ")}
             </p>
           </div>
-          <div style={{ overflowX: "auto" }}>
+          <div style={{ overflowX: "auto", position: "relative" }}>
             <table aria-label="Settings of related roasts" style={{ ...tableStyle, minWidth: 136 + run.length * 150 }}>
               {head("Step")}
               <tbody>

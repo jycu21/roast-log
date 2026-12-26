@@ -1,3 +1,4 @@
+import { RoastCurve } from "../../../entities/roast-log/roast-curve";
 import { SortHeader } from "../../../shared/ui/poster/sort-header";
 import { lastPage, pageLine, pageOf } from "../../../shared/lib/paging";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
@@ -262,11 +263,13 @@ function SelectedRoast({ roast, lot, width }: { roast: RoastSummary; lot: Lot | 
   const roaster = roast.roasterName ?? "Roaster";
   return (
     <aside aria-label="Selected roast" style={{ flex: `0 1 ${width}px`, maxWidth: "100%", position: "sticky", top: 24, boxSizing: "border-box", background: "var(--card)", padding: "20px 22px 22px", display: "flex", flexDirection: "column", gap: 22 }}>
-      {roast.photoId === null ? (
-        <div role="img" aria-label={`${roaster} screen at drop`} style={{ aspectRatio: "4 / 3", background: "var(--line-soft)" }} />
-      ) : (
-        <ExpandablePhoto key={roast.photoId} url={`/api/attachments/${encodeURIComponent(roast.photoId)}/content`} alt={`${roaster} screen at drop`} />
-      )}
+      <RoastCurve roast={roast}>
+        {roast.photoId === null ? (
+          <div role="img" aria-label={`${roaster} screen at drop`} style={{ aspectRatio: "4 / 3", background: "var(--line-soft)" }} />
+        ) : (
+          <ExpandablePhoto key={roast.photoId} url={`/api/attachments/${encodeURIComponent(roast.photoId)}/content`} alt={`${roaster} screen at drop`} />
+        )}
+      </RoastCurve>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
           <span style={{ fontSize: 56, lineHeight: 1, fontWeight: 500, letterSpacing: "-.05em" }}>{roast.number}</span>

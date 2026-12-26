@@ -1,0 +1,35 @@
+.curve-loading { display: grid; place-items: center; aspect-ratio: 4/3; color: var(--muted); font-size: 14px; }
+.rt-curve {
+  --rt-ibts: #ac431f;
+  --rt-probe: #116451;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+.rt-curve dialog {
+  color: inherit; background: var(--card); margin: auto; padding: 16px;
+  width: min(1200px, calc(100vw - 48px)); max-height: calc(100dvh - 56px);
+  border: 0; border-radius: 4px;
+}
+.rt-curve dialog::backdrop { background: rgb(14 19 17 / 80%); }
+.rt-curve svg[role="slider"] { display: block; touch-action: pan-y; cursor: crosshair; }
+.rt-curve svg text { font-size: 11px; fill: var(--muted); }
+.curve-readings {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end;
+  padding: 12px 0; border-bottom: 1px solid var(--line); margin-bottom: 12px;
+}
+.curve-readings > div { display: flex; flex-direction: column; gap: 3px; text-align: right; }
+.curve-readings > div:first-child { text-align: left; }
+.curve-readings b { font-weight: 500; }
+.curve-readings strong { font-size: clamp(16px, 4.5vw, 22px); font-weight: 600; letter-spacing: -.03em; }
+.curve-readings span { font-size: 12px; }
+.curve-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; min-height: 36px; }
+.curve-actions:last-child { border-top: 1px solid var(--line); }
+.curve-actions button, .curve-actions a {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; padding: 0;
+  min-height: 36px; background: transparent; border: 0; color: inherit; font-size: 13px;
+}
+.curve-actions > :last-child { margin-left: auto; }
+.curve-actions button:hover, .curve-actions a:hover { text-decoration: underline; }
+.curve-actions span { color: var(--muted); }

@@ -336,6 +336,20 @@ describe("quick record", () => {
     expect((await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records?drafts=1")).body.roasts).toEqual([]);
   });
 
+  it("exposes a stored CSV separately from the photo on the list and roast page", async () => {
+    const { lot, roaster } = await setUp();
+    const roast = await record(lot, roaster, null);
+    const upload = await app.handle(new Request(`http://local/api/roasts/${roast.id}/attachments?kind=OTHER`, {
+      method: "POST", body: "Timeline,Index,Time", headers: { "content-type": "text/csv", "x-artifact-filename": "roast.csv" },
+    }));
+    expect(upload.status).toBe(200);
+    const { id } = await upload.json() as { id: string };
+    expect(id).toBeTruthy();
+    const list = await call<{ roasts: RoastRecord[] }>("GET", "/api/roast-records");
+    expect(list.body.roasts[0]).toMatchObject({ curveCsvId: id, photoId: null });
+    expect((await call<RoastRecord>("GET", `/api/roast-records/${roast.id}`)).body).toMatchObject({ curveCsvId: id, photoId: null });
+  });
+
   it("deletes a draft with its photo, puts its weight back and opens its plan again", async () => {
     const { lot, roaster } = await setUp();
     const plan = (await call<Plan>("POST", "/api/plans", planOf(lot, roaster))).body;

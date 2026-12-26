@@ -2478,6 +2478,7 @@ export const RoastSummarySchema = z.object({
   notes: z.string(),
   nextRoast: z.string().nullable(),
   photoId: z.string().nullable(),
+  curveCsvId: z.string().optional(),
   savedAsProfile: z.boolean(),
   /** The name it is saved under as a profile. */
   profileName: z.string().nullable().optional(),

@@ -1,3 +1,4 @@
+import { RoastCurve } from "../../../entities/roast-log/roast-curve";
 import { reviewedSheet } from "../../../entities/run-sheet/execution";
 import { useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -109,7 +110,7 @@ function RoastView({
       row.targetC == null ? null : `${row.targetC} °C`].filter(Boolean);
     return `Target ${goals.join(" · ") || formatSheetTime(row.time)}`;
   };
-  const bt = (value?: number | null) => value == null ? BLANK : `${value} °C`;
+  const bt = (value?: number | null) => value == null ? BLANK : `${Number(value.toFixed(2))} °C`;
   const readings = (keys: string[]) => keys.some(k => evidence?.states[k] === "ESTIMATED") ? "Rough" :
     keys.every(k => evidence?.states[k] === "CONFIRMED") ? "Exact" : "Not checked";
   const planned = roast.sourceKind === null || roast.sourceKind === "BLANK" ? null : roast.sourceRows;
@@ -132,7 +133,7 @@ function RoastView({
     && roast.dryEndTempC < roast.firstCrackTempC && roast.firstCrackTempC < roast.dropTempC;
   const development = roast.dropSeconds != null && roast.firstCrackSeconds != null && roast.dropTempC != null && roast.firstCrackTempC != null &&
     roast.dropSeconds > roast.firstCrackSeconds
-    ? ` Development ${clockText(roast.dropSeconds - roast.firstCrackSeconds)} · BT rose ${roast.dropTempC - roast.firstCrackTempC} °C from first crack to drop.` : "";
+    ? ` Development ${clockText(roast.dropSeconds - roast.firstCrackSeconds)} · BT rose ${bt(roast.dropTempC - roast.firstCrackTempC)} from first crack to drop.` : "";
   const sheetDiff = !complete || roast.sourceKind === null || roast.sourceKind === "BLANK"
     ? null : diffRunSheet(roast.sourceRows, roast.rows, columns, { firstCrackSeconds: roast.firstCrackSeconds });
   const sameBatch = lotRoasts.filter(r => inBatch(roast, r));
@@ -163,13 +164,15 @@ function RoastView({
 
       <section style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "stretch" }}>
         <div style={{ flex: "3 1 520px", minWidth: 0, background: "var(--card)", padding: 14, boxSizing: "border-box" }}>
-          {roast.photoId === null ? (
-            <div style={{ aspectRatio: "4 / 3", background: "var(--line-soft)", display: "flex", alignItems: "center", justifyContent: "center", ...muted }}>
-              <Link to="/roasts/$roastId/record" params={{ roastId: roast.id }}>Photo of the Kaleido screen at drop</Link>
-            </div>
-          ) : (
-            <ExpandablePhoto url={`/api/attachments/${encodeURIComponent(roast.photoId)}/content`} alt="Photo of the Kaleido screen at drop" />
-          )}
+          <RoastCurve roast={roast}>
+            {roast.photoId === null ? (
+              <div style={{ aspectRatio: "4 / 3", background: "var(--line-soft)", display: "flex", alignItems: "center", justifyContent: "center", ...muted }}>
+                <Link to="/roasts/$roastId/record" params={{ roastId: roast.id }}>Roaster screen at drop</Link>
+              </div>
+            ) : (
+              <ExpandablePhoto url={`/api/attachments/${encodeURIComponent(roast.photoId)}/content`} alt="Roaster screen at drop" />
+            )}
+          </RoastCurve>
         </div>
         <div style={{ flex: "2 1 380px", minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <div className="grain" style={{ background: "var(--green-light)", color: "var(--ink)", padding: "20px 22px", display: "flex", flexDirection: "column", gap: 18 }}>
@@ -290,6 +293,7 @@ function RoastView({
           <p style={{ margin: 0, ...muted }}>
             {byBt ? `Along BT, not time.${development}` : unplaced > 0
               ? "No graph for this roast, as some steps start at a BT and the time it was reached isn't recorded. Steps you used below has the settings in order."
+              : roast.curveCsvId ? "Power, fan and drum settings recorded by RoasTime."
               : "Times are from the plan unless you added the actual time. Each square is 30 s, with a darker line every minute. Heat squares are 10%. Air and Drum squares are one step."}
           </p>
         </section>
